@@ -1,0 +1,89 @@
+import asyncio
+import json
+from pathlib import Path
+from typing import Literal
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse, JSONResponse
+from pydantic import BaseModel, Field, SecretStr
+from app.services.research import ResearchService
+from app.contracts.research import PreparationSettings
+from app.integrations.qlib.preparation import DATA_ROOT
+
+app = FastAPI(title="Quant Research Agent", version="0.1.0")
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST"], allow_headers=["*"])
+service = ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True)
+class StartRun(BaseModel):
+    research_request: str = Field(min_length=1, max_length=4000)
+    maximum_iterations: int = Field(default=3, ge=1, le=10)
+    deepseek_api_key: SecretStr | None = Field(default=None, min_length=1, max_length=512)
+    approval_mode: Literal["auto", "manual"] = "manual"
+    preparation_settings: PreparationSettings = Field(default_factory=PreparationSettings)
+class Approval(BaseModel):
+    decision: Literal["ACCEPT", "REVISE", "REJECT"]
+    feedback: str | None = Field(default=None, max_length=2000)
+@app.exception_handler(ValueError)
+async def invalid(request: Request, exc: ValueError): return JSONResponse(status_code=400, content={"error": {"code": "invalid_request", "message": str(exc)}})
+@app.exception_handler(KeyError)
+async def missing(request: Request, exc: KeyError): return JSONResponse(status_code=404, content={"error": {"code": "not_found", "message": "Run not found"}})
+@app.exception_handler(RuntimeError)
+async def conflict(request: Request, exc: RuntimeError): return JSONResponse(status_code=409, content={"error": {"code": "conflict", "message": str(exc)}})
+@app.get("/api/health")
+async def health(): return {"status": "ok", "mode": "QLIB_BACKTEST_AND_DEEPSEEK"}
+@app.post("/api/runs", status_code=201)
+async def create_run(body: StartRun):
+    if not body.research_request.strip(): raise ValueError("Research request cannot be blank")
+    key = body.deepseek_api_key.get_secret_value().strip() if body.deepseek_api_key else None
+    if body.deepseek_api_key and not key: raise ValueError("API Key 不能为空")
+    return await service.start(body.research_request.strip(), body.maximum_iterations, api_key=key, approval_mode=body.approval_mode, preparation_settings=body.preparation_settings)
+@app.get("/api/runs/{run_id}")
+async def get_run(run_id: str): return await service.state(run_id)
+@app.get("/api/runs/{run_id}/events")
+async def get_events(run_id: str, after: int = 0):
+    service.require(run_id)
+    events = service.events.replay(run_id, after)
+    retained = service.events.replay(run_id)
+    return {"events": [e.model_dump(mode="json") for e in events], "oldest_sequence": retained[0].sequence if retained else None, "gap": bool(retained and after and after < retained[0].sequence - 1)}
+@app.get("/api/runs/{run_id}/modules")
+async def modules(run_id: str): return (await service.state(run_id)).get("module_details", {})
+@app.get("/api/runs/{run_id}/llm-interactions")
+async def interactions(run_id: str):
+    service.require(run_id)
+    return [e.model_dump(mode="json") for e in service.events.replay(run_id) if e.event_type.startswith("LLM_")]
+@app.get("/api/runs/{run_id}/evaluation/series")
+async def evaluation_series(run_id: str):
+    state = await service.state(run_id)
+    evaluation = state.get("evaluation_result") or {}
+    iteration = evaluation.get("metadata", {}).get("chart_iteration", "")
+    if not iteration.startswith("iteration-") or not iteration[10:].isdigit(): raise RuntimeError("回测曲线尚未生成")
+    path = DATA_ROOT / "charts" / state['run_id'] / f"{iteration}.json"
+    if not path.is_file(): raise RuntimeError("回测曲线文件不可用")
+    return json.loads(path.read_text(encoding="utf-8"))
+@app.post("/api/runs/{run_id}/approval")
+async def approve(run_id: str, body: Approval):
+    if body.decision == "REVISE" and not (body.feedback or "").strip(): raise ValueError("请输入改进意见")
+    return await service.approve(run_id, body.decision, body.feedback.strip() if body.feedback else None)
+@app.post("/api/runs/{run_id}/stop")
+async def stop_training(run_id: str):
+    service.stop_training(run_id)
+    return {"status": "STOP_REQUESTED"}
+@app.get("/api/runs/{run_id}/stream")
+async def stream(run_id: str, request: Request, after: int = 0):
+    service.require(run_id)
+    try: cursor = max(after, int(request.headers.get("last-event-id", "0")))
+    except ValueError: raise ValueError("Invalid Last-Event-ID")
+    async def generate():
+        nonlocal cursor
+        while not await request.is_disconnected():
+            condition = service.events.conditions[run_id]
+            condition.clear()
+            retained = service.events.replay(run_id)
+            if retained and cursor and cursor < retained[0].sequence - 1:
+                yield f"event: replay_gap\ndata: {json.dumps({'oldest_sequence': retained[0].sequence})}\n\n"
+                cursor = retained[0].sequence - 1
+            for event in service.events.replay(run_id, cursor):
+                cursor = event.sequence
+                yield f"id: {cursor}\ndata: {event.model_dump_json()}\n\n"
+            try: await asyncio.wait_for(condition.wait(), timeout=15)
+            except asyncio.TimeoutError: yield ": heartbeat\n\n"
+    return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

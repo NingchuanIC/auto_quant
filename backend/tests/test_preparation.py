@@ -1,0 +1,77 @@
+import pytest
+from pydantic import ValidationError
+from app.contracts.research import PreparationSettings, PreparationInput, DataRequirement
+from app.contracts.base import ExecutionContext
+from app.modules.hypothesis import HypothesisInput, MockHypothesis
+from app.integrations.qlib.preparation import QlibPreparationBackend, canonical, metadata_kind, label_uses_default
+
+def test_dates_must_not_overlap():
+    with pytest.raises(ValidationError):
+        PreparationSettings(train_end='2016-01-01', valid_start='2015-01-01')
+
+def test_data_names_are_not_guessed():
+    assert canonical('收盘价') == '$close'
+    assert canonical('财务数据') == '财务数据'
+    assert metadata_kind('股票池与交易日历') == 'instruments_and_calendar'
+    assert metadata_kind('交易日历和股票池') == 'instruments_and_calendar'
+    assert metadata_kind('股票池与财务数据') is None
+    assert label_uses_default('未来收益标签', '例如未来 1 日、5 日或 20 日收益；持有期未指定，待确认')
+    assert not label_uses_default('未来收益标签', '未来 5 日收益')
+    assert not label_uses_default('未来收益标签', '次日开盘至收盘的收益')
+
+@pytest.mark.asyncio
+async def test_unavailable_dependency_reports_incomplete(monkeypatch, tmp_path):
+    # A missing library must not be represented as a successful download.
+    import builtins
+    real_import = builtins.__import__
+    def fail_qlib(name, *args, **kwargs):
+        if name.startswith('qlib'): raise ImportError('missing')
+        return real_import(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, '__import__', fail_qlib)
+    ctx = ExecutionContext(run_id='r', iteration_id='i', correlation_id='c')
+    hypothesis = await MockHypothesis().execute(HypothesisInput(research_request='test', iteration_id='i'), ctx)
+    output = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=hypothesis), ctx)
+    assert output.status == 'FAILED' and output.model_status == 'FAILED'
+    assert len(output.factors) == 21 and all(f.status == 'MISSING' for f in output.factors)
+
+@pytest.mark.asyncio
+async def test_instrument_list_is_checked_as_global_requirement(monkeypatch, tmp_path):
+    import pandas as pd
+    import qlib
+    import qlib.utils
+    import qlib.data
+    from types import SimpleNamespace
+    monkeypatch.setattr(qlib, 'init', lambda **kwargs: None)
+    monkeypatch.setattr(qlib.utils, 'exists_qlib_data', lambda path: True)
+    calendar = pd.to_datetime(['2008-01-01','2008-01-02','2008-01-03','2015-01-05','2015-01-06','2015-01-07','2017-01-03','2017-01-04','2017-01-05','2020-08-01'])
+    def calendar_for(**kwargs):
+        return calendar[(calendar >= kwargs.get('start_time', '1900-01-01')) & (calendar <= kwargs.get('end_time', '2100-01-01'))]
+    fake_data = SimpleNamespace(calendar=calendar_for, instruments=lambda market: market, list_instruments=lambda *args, **kwargs: ['SH600000'], features=lambda sample, fields, **kwargs: pd.DataFrame({f:[1.0] for f in fields}))
+    monkeypatch.setattr(qlib.data, 'D', fake_data)
+    ctx = ExecutionContext(run_id='r', iteration_id='i', correlation_id='c')
+    h = await MockHypothesis().execute(HypothesisInput(research_request='test', iteration_id='i'), ctx)
+    h.data_requirements = [DataRequirement(name=n, description='data', frequency='day', source='test') for n in ['$volume', '股票池列表']]
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'READY'
+    assert [(x.name, x.kind, x.status) for x in out.requirements] == [('$volume', 'field', 'READY'), ('股票池列表', 'instruments', 'READY')]
+    new = next(f for f in out.factors if f.category == '新因子')
+    assert new.required_fields == ['$close']
+    h.data_requirements.append(DataRequirement(name='未知数据', description='data', frequency='day', source='test'))
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'FAILED' and out.requirements[-1].status == 'MISSING'
+
+    h.data_requirements = [DataRequirement(name='股票池与交易日历', description='可交易股票、停牌与涨跌停标记', frequency='day', source='test')]
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'READY' and out.requirements[0].kind == 'instruments_and_calendar'
+    assert '未核验独立标记' in out.requirements[0].detail
+    fake_data.features = lambda sample, fields, **kwargs: pd.DataFrame({f:[float('nan') if f == '$change' else 1.0] for f in fields})
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'FAILED' and out.requirements[0].status == 'MISSING'
+    fake_data.features = lambda sample, fields, **kwargs: pd.DataFrame({f:[1.0] for f in fields})
+    h.data_requirements = [DataRequirement(name='未来收益标签', description='未来持有期未指定，待确认', frequency='day', source='由收盘价派生')]
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'READY' and out.requirements[0].kind == 'label'
+    assert 't+1' in out.requirements[0].detail and '默认' in out.requirements[0].detail
+    h.data_requirements[0].description = '未来 5 日收益'
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'FAILED' and out.requirements[0].status == 'MISSING'

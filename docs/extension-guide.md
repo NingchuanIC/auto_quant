@@ -1,0 +1,3 @@
+# Extending
+
+Inject an implementation of the module interface into `build_graph`, preserving its validated contracts; add meaningful tests. New modules need a contract, isolated implementation, graph node and explicit routes. Inject an LLMProvider through LLMGateway for future LLM modules; add redaction and retention policy before recording prompts or responses. Provider secrets must never enter events. Qlib adapters should implement the integration protocols and use Qlib's Recorder as the source of truth; references are not copied experiment tracking. Never execute generated code or import untrusted configuration without a separate reviewed trust boundary. Version research configuration and datasets before real execution.

@@ -1,0 +1,6 @@
+from typing import Protocol
+from app.contracts.base import ArtifactReference
+
+class ArtifactStore(Protocol):
+    async def put(self, content: bytes, kind: str) -> ArtifactReference: ...
+    async def get(self, reference: ArtifactReference) -> bytes: ...

@@ -1,0 +1,115 @@
+"""Isolated Qlib training process. Input/output are newline-delimited JSON."""
+import json
+import math
+import os
+import sys
+from pathlib import Path
+
+def emit(kind, **payload):
+    print(json.dumps({"kind": kind, **payload}, ensure_ascii=False, allow_nan=False), flush=True)
+
+def main():
+    data = json.loads(sys.stdin.readline())
+    # Qlib 0.9.7 uses MLflow's local file recorder; newer MLflow requires opt-in.
+    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
+    from app.contracts.research import ExperimentInput
+    from app.integrations.qlib.expressions import validate_expression
+    from app.integrations.qlib.preparation import DATA_DIR, DATA_ROOT
+    inp = ExperimentInput.model_validate(data)
+    factors = inp.factor_specifications
+    if not factors: raise ValueError("未提供新因子，无法建立实验组")
+    new_expr = []
+    for factor in factors:
+        if factor.implementation_type != "QLIB_EXPRESSION" or not factor.qlib_expression:
+            raise ValueError(f"因子 {factor.factor_name} 没有可安全执行的 Qlib 表达式")
+        new_expr.append(validate_expression(factor.qlib_expression))
+
+    import qlib
+    from qlib.data import D
+    from qlib.contrib.data.loader import Alpha158DL
+    from qlib.data.dataset import DatasetH
+    from qlib.data.dataset.handler import DataHandlerLP
+    from qlib.data.dataset.loader import QlibDataLoader
+    from qlib.data.dataset.processor import RobustZScoreNorm, Fillna, DropnaLabel
+    from qlib.workflow import R
+    from qlib.workflow.record_temp import SignalRecord
+
+    settings = inp.preparation.settings
+    tracking = DATA_ROOT / "mlruns"
+    tracking.mkdir(parents=True, exist_ok=True)
+    qlib.init(provider_uri=str(DATA_DIR), region="cn", kernels=1, exp_manager={"class":"MLflowExpManager", "module_path":"qlib.workflow.expm", "kwargs":{"uri":tracking.as_uri(),"default_exp_name":"research"}})
+    base_expr, base_names = Alpha158DL.get_feature_config({"kbar":{}, "price":{"windows":[0],"feature":["OPEN","HIGH","LOW"]}, "rolling":{"windows":[5,10,20,60],"include":["ROC","MA"]}})
+    # Label uses prices t+1 and t+2. Purge the last two trading days of every split.
+    def purged_end(start, end):
+        dates = D.calendar(start_time=str(start), end_time=str(end), freq="day")
+        if len(dates) < 3: raise ValueError("训练或验证区间交易日不足，无法留出标签时间")
+        return str(dates[-3].date())
+    train_end = purged_end(settings.train_start, settings.train_end)
+    valid_end = purged_end(settings.valid_start, settings.valid_end)
+    test_end = purged_end(settings.test_start, settings.test_end)
+    segments = {"train":(str(settings.train_start), train_end), "valid":(str(settings.valid_start), valid_end), "test":(str(settings.test_start), test_end)}
+    emit("log", message="标签为下一交易日至再下一交易日的收益；训练、验证和测试区间末尾各剔除两个交易日。")
+    group_results = []
+    instruments = settings.market
+    if settings.instrument_limit:
+        instruments = D.list_instruments(D.instruments(settings.market), start_time=str(settings.train_start), end_time=str(settings.test_end), freq="day", as_list=True)[:settings.instrument_limit]
+        if not instruments: raise ValueError("选定股票池没有可用标的")
+        emit("log", message=f"限制使用 {len(instruments)} 个标的；作为固定列表，不会自动按指数成分历史变化。")
+    for group, include_new in (("control", False), ("experiment", True)):
+        emit("group", group=group, message="正在构建 Qlib 数据集")
+        expr = list(base_expr) + (new_expr if include_new else [])
+        names = list(base_names) + ([f"NEW_{i+1}" for i in range(len(new_expr))] if include_new else [])
+        loader = QlibDataLoader(config={"feature":[expr, names], "label":[["Ref($close, -2)/Ref($close, -1)-1"],["LABEL0"]]})
+        handler = DataHandlerLP(instruments=instruments, start_time=str(settings.train_start), end_time=str(settings.test_end), data_loader=loader, infer_processors=[RobustZScoreNorm(str(settings.train_start), train_end, fields_group="feature"), Fillna(fields_group="feature")], learn_processors=[DropnaLabel()])
+        dataset = DatasetH(handler=handler, segments=segments)
+        with R.start(experiment_name=f"agent-{inp.run_id}-{inp.iteration_id}"):
+            recorder = R.get_recorder()
+            emit("group", group=group, message="数据集已构建，开始训练")
+            evals = {}
+            if settings.model == "LightGBM":
+                import lightgbm as lgb
+                from qlib.contrib.model.gbdt import LGBModel
+                def progress(period=1, show_stdv=True):
+                    def callback(env):
+                        if env.iteration % 5 == 0 or env.iteration + 1 == settings.num_boost_round:
+                            metrics = {f"{v[0]}_{v[1]}":float(v[2]) for v in (env.evaluation_result_list or []) if math.isfinite(float(v[2]))}
+                            emit("progress", group=group, current=env.iteration+1, total=settings.num_boost_round, metrics=metrics)
+                    callback.order = 10
+                    return callback
+                original = lgb.log_evaluation
+                lgb.log_evaluation = progress
+                try:
+                    model = LGBModel(loss="mse", max_depth=settings.max_depth, num_leaves=settings.num_leaves, learning_rate=settings.learning_rate, num_boost_round=settings.num_boost_round, early_stopping_rounds=settings.early_stopping_rounds, num_threads=4, verbosity=-1, seed=42)
+                    model.fit(dataset, evals_result=evals)
+                finally: lgb.log_evaluation = original
+                best = int(model.model.best_iteration)
+            else:
+                import xgboost as xgb
+                from qlib.contrib.model.xgboost import XGBModel
+                class Progress(xgb.callback.TrainingCallback):
+                    def after_iteration(self, model, epoch, evals_log):
+                        if epoch % 5 == 0 or epoch + 1 == settings.num_boost_round:
+                            metrics = {f"{group_name}_{metric}":float(values[-1]) for group_name, item in evals_log.items() for metric, values in item.items() if math.isfinite(float(values[-1]))}
+                            emit("progress", group=group, current=epoch+1, total=settings.num_boost_round, metrics=metrics)
+                        return False
+                model = XGBModel(objective="reg:squarederror", max_depth=settings.max_depth, learning_rate=settings.learning_rate, nthread=4, seed=42)
+                model.fit(dataset, num_boost_round=settings.num_boost_round, early_stopping_rounds=settings.early_stopping_rounds, verbose_eval=False, evals_result=evals, callbacks=[Progress()])
+                best = int(model.model.best_iteration) + 1
+            best_metrics = {}
+            for split, history in evals.items():
+                if isinstance(history, dict):
+                    for metric, values in history.items():
+                        if best > 0 and len(values) >= best and math.isfinite(float(values[best-1])): best_metrics[f"{split}_{metric}"] = float(values[best-1])
+                elif isinstance(history, list) and best > 0 and len(history) >= best and math.isfinite(float(history[best-1])):
+                    best_metrics[f"{split}_rmse"] = float(history[best-1])
+            R.save_objects(**{"model.pkl":model, "dataset_config.pkl":{"segments":segments,"features":expr,"feature_names":names,"settings":settings.model_dump(mode="json")}})
+            SignalRecord(model, dataset, recorder).generate()
+            group_results.append({"group":group,"experiment_id":recorder.experiment_id,"recorder_id":recorder.id,"best_iteration":best,"best_metrics":best_metrics,"model_artifact":"model.pkl","dataset_config_artifact":"dataset_config.pkl","prediction_artifact":"pred.pkl","label_artifact":"label.pkl"})
+            emit("group", group=group, message=f"训练完成，最佳轮次 {best}")
+    emit("result", groups=group_results, tracking_uri=tracking.as_uri(), segments=segments)
+
+if __name__ == "__main__":
+    try: main()
+    except Exception as exc:
+        emit("error", message=f"{type(exc).__name__}: {str(exc)[:600]}")
+        sys.exit(1)

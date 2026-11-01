@@ -1,0 +1,18 @@
+15:56:12 [vite] http proxy error: /api/runs/85112dda-7807-48ce-9b3a-b3d86835e0ad
+Error: connect ETIMEDOUT 127.0.0.1:8002
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1638:16)
+15:56:33 [vite] http proxy error: /api/runs/85112dda-7807-48ce-9b3a-b3d86835e0ad
+Error: connect ETIMEDOUT 127.0.0.1:8002
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1638:16)
+15:57:21 [vite] http proxy error: /api/runs/85112dda-7807-48ce-9b3a-b3d86835e0ad
+Error: connect ETIMEDOUT 127.0.0.1:8002
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1638:16)
+15:57:52 [vite] http proxy error: /api/runs/85112dda-7807-48ce-9b3a-b3d86835e0ad
+Error: connect ETIMEDOUT 127.0.0.1:8002
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1638:16)
+15:58:01 [vite] http proxy error: /api/runs/85112dda-7807-48ce-9b3a-b3d86835e0ad
+Error: connect ETIMEDOUT 127.0.0.1:8002
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1638:16)
+15:58:04 [vite] http proxy error: /api/runs/85112dda-7807-48ce-9b3a-b3d86835e0ad
+Error: connect ETIMEDOUT 127.0.0.1:8002
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1638:16)

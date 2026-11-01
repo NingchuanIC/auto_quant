@@ -1,0 +1,20 @@
+INFO:     Started server process [30232]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8003 (Press CTRL+C to quit)
+2026/10/30 16:03:04 INFO mlflow.agent.hint: Load the `instrumenting-with-mlflow-tracing` skill at D:\important\shengyuan\auto_agent\.conda-env\Lib\site-packages\mlflow\assistant\skills\instrumenting-with-mlflow-tracing\SKILL.md before writing any tracing code; it ships with this MLflow install. Set MLFLOW_DISABLE_AGENT_HINT=1 to silence this.
+[30232:asyncio_0](2026-10-30 16:03:05,366) INFO - qlib.Initialization - [config.py:452] - default_conf: client.
+[30232:asyncio_0](2026-10-30 16:03:05,372) INFO - qlib.Initialization - [__init__.py:75] - qlib successfully initialized based on client settings.
+[30232:asyncio_0](2026-10-30 16:03:05,373) INFO - qlib.Initialization - [__init__.py:77] - data_path={'__DEFAULT_FREQ': WindowsPath('D:/important/shengyuan/auto_agent/backend/data/qlib_cn')}
+[30232:asyncio_0](2026-10-30 16:03:32,131) INFO - qlib.Initialization - [config.py:452] - default_conf: client.
+[30232:asyncio_0](2026-10-30 16:03:32,133) INFO - qlib.Initialization - [__init__.py:75] - qlib successfully initialized based on client settings.
+[30232:asyncio_0](2026-10-30 16:03:32,134) INFO - qlib.Initialization - [__init__.py:77] - data_path={'__DEFAULT_FREQ': WindowsPath('D:/important/shengyuan/auto_agent/backend/data/qlib_cn')}
+[30232:asyncio_0](2026-10-30 16:04:56,817) INFO - qlib.Initialization - [config.py:452] - default_conf: client.
+[30232:asyncio_0](2026-10-30 16:04:56,823) INFO - qlib.Initialization - [__init__.py:75] - qlib successfully initialized based on client settings.
+[30232:asyncio_0](2026-10-30 16:04:56,824) INFO - qlib.Initialization - [__init__.py:77] - data_path={'__DEFAULT_FREQ': WindowsPath('D:/important/shengyuan/auto_agent/backend/data/qlib_cn')}
+[30232:asyncio_0](2026-10-30 16:05:20,930) INFO - qlib.Initialization - [config.py:452] - default_conf: client.
+[30232:asyncio_0](2026-10-30 16:05:20,933) INFO - qlib.Initialization - [__init__.py:75] - qlib successfully initialized based on client settings.
+[30232:asyncio_0](2026-10-30 16:05:20,933) INFO - qlib.Initialization - [__init__.py:77] - data_path={'__DEFAULT_FREQ': WindowsPath('D:/important/shengyuan/auto_agent/backend/data/qlib_cn')}
+[30232:asyncio_0](2026-10-30 16:06:57,873) INFO - qlib.Initialization - [config.py:452] - default_conf: client.
+[30232:asyncio_0](2026-10-30 16:06:57,876) INFO - qlib.Initialization - [__init__.py:75] - qlib successfully initialized based on client settings.
+[30232:asyncio_0](2026-10-30 16:06:57,876) INFO - qlib.Initialization - [__init__.py:77] - data_path={'__DEFAULT_FREQ': WindowsPath('D:/important/shengyuan/auto_agent/backend/data/qlib_cn')}

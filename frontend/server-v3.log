@@ -1,0 +1,27 @@
+
+  VITE v6.4.5  ready in 331 ms
+
+  ➜  Local:   http://127.0.0.1:5175/
+  ➜  press h + enter to show help
+15:55:55 [vite] (client) hmr update /src/style.css, /src/App.tsx
+15:56:10 [vite] (client) hmr update /src/App.tsx, /src/style.css
+15:56:10 [vite] (client) hmr update /src/style.css
+15:59:26 [vite] (client) hmr update /src/style.css, /src/App.tsx, /src/Experiment.tsx
+15:59:27 [vite] (client) hmr update /src/Preparation.tsx, /src/style.css
+15:59:27 [vite] (client) hmr invalidate /src/Preparation.tsx Could not Fast Refresh ("defaultSettings" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+15:59:27 [vite] (client) hmr update /src/style.css, /src/App.tsx
+15:59:50 [vite] (client) hmr update /src/Preparation.tsx, /src/style.css
+15:59:51 [vite] (client) hmr invalidate /src/Preparation.tsx Could not Fast Refresh ("defaultSettings" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+15:59:51 [vite] (client) hmr update /src/style.css, /src/App.tsx
+16:02:12 [vite] (client) hmr update /src/Preparation.tsx, /src/style.css
+16:02:12 [vite] (client) hmr invalidate /src/Preparation.tsx Could not Fast Refresh ("defaultSettings" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+16:02:12 [vite] (client) hmr update /src/style.css, /src/App.tsx
+16:04:07 [vite] (client) hmr update /src/Experiment.tsx, /src/style.css
+16:05:41 [vite] (client) hmr update /src/App.tsx, /src/style.css
+16:09:04 [vite] (client) hmr update /src/Preparation.tsx, /src/style.css
+16:22:19 [vite] (client) hmr update /src/style.css, /src/App.tsx, /src/Experiment.tsx
+16:22:35 [vite] (client) hmr update /src/App.tsx, /src/style.css
+16:22:35 [vite] (client) hmr update /src/style.css
+16:25:17 [vite] (client) hmr update /src/App.tsx, /src/style.css
+16:30:11 [vite] (client) hmr update /src/App.tsx, /src/style.css
+16:39:09 [vite] (client) hmr update /src/Preparation.tsx, /src/style.css

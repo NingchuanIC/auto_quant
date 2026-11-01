@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react';
+import { api, type ApprovalMode, type Decision, type Event, type Run } from './api';
+import { FactorCards } from './FactorCards';
+import { Experiment } from './Experiment';
+import { Evaluation } from './Evaluation';
+import { Reflection } from './Reflection';
+import { PreparationCards, PreparationSettingsForm, defaultSettings, pendingPreparation } from './Preparation';
+
+const stages = [
+  { id: 'hypothesis', name: '研究假设', description: '将研究想法整理为结构化假设。' },
+  { id: 'preparation', name: '实验准备', description: '整理实验所需的因子和数据。' },
+  { id: 'experiment', name: '实验执行', description: '准备实验配置和结果引用。' },
+  { id: 'evaluation', name: '结果评估', description: '使用 Qlib 对两组结果进行信号分析和回测。' },
+  { id: 'reflection', name: '研究反思', description: '基于本轮结果分析假设、现象和后续方向。' },
+] as const;
+type HistoryItem = { id: string; request: string; createdAt: string };
+const historyKey = 'quant-research-history-v2';
+const labels: Record<string, string> = {
+  research_request:'研究需求', context:'背景', constraints:'约束', available_data:'可用数据', iteration_id:'迭代编号', preparation:'实验准备', required_data:'所需数据', notes:'说明',
+  hypothesis_id:'假设编号', hypothesis_description:'假设描述', factor_specifications:'因子规格', required_variables:'所需变量', expected_effect:'预期效果', assumptions:'假设条件', rationale:'说明',
+  detailed_explanation:'详细解释', data_requirements:'数据需求', formulas:'公式', expression:'公式', variables:'变量说明', explanation:'公式解释', source:'来源', factor_id:'因子编号', factor_name:'因子名称', description:'描述', hypothesis:'研究假设', expression_type:'表达式类型', qlib_expression:'Qlib 表达式', required_fields:'所需字段', lookback_window:'回看周期', frequency:'频率', expected_direction:'预期方向', implementation_type:'实现类型',
+  available_data_fields:'可用数据字段', qlib_compatibility_context:'Qlib 兼容信息', qlib_feature_config:'特征配置', expression_definitions:'表达式定义', custom_operator_refs:'自定义算子引用', required_data_config:'所需数据配置', artifact_refs:'产物引用', language:'语言', required_dependencies:'依赖', factor_names:'因子名称', implementation_metadata:'实现信息',
+  implementation:'实现结果', force_failure:'模拟失败', status:'状态', qlib_compatibility:'Qlib 兼容性', schema_check_results:'结构检查', data_check_results:'数据检查', temporal_check_results:'时间检查', warnings:'提示', errors:'错误', validated_artifact_refs:'已验证产物',
+  validation:'验证结果', data_config:'数据配置', experiment_config:'实验配置', run_id:'研究编号', experiment_ref:'实验引用', recorder_ref:'记录器引用', model_artifact:'模型产物', dataset_config_artifact:'数据集配置产物', prediction_artifact:'预测产物', label_artifact:'标签产物', training_metadata:'训练信息', execution_status:'执行状态',
+  experiment:'实验结果', strategy_config:'策略配置', backtest_config:'回测配置', benchmark:'基准', evaluation_criteria:'评估标准', signal_analysis_results:'信号分析', portfolio_analysis_results:'组合分析', benchmark_comparison:'基准比较', evaluation_artifacts:'评估产物', metadata:'执行信息', evaluation_status:'评估状态',
+  evaluation:'评估结果', factors:'因子', experiment_history:'实验历史', evidence_summary:'证据摘要', hypothesis_assessment:'假设评估', limitations:'局限', proposed_improvements:'改进建议', proposed_next_hypothesis:'下一轮假设', next_factor_specifications:'下一轮因子规格', decision:'建议决定', uri:'地址', kind:'类型', availability:'可用性', mode:'模式', iteration:'迭代', correlation_id:'关联编号', mock:'模拟', checked:'已检查', trained:'已训练', executed:'已执行', fields:'字段', feature:'特征', model:'模型', dataset:'数据集', record:'记录', qlib_init:'Qlib 初始化', task:'任务', portfolio_analysis:'组合分析配置', config_version:'配置版本', provider_uri:'数据地址', region:'区域', instruments:'标的', market:'市场', data_start_time:'数据开始时间', data_end_time:'数据结束时间', fit_start_time:'拟合开始时间', fit_end_time:'拟合结束时间', handler:'处理器', feature_expressions:'特征表达式', feature_names:'特征名称', label_expressions:'标签表达式', label_names:'标签名称', processors:'处理器列表', train_segment:'训练区间', validation_segment:'验证区间', test_segment:'测试区间', dataset_version:'数据版本', annualized_return:'年化收益', risk_adjusted_return:'风险调整后收益', max_drawdown:'最大回撤'
+};
+const values: Record<string, string> = {
+  DEEPSEEK:'DeepSeek', MOCK:'模拟', PASSED:'通过', FAILED:'失败', SIMULATED:'模拟结果', NOT_VERIFIED:'未验证', REVISE:'修改', ACCEPT:'接受', REJECT:'拒绝', mock_placeholder:'模拟占位引用', day:'日', positive:'正向', qlib:'Qlib', 'Qlib expression':'Qlib 表达式', 'qlib (future only)':'Qlib（未来接入）',
+  'Illustrative 10-period momentum':'示例：10 期动量', 'Illustrative only':'仅用于示例', 'Data availability is not verified':'尚未验证数据可用性', 'Deterministic placeholder; no reasoning performed':'固定的占位结果，未进行推理', 'MOCK: no Qlib or temporal checks executed':'模拟结果：未执行 Qlib 或时间检查', 'MOCK: no real evidence was generated.':'模拟结果：未生成真实证据。', 'Not assessed':'尚未评估', 'No data, training, or backtest':'未使用数据，也未进行训练或回测', 'Review data and temporal validity':'检查数据和时间有效性', 'Review 10-day momentum with additional temporal checks':'通过补充时间检查重新审视 10 日动量', 'Placeholder recommendation for human review':'供人工审核的占位建议', 'No metrics calculated; all values are placeholders':'未计算指标，所有数值均为占位', 'Simulated validation failure':'模拟验证失败'
+};
+function displayValue(value: unknown): React.ReactNode {
+  if (value === null || value === undefined) return <span className="empty-value">暂无</span>;
+  if (typeof value === 'boolean') return value ? '是' : '否';
+  if (typeof value === 'string') return values[value] ?? (value.startsWith('MOCK: ') ? `模拟：${value.slice(6)}` : value);
+  if (typeof value === 'number') return value;
+  if (Array.isArray(value)) return value.length ? <div className="array-values">{value.map((v, i) => <div className="array-item" key={i}>{displayValue(v)}</div>)}</div> : <span className="empty-value">无</span>;
+  if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>);
+    return entries.length ? <dl className="fields">{entries.map(([key, v]) => <div className="field" key={key}><dt>{labels[key] ?? key}</dt><dd>{displayValue(v)}</dd></div>)}</dl> : <span className="empty-value">无</span>;
+  }
+  return String(value);
+}
+function readHistory(): HistoryItem[] {
+  try { localStorage.removeItem('quant-research-history-v1'); const value = JSON.parse(localStorage.getItem(historyKey) || '[]'); return Array.isArray(value) ? value.filter(item => item && typeof item.id === 'string' && typeof item.request === 'string') : []; } catch { return []; }
+}
+function statusText(status: string) { return ({ CREATED:'准备中', RUNNING:'处理中', WAITING_FOR_APPROVAL:'等待确认', COMPLETED:'已结束', FAILED:'处理失败', CANCELLED:'已取消' } as Record<string,string>)[status] ?? status; }
+
+export default function App() {
+  const [run, setRun] = useState<Run | null>(null);
+  const [events, setEvents] = useState<Event[]>([]);
+  const [history, setHistory] = useState<HistoryItem[]>(readHistory);
+  const [text, setText] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [approvalMode, setApprovalMode] = useState<ApprovalMode>('manual');
+  const [settings, setSettings] = useState(defaultSettings);
+  const [feedback, setFeedback] = useState('');
+  const [selected, setSelected] = useState<string>('hypothesis');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const manuallySelected = useRef(false);
+  const runId = run?.run_id;
+
+  useEffect(() => {
+    if (!runId) return;
+    let closed = false;
+    const refresh = () => api.get(runId).then(next => { if (!closed) setRun(next); }).catch(() => { if (!closed) setError('无法获取研究状态，请检查后端服务。'); });
+    api.events(runId).then(result => { if (!closed) setEvents(prev => [...new Map([...prev, ...result.events].map(e => [e.sequence, e])).values()].sort((a,b) => a.sequence-b.sequence)); }).catch(() => {});
+    const stream = new EventSource(`/api/runs/${runId}/stream`);
+    stream.onmessage = message => {
+      const event = JSON.parse(message.data) as Event;
+      setEvents(prev => prev.some(item => item.sequence === event.sequence) ? prev : [...prev, event]);
+      if (!manuallySelected.current && event.event_type === 'MODULE_STARTED' && event.module_name) setSelected(event.module_name);
+      refresh();
+      setTimeout(refresh, 150);
+    };
+    stream.addEventListener('replay_gap', () => setError('部分早期记录已过期，仍可查看当前阶段详情。'));
+    const timer = window.setInterval(refresh, 1500);
+    return () => { closed = true; stream.close(); window.clearInterval(timer); };
+  }, [runId]);
+
+  async function start() {
+    if (!text.trim() || !apiKey.trim() || busy) return;
+    setBusy(true); setError('');
+    try {
+      const next = await api.start(text.trim(), apiKey.trim(), approvalMode, settings);
+      const updated = [{ id: next.run_id, request: next.user_request, createdAt: new Date().toISOString() }, ...history];
+      setHistory(updated); localStorage.setItem(historyKey, JSON.stringify(updated));
+      setEvents([]); manuallySelected.current = false; setSelected('hypothesis'); setRun(next); setText(''); setApiKey('');
+    } catch (e) { setError(e instanceof Error && e.message !== 'Failed to fetch' ? `无法开始研究：${e.message}` : '无法连接后端服务，请检查服务是否已启动。'); } finally { setBusy(false); }
+  }
+  async function openHistory(item: HistoryItem) {
+    setBusy(true); setError('');
+    try { const next = await api.get(item.id); setEvents([]); manuallySelected.current = true; setSelected(stages.some(s => s.id === next.current_stage) ? next.current_stage : 'reflection'); setRun(next); }
+    catch { setError('该研究已不可用。当前版本的研究结果只保存在后端运行期间，重启后会清空。'); }
+    finally { setBusy(false); }
+  }
+  async function approve(decision: Decision) {
+    if (!run) return;
+    if (decision === 'REVISE' && !feedback.trim()) { setError('请填写改进意见。'); return; }
+    setBusy(true); setError('');
+    try { const next = await api.approve(run.run_id, decision, feedback.trim()); setFeedback(''); setRun(next); if (decision === 'REVISE' && next.run_status !== 'COMPLETED') { manuallySelected.current = false; setSelected('hypothesis'); } }
+    catch (e) { setError(e instanceof Error && e.message !== 'Failed to fetch' ? `提交决定失败：${e.message}` : '无法连接后端服务，请检查服务是否已启动。'); } finally { setBusy(false); }
+  }
+  function stageStatus(stage: string): 'success' | 'running' | 'failed' | 'pending' | 'cancelled' {
+    if (!run) return 'pending';
+    if (run.run_status === 'CANCELLED' && run.current_stage === stage) return 'cancelled';
+    if (run.run_status === 'FAILED' && run.current_stage === stage) return 'failed';
+    const relevant = events.filter(e => e.module_name === stage && e.payload.iteration === run.iteration_number);
+    const last = relevant.at(-1);
+    if (last?.event_type === 'MODULE_FAILED') return 'failed';
+    if (last?.event_type === 'MODULE_STARTED') return 'running';
+    if (run.module_details?.[stage]) return 'success';
+    return 'pending';
+  }
+  const activeStage = stages.find(s => s.id === selected) ?? stages[0];
+  const detail = run?.module_details?.[selected];
+  const state = stageStatus(selected);
+  const stateLabel = { success:'处理成功', running:'处理中', failed:'处理失败', pending:'等待处理', cancelled:'已停止' };
+
+  return <div className="app">
+    <header><div className="brand"><span className="brand-icon">◈</span><strong>量化研究工作台</strong></div><span className="mock-pill">假设解析 · DeepSeek</span></header>
+    {!run ? <main className="home"><div className="home-content">
+      <div className="intro-icon">✳</div><h1>开始一项新研究</h1><p className="subtitle">输入你的研究想法，系统将按步骤处理并展示每个阶段的结果。</p>
+      <div className="start-card"><label htmlFor="request">研究内容</label><textarea id="request" value={text} onChange={e => setText(e.target.value)} placeholder="例如：研究 10 日价格动量作为预测因子的效果。" /><label htmlFor="api-key" className="key-label">DeepSeek API Key</label><input id="api-key" className="key-input" type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="输入 DeepSeek API Key" /><PreparationSettingsForm value={settings} onChange={setSettings} /><fieldset className="approval-options"><legend>审批方式</legend><label><input type="radio" name="approval-mode" checked={approvalMode === 'auto'} onChange={() => setApprovalMode('auto')} /> 自动审批</label><label><input type="radio" name="approval-mode" checked={approvalMode === 'manual'} onChange={() => setApprovalMode('manual')} /> 人工审批</label></fieldset><div className="start-footer"><span>假设和结果摘要会发送至 DeepSeek；实验使用 Qlib 示例数据。</span><button className="primary" disabled={busy || !text.trim() || !apiKey.trim()} onClick={start}>开始新研究 <span>→</span></button></div></div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <section className="history"><div className="section-heading"><div><h2>历史研究</h2><p>查看本次服务运行期间的研究过程。</p></div><span>{history.length} 项</span></div>
+        {history.length === 0 ? <div className="history-empty">还没有研究记录</div> : <div className="history-list">{history.map(item => <button className="history-item" key={item.id} onClick={() => openHistory(item)} disabled={busy}><span className="history-icon">◷</span><span className="history-info"><strong>{item.request}</strong><small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small></span><span className="arrow">→</span></button>)}</div>}
+      </section>
+    </div></main> : <main className="process"><aside className="sidebar"><button className="back" onClick={() => { setRun(null); setEvents([]); setError(''); }}>← 返回开始</button><div className="sidebar-heading"><span>研究过程</span><h2>处理阶段</h2><p>第 {run.iteration_number} 轮 · {statusText(run.run_status)}</p></div><nav className="steps" aria-label="处理阶段">{stages.map((stage, index) => { const s = stageStatus(stage.id); return <button key={stage.id} onClick={() => { manuallySelected.current = true; setSelected(stage.id); }} className={`step ${selected === stage.id ? 'selected' : ''}`}><span className={`step-icon ${s}`}>{s === 'success' ? '✓' : String(index + 1).padStart(2, '0')}</span><span className="step-label"><strong>{stage.name}</strong><small>{stateLabel[s]}</small></span><span className="chevron">›</span></button>; })}</nav></aside>
+      <section className="stage-content"><div className="stage-inner"><div className="stage-top"><div><span className="eyebrow">第 {stages.findIndex(s => s.id === selected) + 1} 阶段</span><h1>{activeStage.name}</h1><p className="subtitle">{activeStage.description}</p></div><span className={`status ${state}`}>{state === 'success' ? '✓ ' : '● '}{stateLabel[state]}</span></div>
+        {error && <p className="error" role="alert">{error}</p>}
+        {run.run_status === 'FAILED' && <div className="failure-notice" role="alert"><strong>研究处理失败</strong><p>{run.error || '未收到详细错误信息，请重试。'}</p></div>}
+        {selected === 'experiment' && <Experiment run={run} events={events} />}
+        {selected === 'evaluation' && <Evaluation run={run} running={state === 'running'} />}
+        {selected === 'reflection' && <Reflection run={run} />}
+        {!detail && selected === 'preparation' && state === 'running' && <PreparationCards value={pendingPreparation(run.module_details?.hypothesis?.output, run.preparation_settings ?? settings)} />}
+        {!['experiment','evaluation','reflection'].includes(selected) && (detail ? <>
+          {selected === 'hypothesis' && <FactorCards value={detail.output} />}
+          {selected === 'preparation' && <PreparationCards value={detail.output} />}
+          <details className="detail-card detail-collapsible"><summary><span><strong>详细信息</strong><small>查看输入、输出和执行信息</small></span><span className="details-toggle">展开 <b>⌄</b></span></summary><div className="detail-content"><section className="detail-section"><h3>研究内容</h3><p>{run.user_request}</p></section><div className="detail-source"><span className="mock-badge">{selected === 'hypothesis' && (detail.metadata as {mode?: string}).mode === 'DEEPSEEK' ? 'DeepSeek 生成' : selected === 'preparation' && (detail.metadata as {mode?: string}).mode === 'REAL' ? '实际准备' : '模拟结果'}</span></div>{(['input','output','metadata'] as const).map(key => <section className="detail-section" key={key}><h3>{{input:'输入',output:'输出',metadata:'执行信息'}[key]}</h3>{displayValue(detail[key])}</section>)}</div></details>
+        </> : <div className="waiting-card"><span>{state === 'failed' ? '!' : '◷'}</span><h3>{state === 'failed' ? '此阶段未能完成' : state === 'running' ? '正在处理这个阶段' : '等待前面的阶段完成'}</h3><p>{state === 'failed' ? '请根据上方错误信息调整后，返回开始页面重试。' : '完成后，处理结果会自动显示在这里。'}</p></div>)}
+        {run.pending_approval && <div className="approval"><h2>人工审批 · {stages.find(stage => stage.id === run.approval_stage)?.name ?? '当前阶段'}</h2><p>接受后继续下一阶段；填写改进意见后可重新开始一轮；拒绝将标记研究失败。</p><textarea className="feedback-input" value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="改进意见（选择改进时必填）" /><div className="actions"><button className="primary" disabled={busy} onClick={() => approve('ACCEPT')}>接受</button><button disabled={busy} onClick={() => approve('REVISE')}>改进</button><button disabled={busy} onClick={() => approve('REJECT')}>拒绝</button></div>{run.iteration_number >= run.maximum_iterations && <small>已达到最大迭代次数，选择改进会结束本次研究。</small>}</div>}
+        {run.run_status === 'COMPLETED' && selected === 'reflection' && <div className="finished">本轮研究已完成</div>}
+      </div></section></main>}
+  </div>;
+}

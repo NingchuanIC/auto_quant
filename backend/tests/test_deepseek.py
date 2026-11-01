@@ -1,0 +1,96 @@
+import json
+import pytest
+import httpx
+from app.contracts.base import ExecutionContext
+from app.contracts.research import HypothesisInput
+from app.core.events import InMemoryEventBus
+from app.llm.gateway import LLMGateway
+from app.llm.providers.deepseek import DeepSeekError, DeepSeekProvider
+from app.modules.hypothesis.llm import LLMHypothesis
+
+EXAMPLE = {
+    "hypothesis_description": "动量可能预测未来收益",
+    "detailed_explanation": "假设价格趋势可能持续，效果需要检验。",
+    "data_requirements": [{"name": "$close", "description": "收盘价", "frequency": "日", "source": "待确认"}],
+    "formulas": [{"factor_id": "momentum10", "expression": r"M_t = \frac{P_t}{P_{t-10}} - 1", "variables": {"P_t": "当日收盘价", "P_{t-10}": "10 日前收盘价"}, "explanation": "比较当前与历史价格"}],
+    "factor_specifications": [{"factor_id":"momentum10", "factor_name":"Momentum10", "description":"动量因子", "hypothesis":"趋势延续", "expression_type":"conceptual", "qlib_expression":None, "required_fields":["$close"], "lookback_window":10, "frequency":"day", "expected_direction":"待验证", "implementation_type":"CUSTOM_PYTHON"}], "required_variables": ["$close"], "expected_effect": "待验证", "assumptions": ["交易时间待确认"], "rationale": "趋势延续假设"
+}
+
+@pytest.mark.asyncio
+async def test_real_provider_structure_and_secret_redaction():
+    async def handler(request):
+        assert request.url == 'https://api.deepseek.com/chat/completions'
+        assert request.headers['Authorization'] == 'Bearer secret-test-key'
+        body = json.loads(request.content)
+        assert body['response_format'] == {'type': 'json_object'}
+        assert body['thinking'] == {'type': 'disabled'} and body['max_tokens'] == 20000
+        assert '研究动量' in body['messages'][1]['content']
+        return httpx.Response(200, json={'model':'deepseek-flash','choices':[{'finish_reason':'stop','message':{'content':json.dumps(EXAMPLE, ensure_ascii=False)}}], 'usage':{'prompt_tokens':10,'completion_tokens':20}})
+    bus = InMemoryEventBus()
+    module = LLMHypothesis(LLMGateway(DeepSeekProvider('secret-test-key', httpx.MockTransport(handler)), bus))
+    output = await module.execute(HypothesisInput(research_request='研究动量', iteration_id='i'), ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+    assert output.source == 'DEEPSEEK' and output.formulas[0].variables and output.data_requirements[0].name == '$close'
+    assert output.factor_specifications[0].qlib_expression == '$close / Ref($close, 10) - 1'
+    assert output.factor_specifications[0].implementation_type == 'QLIB_EXPRESSION'
+    assert [event.event_type for event in bus.replay('r')] == ['LLM_REQUEST_STARTED','LLM_REQUEST_COMPLETED']
+    assert bus.replay('r')[-1].payload['output_tokens'] == 20
+    assert 'secret-test-key' not in str([e.model_dump() for e in bus.replay('r')])
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', [401, 402, 429, 500])
+async def test_provider_errors_do_not_leak_secrets(status):
+    async def handler(request): return httpx.Response(status, text='secret-test-key')
+    from app.llm.gateway import LLMRequest
+    bus = InMemoryEventBus()
+    gateway = LLMGateway(DeepSeekProvider('secret-test-key', httpx.MockTransport(handler)), bus)
+    with pytest.raises(DeepSeekError) as exc:
+        await gateway.generate(LLMRequest(request_id='c', run_id='r', module_name='hypothesis', model='deepseek-flash'))
+    assert 'secret-test-key' not in str(exc.value)
+    assert bus.replay('r')[-1].event_type == 'LLM_REQUEST_FAILED'
+
+@pytest.mark.asyncio
+async def test_rejects_invalid_structured_output():
+    async def handler(request): return httpx.Response(200, json={'choices':[{'finish_reason':'stop','message':{'content':'{"formulas": []}'}}]})
+    module = LLMHypothesis(LLMGateway(DeepSeekProvider('key', httpx.MockTransport(handler)), InMemoryEventBus()))
+    with pytest.raises(DeepSeekError, match='格式'):
+        await module.execute(HypothesisInput(research_request='研究', iteration_id='i'), ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+
+@pytest.mark.asyncio
+async def test_rejects_formula_linked_to_wrong_factor():
+    bad = {**EXAMPLE, 'formulas': [{**EXAMPLE['formulas'][0], 'factor_id': 'other'}]}
+    async def handler(request): return httpx.Response(200, json={'choices':[{'finish_reason':'stop','message':{'content':json.dumps(bad)}}]})
+    module = LLMHypothesis(LLMGateway(DeepSeekProvider('key', httpx.MockTransport(handler)), InMemoryEventBus()))
+    with pytest.raises(DeepSeekError, match='格式'):
+        await module.execute(HypothesisInput(research_request='研究', iteration_id='i'), ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('reason', 'message'), [('length', '长度上限'), ('content_filter', '内容限制'), ('insufficient_system_resource', '资源不足'), ('aborted', '中止')])
+async def test_finish_reasons_are_explained(reason, message):
+    async def handler(request): return httpx.Response(200, json={'choices':[{'finish_reason':reason,'message':{'content':''}}]})
+    from app.llm.gateway import LLMRequest
+    provider = DeepSeekProvider('key', httpx.MockTransport(handler))
+    with pytest.raises(DeepSeekError, match=message):
+        await provider.generate(LLMRequest(request_id='c', run_id='r', module_name='hypothesis', model='deepseek-flash'))
+
+@pytest.mark.asyncio
+async def test_workflow_uses_real_module_without_checkpointing_key(monkeypatch):
+    from app.services.research import ResearchService
+    from app.llm.gateway import LLMResponse
+    import asyncio
+    class StubProvider:
+        def __init__(self, key): assert key == 'secret-test-key'
+        async def generate(self, request): return LLMResponse(request_id=request.request_id, model='deepseek-flash', response=EXAMPLE, mock=False)
+    monkeypatch.setattr('app.services.research.DeepSeekProvider', StubProvider)
+    service = ResearchService(delay=0)
+    run = await service.start('研究动量', 1, api_key='secret-test-key', approval_mode='auto')
+    for _ in range(300):
+        state = await service.state(run['run_id'])
+        if state['run_status'] in ('COMPLETED', 'FAILED'): break
+        await asyncio.sleep(.01)
+    assert state['run_status'] == 'COMPLETED'
+    assert state['module_details']['hypothesis']['metadata']['mode'] == 'DEEPSEEK'
+    assert state['module_details']['experiment']['metadata']['mode'] == 'MOCK'
+    assert 'secret-test-key' not in json.dumps(state, ensure_ascii=False)
+    assert 'secret-test-key' not in str([event.model_dump() for event in service.events.replay(run['run_id'])])
+    await asyncio.gather(*list(service.tasks))
+    assert run['run_id'] not in service.keys

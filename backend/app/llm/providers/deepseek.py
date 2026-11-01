@@ -1,0 +1,45 @@
+import json
+import httpx
+from app.llm.gateway import LLMRequest, LLMResponse
+
+class DeepSeekError(Exception):
+    """A safe, user-facing error without credentials or provider response bodies."""
+
+class DeepSeekProvider:
+    def __init__(self, api_key: str, transport: httpx.AsyncBaseTransport | None = None):
+        self._api_key = api_key
+        self._transport = transport
+
+    async def generate(self, request: LLMRequest) -> LLMResponse:
+        body = {"model": request.model, "messages": [{"role": "system", "content": request.system_prompt}, {"role": "user", "content": request.user_prompt}], "response_format": {"type": "json_object"}, "thinking": {"type": "disabled"}, "temperature": request.temperature, "max_tokens": 20000, "stream": False}
+        try:
+            async with httpx.AsyncClient(timeout=90, transport=self._transport, trust_env=True) as client:
+                response = await client.post("https://api.deepseek.com/chat/completions", headers={"Authorization": f"Bearer {self._api_key}"}, json=body)
+            if response.status_code in (401, 403): raise DeepSeekError("DeepSeek API Key 无效或没有访问权限")
+            if response.status_code == 402: raise DeepSeekError("DeepSeek 账户余额不足，请充值后重试")
+            if response.status_code == 429: raise DeepSeekError("DeepSeek 请求过于频繁，请稍后重试")
+            if not response.is_success: raise DeepSeekError(f"DeepSeek 服务返回错误（HTTP {response.status_code}）")
+            result = response.json()
+            choice = result["choices"][0]
+            finish_reason = choice.get("finish_reason")
+            if finish_reason != "stop":
+                messages = {
+                    "length": "DeepSeek 输出达到长度上限，结果被截断；请缩短研究描述后重试",
+                    "content_filter": "DeepSeek 因内容限制中止了输出，请调整研究描述后重试",
+                    "insufficient_system_resource": "DeepSeek 服务资源不足，请稍后重试",
+                    "aborted": "DeepSeek 中止了输出，请稍后重试",
+                }
+                raise DeepSeekError(messages.get(finish_reason, "DeepSeek 未正常完成输出，请稍后重试"))
+            content = choice["message"]["content"]
+            if not content: raise DeepSeekError("DeepSeek 返回了空内容，请重试")
+            parsed = json.loads(content)
+            usage = result.get("usage") or {}
+            return LLMResponse(request_id=request.request_id, response=parsed, model=result.get("model", request.model), input_tokens=usage.get("prompt_tokens", 0), output_tokens=usage.get("completion_tokens", 0), mock=False)
+        except DeepSeekError:
+            raise
+        except httpx.TimeoutException:
+            raise DeepSeekError("DeepSeek 请求超时，请检查网络后重试") from None
+        except httpx.HTTPError:
+            raise DeepSeekError("无法连接 DeepSeek，请检查网络后重试") from None
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise DeepSeekError("DeepSeek 返回的数据格式无效，请重试") from None

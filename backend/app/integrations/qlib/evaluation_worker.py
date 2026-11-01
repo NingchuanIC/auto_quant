@@ -1,0 +1,84 @@
+"""Run Qlib native signal and portfolio records in an isolated process."""
+import json
+import math
+import copy
+import os
+import sys
+from pathlib import Path
+from uuid import UUID
+
+def emit(kind, **payload): print(json.dumps({"kind":kind, **payload}, ensure_ascii=False, allow_nan=False), flush=True)
+def safe(value):
+    try:
+        v=float(value)
+        return v if math.isfinite(v) else None
+    except (TypeError, ValueError): return None
+
+def main():
+    payload=json.loads(sys.stdin.readline())
+    run_id = str(UUID(payload['run_id']))
+    iteration_id = payload['iteration_id']
+    if not iteration_id.startswith('iteration-') or not iteration_id[10:].isdigit(): raise ValueError('Invalid iteration ID')
+    os.environ.setdefault('MLFLOW_ALLOW_FILE_STORE','true')
+    import qlib
+    from qlib.workflow import R
+    from qlib.workflow.record_temp import SigAnaRecord, PortAnaRecord
+    from qlib.contrib.evaluate import risk_analysis
+    from app.integrations.qlib.preparation import DATA_DIR, DATA_ROOT
+    tracking = DATA_ROOT / 'mlruns'
+    charts = DATA_ROOT / 'charts' / run_id
+    charts.mkdir(parents=True, exist_ok=True)
+    qlib.init(provider_uri=str(DATA_DIR), region='cn', kernels=1, exp_manager={'class':'MLflowExpManager','module_path':'qlib.workflow.expm','kwargs':{'uri':tracking.as_uri(),'default_exp_name':'research'}})
+    settings=payload['settings']
+    benchmark='SH000905' if settings['market']=='csi500' else 'SH000300'
+    config={'strategy':{'class':'TopkDropoutStrategy','module_path':'qlib.contrib.strategy.signal_strategy','kwargs':{'signal':'<PRED>','topk':50,'n_drop':5}},'executor':{'class':'SimulatorExecutor','module_path':'qlib.backtest.executor','kwargs':{'time_per_step':'day','generate_portfolio_metrics':True}},'backtest':{'start_time':settings['test_start'],'end_time':settings['test_end'],'account':100000000,'benchmark':benchmark,'exchange_kwargs':{'freq':'day','limit_threshold':0.095,'deal_price':'close','open_cost':0.0005,'close_cost':0.0015,'min_cost':5}}}
+    groups=[]; series={}; common_codes=None; common_index=None
+    for group in payload['groups']:
+        group_name=group['group']
+        emit('progress',group=group_name,message='正在计算信号分析和组合回测')
+        with R.start(experiment_id=group['experiment_id'],recorder_id=group['recorder_id'],resume=True):
+            recorder=R.get_recorder()
+            pred=recorder.load_object('pred.pkl')
+            if pred.empty or pred.iloc[:, 0].isna().any(): raise ValueError(f'{group_name} 的预测为空或包含缺失值')
+            index=pred.index.sort_values()
+            if common_index is None: common_index=index
+            elif not index.equals(common_index): raise ValueError('实验组与对照组的预测日期或标的不一致，无法公平比较')
+            codes=sorted(str(code) for code in pred.index.get_level_values('instrument').unique())
+            if not codes: raise ValueError(f'{group_name} 的预测标的为空')
+            if common_codes is None: common_codes=codes
+            elif codes != common_codes: raise ValueError('实验组与对照组的预测标的范围不一致，无法公平比较')
+            group_config=copy.deepcopy(config)
+            group_config['backtest']['exchange_kwargs']['codes']=codes
+            SigAnaRecord(recorder).generate()
+            PortAnaRecord(recorder, group_config, risk_analysis_freq='day').generate()
+            report=recorder.load_object('portfolio_analysis/report_normal_1day.pkl')
+            if report.empty: raise ValueError(f'{group_name} 的回测报告为空')
+            ic=recorder.load_object('sig_analysis/ic.pkl')
+            ric=recorder.load_object('sig_analysis/ric.pkl')
+            raw_return=report['return'].fillna(0)
+            cost=report['cost'].fillna(0)
+            benchmark_return=report['bench'].fillna(0)
+            net=raw_return-cost
+            nav=(1+net).cumprod()
+            bench_nav=(1+benchmark_return).cumprod()
+            # Include the initial account value as a peak, including on a losing first day.
+            drawdown=nav/nav.cummax().clip(lower=1.0)-1
+            net_risk=risk_analysis(net, freq='day', mode='product')['risk']
+            relative_risk=risk_analysis(net-benchmark_return, freq='day')['risk']
+            metrics={'cumulative_return':safe(nav.iloc[-1]-1), 'benchmark_cumulative_return':safe(bench_nav.iloc[-1]-1), 'annualized_return':safe(net_risk['annualized_return']), 'max_drawdown':safe(drawdown.min()), 'risk_adjusted_return':safe(net_risk['information_ratio']), 'excess_information_ratio':safe(relative_risk['information_ratio']), 'ic':safe(ic.mean()), 'icir':safe(ic.mean()/ic.std()), 'rank_ic':safe(ric.mean()), 'rank_icir':safe(ric.mean()/ric.std()), 'average_turnover':safe(report['turnover'].mean()) if 'turnover' in report else None, 'total_cost':safe(cost.sum()), 'days':int(len(report))}
+            records=[]
+            for date in report.index:
+                records.append({'date':str(date.date()),'cumulative_return':safe(nav.loc[date]-1),'benchmark_return':safe(bench_nav.loc[date]-1),'relative_return':safe(nav.loc[date]-bench_nav.loc[date]),'drawdown':safe(drawdown.loc[date]),'daily_return':safe(net.loc[date]),'turnover':safe(report.loc[date,'turnover']) if 'turnover' in report else None})
+            if not any(row['cumulative_return'] is not None for row in records): raise ValueError(f'{group_name} 回测收益不可用')
+            series[group_name]=records
+            groups.append({'group':group_name,'metrics':metrics,'recorder_id':group['recorder_id'],'experiment_id':group['experiment_id'],'artifacts':['sig_analysis/ic.pkl','sig_analysis/ric.pkl','portfolio_analysis/report_normal_1day.pkl','portfolio_analysis/port_analysis_1day.pkl']})
+            emit('progress',group=group_name,message='回测完成')
+    path=charts / f'{iteration_id}.json'
+    path.write_text(json.dumps(series,ensure_ascii=False,allow_nan=False),encoding='utf-8')
+    emit('result',groups=groups,benchmark=benchmark,config=config,series_file=str(path))
+
+if __name__ == '__main__':
+    try: main()
+    except Exception as exc:
+        emit('error',message=f'{type(exc).__name__}: {str(exc)[:500]}')
+        sys.exit(1)

@@ -1,0 +1,128 @@
+import asyncio
+from typing import Any, TypedDict
+from uuid import uuid4
+from langgraph.graph import StateGraph, START, END
+from langgraph.types import interrupt
+from langgraph.checkpoint.memory import InMemorySaver
+from app.contracts.base import ExecutionContext
+from app.modules.hypothesis import HypothesisInput, HypothesisOutput, MockHypothesis
+from app.modules.preparation import PreparationInput, PreparationOutput, MockPreparation
+from app.contracts.research import PreparationSettings
+from app.modules.experiment import ExperimentInput, ExperimentOutput, MockExperiment
+from app.modules.evaluation import EvaluationInput, EvaluationOutput, MockEvaluation
+from app.modules.reflection import ReflectionInput, MockReflection
+from app.llm.providers.deepseek import DeepSeekError
+from app.integrations.qlib.experiment import ExperimentError, ExperimentCancelled
+from app.integrations.qlib.evaluation import EvaluationError
+
+class ResearchState(TypedDict, total=False):
+    run_id: str
+    thread_id: str
+    user_request: str
+    current_stage: str
+    run_status: str
+    iteration_number: int
+    maximum_iterations: int
+    approval_mode: str
+    approval_stage: str
+    revision_feedback: str
+    preparation_settings: dict
+    hypothesis_result: dict
+    preparation_result: dict
+    experiment_result: dict
+    evaluation_result: dict
+    reflection_result: dict
+    pending_approval: bool
+    outcome: str | None
+    error: str | None
+    artifact_refs: list[dict]
+    module_details: dict[str, Any]
+
+STAGES = ["hypothesis", "preparation", "experiment", "evaluation", "reflection"]
+
+def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_module=None, preparation_module=None, experiment_module=None, evaluation_module=None, reflection_module=None):
+    modules = modules or dict(zip(STAGES, [MockHypothesis(), MockPreparation(), MockExperiment(), MockEvaluation(), MockReflection()]))
+    if hypothesis_module is not None: modules["hypothesis"] = hypothesis_module
+    if preparation_module is not None: modules["preparation"] = preparation_module
+    if experiment_module is not None: modules["experiment"] = experiment_module
+    if evaluation_module is not None: modules["evaluation"] = evaluation_module
+    if reflection_module is not None: modules["reflection"] = reflection_module
+    def node(stage):
+        async def execute(state: ResearchState):
+            run = state["run_id"]
+            iteration = state["iteration_number"]
+            correlation = str(uuid4())
+            ctx = ExecutionContext(run_id=run, iteration_id=f"iteration-{iteration}", correlation_id=correlation)
+            if stage == "hypothesis":
+                events.emit(run, "ITERATION_STARTED", f"Iteration {iteration} started", stage=stage)
+                inp = HypothesisInput(research_request=state["user_request"], context={"review_feedback": state["revision_feedback"]} if state.get("revision_feedback") else {}, iteration_id=ctx.iteration_id)
+            elif stage == "preparation":
+                inp = PreparationInput(hypothesis=HypothesisOutput.model_validate(state["hypothesis_result"]), settings=PreparationSettings.model_validate(state.get("preparation_settings", {})))
+            elif stage == "experiment": inp = ExperimentInput(preparation=PreparationOutput.model_validate(state["preparation_result"]), factor_specifications=HypothesisOutput.model_validate(state["hypothesis_result"]).factor_specifications, run_id=run, iteration_id=ctx.iteration_id)
+            elif stage == "evaluation": inp = EvaluationInput(experiment=ExperimentOutput.model_validate(state["experiment_result"]))
+            else: inp = ReflectionInput(evaluation=EvaluationOutput.model_validate(state["evaluation_result"]), factors=HypothesisOutput.model_validate(state["hypothesis_result"]).factor_specifications, hypothesis=HypothesisOutput.model_validate(state["hypothesis_result"]))
+            events.emit(run, "MODULE_STARTED", f"{stage.title()} started", module_name=stage, stage=stage, correlation_id=correlation, payload={"iteration": iteration})
+            try:
+                if delay: await asyncio.sleep(delay)
+                output = await modules[stage].execute(inp, ctx)
+                data = output.model_dump(mode="json")
+                details = dict(state.get("module_details", {}))
+                mode = data.get("source", "MOCK") if stage == "hypothesis" else ("REAL" if (stage == "preparation" and preparation_module is not None) or (stage == "experiment" and experiment_module is not None) or (stage == "evaluation" and evaluation_module is not None) or (stage == "reflection" and reflection_module is not None) else "MOCK")
+                details[stage] = {"input": inp.model_dump(mode="json"), "output": data, "metadata": {"iteration": iteration, "correlation_id": correlation, "mode": mode}}
+                events.emit(run, "MODULE_COMPLETED", f"{stage.title()} completed", module_name=stage, stage=stage, correlation_id=correlation, payload={"iteration": iteration, "mode": mode})
+                update = {f"{stage}_result": data, "current_stage": stage, "module_details": details, "run_status": "RUNNING"}
+                if stage == "preparation" and output.status == "FAILED":
+                    events.emit(run, "RUN_FAILED", "实验准备未完成", module_name=stage, stage=stage, severity="ERROR")
+                    update.update(run_status="FAILED", error="实验准备未完成，请查看各项状态。")
+                if stage == "experiment":
+                    update["artifact_refs"] = [data[key] for key in ("experiment_ref", "recorder_ref", "model_artifact", "dataset_config_artifact", "prediction_artifact", "label_artifact")]
+                return update
+            except ExperimentCancelled:
+                events.emit(run, "RUN_CANCELLED", "训练已停止", module_name=stage, stage=stage)
+                return {"current_stage": stage, "run_status": "CANCELLED", "error": None, "outcome": "CANCELLED"}
+            except Exception as exc:
+                events.emit(run, "MODULE_FAILED", f"{stage.title()} failed", module_name=stage, stage=stage, correlation_id=correlation, severity="ERROR")
+                events.emit(run, "RUN_FAILED", "Run failed", stage=stage, severity="ERROR")
+                return {"current_stage": stage, "run_status": "FAILED", "error": str(exc) if isinstance(exc, (DeepSeekError, ExperimentError, EvaluationError)) else "阶段执行失败，请重试"}
+        return execute
+    async def prepare_approval(state):
+        stage = state["current_stage"]
+        events.emit(state["run_id"], "APPROVAL_REQUIRED", "Human decision required", stage=stage, payload={"iteration": state["iteration_number"]})
+        return {"approval_stage": stage, "run_status": "WAITING_FOR_APPROVAL", "pending_approval": True}
+    async def approval(state):
+        # This node has no side effects before interrupt; LangGraph reruns it on resume.
+        response = interrupt({"stage": state["approval_stage"], "iteration": state["iteration_number"]})
+        decision = response["decision"]
+        events.emit(state["run_id"], "APPROVAL_RECEIVED", f"Human decision: {decision}", stage=state["approval_stage"], payload={"decision": decision})
+        if decision == "REJECT":
+            events.emit(state["run_id"], "RUN_FAILED", "Research rejected by reviewer", stage=state["approval_stage"], severity="ERROR")
+            return {"pending_approval": False, "run_status": "FAILED", "outcome": "REJECT", "error": "研究已被人工拒绝"}
+        if decision == "REVISE":
+            if state["iteration_number"] >= state["maximum_iterations"]:
+                events.emit(state["run_id"], "RUN_FAILED", "Iteration limit reached", severity="ERROR")
+                return {"pending_approval": False, "run_status": "FAILED", "outcome": "ITERATION_LIMIT", "error": "已达到最大迭代次数"}
+            return {"pending_approval": False, "run_status": "RUNNING", "iteration_number": state["iteration_number"] + 1, "module_details": {}, "artifact_refs": [], "revision_feedback": response["feedback"]}
+        if state["approval_stage"] == STAGES[-1]:
+            events.emit(state["run_id"], "RUN_COMPLETED", "Run completed", payload={"outcome": "ACCEPT"})
+            return {"pending_approval": False, "run_status": "COMPLETED", "outcome": "ACCEPT"}
+        return {"pending_approval": False, "run_status": "RUNNING"}
+    async def finish(state):
+        events.emit(state["run_id"], "RUN_COMPLETED", "Run completed", payload={"outcome": "COMPLETED"})
+        return {"run_status": "COMPLETED", "outcome": "COMPLETED"}
+    def route(state, next_node): return END if state.get("run_status") == "FAILED" else next_node
+    graph = StateGraph(ResearchState)
+    for stage in STAGES: graph.add_node(stage, node(stage))
+    graph.add_node("prepare_approval", prepare_approval)
+    graph.add_node("approval", approval)
+    graph.add_node("finish", finish)
+    graph.add_edge(START, "hypothesis")
+    for a, b in zip(STAGES, STAGES[1:] + ["finish"]):
+        graph.add_conditional_edges(a, lambda state, target=b, stage=a: END if state.get("run_status") in ("FAILED", "CANCELLED") else ("prepare_approval" if state.get("approval_mode", "manual") == "manual" and stage != "reflection" else target), [b, "prepare_approval", END])
+    graph.add_edge("prepare_approval", "approval")
+    def after_approval(s):
+        if s["run_status"] != "RUNNING": return END
+        if not s["module_details"]: return "hypothesis"
+        return STAGES[STAGES.index(s["approval_stage"]) + 1]
+    graph.add_conditional_edges("approval", after_approval, STAGES + [END])
+    graph.add_edge("finish", END)
+    return graph.compile(checkpointer=checkpointer or InMemorySaver())
