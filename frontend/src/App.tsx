@@ -5,6 +5,7 @@ import { Experiment } from './Experiment';
 import { Evaluation } from './Evaluation';
 import { Reflection } from './Reflection';
 import { PreparationCards, PreparationSettingsForm, defaultSettings, pendingPreparation } from './Preparation';
+import { AvailableFeatures } from './AvailableFeatures';
 
 const stages = [
   { id: 'hypothesis', name: '研究假设', description: '将研究想法整理为结构化假设。' },
@@ -46,6 +47,7 @@ export default function App() {
   const [run, setRun] = useState<Run | null>(null);
   const [events, setEvents] = useState<Event[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [featuresPage, setFeaturesPage] = useState(() => window.location.hash === '#features');
   const [text, setText] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>('manual');
@@ -56,6 +58,12 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const manuallySelected = useRef(false);
   const runId = run?.run_id;
+
+  useEffect(() => {
+    const update = () => setFeaturesPage(window.location.hash === '#features');
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
 
   useEffect(() => {
     try { localStorage.removeItem('quant-research-history-v1'); localStorage.removeItem('quant-research-history-v2'); } catch { /* Storage may be unavailable. */ }
@@ -130,10 +138,11 @@ export default function App() {
 
   return <div className="app">
     <header><div className="brand"><span className="brand-icon">◈</span><strong>量化研究工作台</strong></div><span className="mock-pill">假设解析 · DeepSeek</span></header>
-    {!run ? <main className="home"><div className="home-content">
+    {!run ? featuresPage ? <AvailableFeatures /> : <main className="home"><div className="home-content">
       <div className="intro-icon">✳</div><h1>开始一项新研究</h1><p className="subtitle">输入你的研究想法，系统将按步骤处理并展示每个阶段的结果。</p>
       <div className="start-card"><label htmlFor="request">研究内容</label><textarea id="request" value={text} onChange={e => setText(e.target.value)} placeholder="例如：研究 10 日价格动量作为预测因子的效果。" /><label htmlFor="api-key" className="key-label">DeepSeek API Key</label><input id="api-key" className="key-input" type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="输入 DeepSeek API Key" /><fieldset className="approval-options"><legend>审批方式</legend><label><input type="radio" name="approval-mode" checked={approvalMode === 'auto'} onChange={() => setApprovalMode('auto')} /> 自动审批</label><label><input type="radio" name="approval-mode" checked={approvalMode === 'manual'} onChange={() => setApprovalMode('manual')} /> 人工审批</label></fieldset><div className="start-footer"><span>假设和结果摘要会发送至 DeepSeek；实验使用 Qlib 示例数据。</span><button className="primary" disabled={busy || !text.trim() || !apiKey.trim()} onClick={start}>开始新研究 <span>→</span></button></div></div>
       {error && <p className="error" role="alert">{error}</p>}
+      <div className="available-features"><a className="features-toggle" href="#features"><span>◫</span> 查看可用 Feature <span className="features-toggle-arrow">查看 →</span></a></div>
       <section className="history"><div className="section-heading"><div><h2>历史研究</h2><p>查看已保存的研究过程。</p></div><span>{history.length} 项</span></div>
         {history.length === 0 ? <div className="history-empty">还没有研究记录</div> : <div className="history-list">{history.map(item => <button className="history-item" key={item.id} onClick={() => openHistory(item)} disabled={busy}><span className="history-icon">◷</span><span className="history-info"><strong>{item.request}</strong><small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small></span><span className="arrow">→</span></button>)}</div>}
       </section>

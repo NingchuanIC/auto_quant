@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, SecretStr
 from app.services.research import ResearchService
 from app.contracts.research import PreparationSettings
 from app.integrations.qlib.preparation import DATA_ROOT
+from app.integrations.qlib.feature_catalog import list_available_features
 
 app = FastAPI(title="Quant Research Agent", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST"], allow_headers=["*"])
@@ -31,6 +32,8 @@ async def missing(request: Request, exc: KeyError): return JSONResponse(status_c
 async def conflict(request: Request, exc: RuntimeError): return JSONResponse(status_code=409, content={"error": {"code": "conflict", "message": str(exc)}})
 @app.get("/api/health")
 async def health(): return {"status": "ok", "mode": "QLIB_BACKTEST_AND_DEEPSEEK", "preparation_settings_confirmation": True}
+@app.get('/api/features')
+async def features(): return list_available_features()
 @app.post("/api/runs", status_code=201)
 async def create_run(body: StartRun):
     if not body.research_request.strip(): raise ValueError("Research request cannot be blank")

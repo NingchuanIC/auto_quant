@@ -22,3 +22,18 @@ def test_catalog_extends_expression_allowlist_and_rejects_bad_names(tmp_path, mo
     with pytest.raises(UnsafeExpression): validate_expression('$custom_field + __import__(1)')
     catalog.write_text('[{"name":"../unsafe","aliases":[]}]', encoding='utf-8')
     with pytest.raises(ValueError): feature_catalog.load_catalog()
+
+
+def test_feature_catalog_only_lists_available_fields(tmp_path, monkeypatch):
+    from app.integrations.qlib import feature_catalog
+    import json
+    catalog = tmp_path / 'catalog.json'
+    catalog.write_text(json.dumps([
+        {'name':'close','aliases':['收盘价'],'description':'收盘数据','source':'Qlib'},
+        {'name':'missing','aliases':['缺失字段'],'description':'不可用','source':'Qlib'}
+    ], ensure_ascii=False), encoding='utf-8')
+    (tmp_path / 'close.day').mkdir()
+    (tmp_path / 'close.day' / 'sh600000.bin').write_bytes(b'data')
+    monkeypatch.setattr(feature_catalog, 'CATALOG', catalog)
+    monkeypatch.setattr(feature_catalog, 'FEATURE_ROOT', tmp_path)
+    assert feature_catalog.list_available_features() == [{'name':'close','label':'收盘价','description':'收盘数据','source':'Qlib'}]

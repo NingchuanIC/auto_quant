@@ -29,6 +29,18 @@ def available_fields():
     return {'$' + item['name'] for item in load_catalog()}
 
 
+def list_available_features():
+    result = []
+    for item in load_catalog():
+        if not any((FEATURE_ROOT / (item['name'] + '.day')).glob('*.bin')):
+            continue
+        aliases = item.get('aliases', [])
+        result.append({'name': item['name'], 'label': aliases[0] if aliases else item['name'],
+                       'description': item.get('description') or '暂无描述',
+                       'source': item.get('source') or '未指定'})
+    return result
+
+
 def feature_guidance():
     path = FEATURE_ROOT / 'FEATURES.md'
     return path.read_text(encoding='utf-8') if path.is_file() else ''
