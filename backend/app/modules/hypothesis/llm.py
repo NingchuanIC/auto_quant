@@ -9,6 +9,7 @@ from app.integrations.qlib.contracts import FactorSpecification
 from app.llm.gateway import LLMGateway, LLMRequest
 from app.llm.providers.deepseek import DeepSeekError
 from app.modules.hypothesis import HypothesisModule
+from app.integrations.qlib.feature_catalog import feature_guidance, available_fields
 
 class ParsedHypothesis(Contract):
     hypothesis_description: str = Field(min_length=1)
@@ -35,7 +36,10 @@ class LLMHypothesis(HypothesisModule):
     def __init__(self, gateway: LLMGateway): self.gateway = gateway
     async def execute(self, input_data: HypothesisInput, context: ExecutionContext) -> HypothesisOutput:
         prompt = Path(__file__).parents[2] / "llm" / "prompts" / "hypothesis.txt"
-        request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name="hypothesis", model="deepseek-flash", system_prompt=prompt.read_text(encoding="utf-8"), user_prompt=json.dumps(input_data.model_dump(mode="json"), ensure_ascii=False), temperature=0.2)
+        guidance = feature_guidance()
+        fields = ', '.join(sorted(available_fields()))
+        system = prompt.read_text(encoding="utf-8") + (f'\n当前可用字段：{fields}。以下是字段参考资料，缺失或无法确认的数据不可视为已验证：\n{guidance}' if guidance else '')
+        request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name="hypothesis", model="deepseek-flash", system_prompt=system, user_prompt=json.dumps(input_data.model_dump(mode="json"), ensure_ascii=False), temperature=0.2)
         response = await self.gateway.generate(request)
         try:
             parsed = ParsedHypothesis.model_validate(response.response)

@@ -15,6 +15,8 @@ def main():
     from app.contracts.research import ExperimentInput
     from app.integrations.qlib.expressions import validate_expression
     from app.integrations.qlib.preparation import DATA_DIR, DATA_ROOT
+    from app.integrations.qlib.feature_catalog import FEATURE_ROOT
+    from app.integrations.qlib.feature_store import feature_provider_config
     inp = ExperimentInput.model_validate(data)
     factors = inp.factor_specifications
     if not factors: raise ValueError("未提供新因子，无法建立实验组")
@@ -37,7 +39,7 @@ def main():
     settings = inp.preparation.settings
     tracking = DATA_ROOT / "mlruns"
     tracking.mkdir(parents=True, exist_ok=True)
-    qlib.init(provider_uri=str(DATA_DIR), region="cn", kernels=1, exp_manager={"class":"MLflowExpManager", "module_path":"qlib.workflow.expm", "kwargs":{"uri":tracking.as_uri(),"default_exp_name":"research"}})
+    qlib.init(provider_uri=str(DATA_DIR), region="cn", kernels=1, feature_provider=feature_provider_config(FEATURE_ROOT), exp_manager={"class":"MLflowExpManager", "module_path":"qlib.workflow.expm", "kwargs":{"uri":tracking.as_uri(),"default_exp_name":"research"}})
     base_expr, base_names = Alpha158DL.get_feature_config({"kbar":{}, "price":{"windows":[0],"feature":["OPEN","HIGH","LOW"]}, "rolling":{"windows":[5,10,20,60],"include":["ROC","MA"]}})
     # Label uses prices t+1 and t+2. Purge the last two trading days of every split.
     def purged_end(start, end):

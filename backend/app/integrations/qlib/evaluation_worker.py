@@ -25,10 +25,12 @@ def main():
     from qlib.workflow.record_temp import SigAnaRecord, PortAnaRecord
     from qlib.contrib.evaluate import risk_analysis
     from app.integrations.qlib.preparation import DATA_DIR, DATA_ROOT
+    from app.integrations.qlib.feature_catalog import FEATURE_ROOT
+    from app.integrations.qlib.feature_store import feature_provider_config
     tracking = DATA_ROOT / 'mlruns'
     charts = DATA_ROOT / 'charts' / run_id
     charts.mkdir(parents=True, exist_ok=True)
-    qlib.init(provider_uri=str(DATA_DIR), region='cn', kernels=1, exp_manager={'class':'MLflowExpManager','module_path':'qlib.workflow.expm','kwargs':{'uri':tracking.as_uri(),'default_exp_name':'research'}})
+    qlib.init(provider_uri=str(DATA_DIR), region='cn', kernels=1, feature_provider=feature_provider_config(FEATURE_ROOT), exp_manager={'class':'MLflowExpManager','module_path':'qlib.workflow.expm','kwargs':{'uri':tracking.as_uri(),'default_exp_name':'research'}})
     settings=payload['settings']
     benchmark='SH000905' if settings['market']=='csi500' else 'SH000300'
     config={'strategy':{'class':'TopkDropoutStrategy','module_path':'qlib.contrib.strategy.signal_strategy','kwargs':{'signal':'<PRED>','topk':50,'n_drop':5}},'executor':{'class':'SimulatorExecutor','module_path':'qlib.backtest.executor','kwargs':{'time_per_step':'day','generate_portfolio_metrics':True}},'backtest':{'start_time':settings['test_start'],'end_time':settings['test_end'],'account':100000000,'benchmark':benchmark,'exchange_kwargs':{'freq':'day','limit_threshold':0.095,'deal_price':'close','open_cost':0.0005,'close_cost':0.0015,'min_cost':5}}}

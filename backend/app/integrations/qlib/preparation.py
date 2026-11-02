@@ -4,10 +4,12 @@ import re
 from pathlib import Path
 from app.contracts.base import ExecutionContext
 from app.contracts.research import PreparationInput, PreparationOutput, PreparedFactor, PreparedRequirement
+from app.integrations.qlib.feature_catalog import FEATURE_ROOT, available_fields, load_catalog
+from app.integrations.qlib.feature_store import feature_provider_config
 
 DATA_ROOT = Path(__file__).resolve().parents[4] / "data"
 DATA_DIR = DATA_ROOT / "qlib_cn"
-SUPPORTED = {"$open", "$high", "$low", "$close", "$volume", "$vwap", "$factor"}
+SUPPORTED = {"$open", "$high", "$low", "$close", "$volume", "$change", "$factor"}
 ALIASES = {"open":"$open", "high":"$high", "low":"$low", "close":"$close", "volume":"$volume", "vwap":"$vwap", "开盘价":"$open", "最高价":"$high", "最低价":"$low", "收盘价":"$close", "成交量":"$volume"}
 INSTRUMENT_ALIASES = {"股票池列表", "股票池", "标的列表", "股票列表", "证券列表", "股票池成分", "股票池成分列表", "instruments", "instrument list", "stock universe", "universe"}
 CALENDAR_ALIASES = {"交易日历", "交易日", "交易日期", "trading calendar", "trading days", "calendar"}
@@ -16,6 +18,9 @@ LABEL_ALIASES = {"未来收益标签", "未来收益率标签", "前瞻收益标
 LABEL_EXPRESSION = "Ref($close, -2)/Ref($close, -1)-1"
 def canonical(field: str) -> str:
     value = field.strip().lower()
+    for item in load_catalog():
+        if value == item['name'] or value in (alias.lower() for alias in item.get('aliases', [])):
+            return '$' + item['name']
     return ALIASES.get(value, value)
 
 def metadata_kind(value: str) -> str | None:
@@ -81,7 +86,8 @@ class QlibPreparationBackend:
         needs_trading_rules = any(metadata_kind(field) and any(term in desc for term in ('涨跌停', '停牌', '可交易')) for _, field, desc in requirements)
         if needs_trading_rules: global_fields.update({'$close', '$change', '$volume', '$factor'})
         all_fields = {f for _, _, fields, _ in fieldsets for f in fields} | global_fields
-        supported_fields = sorted(all_fields & (SUPPORTED | {'$change'}))
+        supported = available_fields() or SUPPORTED
+        supported_fields = sorted(all_fields & supported)
         field_ok = {field: False for field in all_fields}
         instruments_ok = False
         calendar_ok = False
@@ -94,9 +100,15 @@ class QlibPreparationBackend:
             from qlib.tests.data import GetData
             from qlib.utils import exists_qlib_data
             self.data_dir.mkdir(parents=True, exist_ok=True)
-            if not exists_qlib_data(self.data_dir):
+            if self.data_dir == DATA_DIR and FEATURE_ROOT.is_dir():
+                if not (self.data_dir / 'calendars' / 'day.txt').is_file() or not (self.data_dir / 'instruments' / 'all.txt').is_file():
+                    raise RuntimeError('交易日历或股票池文件缺失')
+                if not all(any((FEATURE_ROOT / (field + '.day')).glob('*.bin')) for field in ('open', 'high', 'low', 'close', 'volume', 'change', 'factor')):
+                    raise RuntimeError('字段数据目录不完整')
+            elif not exists_qlib_data(self.data_dir):
                 GetData(delete_zip_file=True).qlib_data(target_dir=str(self.data_dir), region="cn", interval="1d", delete_old=False, exists_skip=True)
-            qlib.init(provider_uri=str(self.data_dir), region="cn", kernels=1)
+            options = {'feature_provider': feature_provider_config(FEATURE_ROOT)} if self.data_dir == DATA_DIR and FEATURE_ROOT.is_dir() else {}
+            qlib.init(provider_uri=str(self.data_dir), region="cn", kernels=1, **options)
             calendar = D.calendar(freq="day")
             if not len(calendar): raise RuntimeError("交易日历为空")
             from datetime import timedelta
@@ -158,7 +170,7 @@ class QlibPreparationBackend:
                 checked_requirements.append(PreparedRequirement(name=name, kind='label', status='READY' if is_ready else 'MISSING', detail=detail))
             else:
                 is_ready = field_ok.get(field, False)
-                checked_requirements.append(PreparedRequirement(name=name, kind="field" if field in SUPPORTED else "unknown", status="READY" if is_ready else "MISSING", detail="字段已通过抽样检查" if is_ready else "该数据未提供或无法确认"))
+                checked_requirements.append(PreparedRequirement(name=name, kind="field" if field in supported else "unknown", status="READY" if is_ready else "MISSING", detail="字段已通过抽样检查" if is_ready else "该数据未提供或无法确认"))
         missing_global = [item.name for item in checked_requirements if item.status != "READY"]
         if missing_global: data_detail += " 未就绪的共同数据需求：" + "、".join(missing_global) + "。"
         ready = model_status == "READY" and len(names) == 20 and bool(factors) and all(f.status == "READY" for f in factors) and bool(field_ok) and all(field_ok.values()) and not missing_global

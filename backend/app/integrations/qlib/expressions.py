@@ -2,13 +2,15 @@
 import ast
 import re
 from app.integrations.qlib.preparation import SUPPORTED
+from app.integrations.qlib.feature_catalog import available_fields
 
 class UnsafeExpression(ValueError): pass
 
 def validate_expression(expression: str) -> str:
+    supported = available_fields() or SUPPORTED
     if not expression or len(expression) > 1000: raise UnsafeExpression("因子表达式为空或过长")
     fields = re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", expression)
-    if not fields or any(field.lower() not in SUPPORTED for field in fields): raise UnsafeExpression("因子表达式含未支持的数据字段")
+    if not fields or any(field.lower() not in supported for field in fields): raise UnsafeExpression("因子表达式含未支持的数据字段")
     replaced = re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", lambda m: "FIELD_" + m.group(1).lower(), expression)
     try: tree = ast.parse(replaced, mode="eval")
     except SyntaxError: raise UnsafeExpression("因子表达式语法无效") from None
@@ -17,7 +19,7 @@ def validate_expression(expression: str) -> str:
     for node in ast.walk(tree):
         if not isinstance(node, allowed): raise UnsafeExpression("因子表达式包含不允许的语法")
         if isinstance(node, ast.Constant) and (type(node.value) not in (int, float) or abs(node.value) > 10000): raise UnsafeExpression("因子表达式包含不支持的常数")
-        if isinstance(node, ast.Name) and node.id not in ops and not (node.id.startswith("FIELD_") and "$" + node.id[6:] in SUPPORTED): raise UnsafeExpression("因子表达式包含不支持的名称")
+        if isinstance(node, ast.Name) and node.id not in ops and not (node.id.startswith("FIELD_") and "$" + node.id[6:] in supported): raise UnsafeExpression("因子表达式包含不支持的名称")
         if isinstance(node, ast.Call):
             if not isinstance(node.func, ast.Name) or node.func.id not in ops or node.keywords: raise UnsafeExpression("因子表达式包含不支持的函数")
             name = node.func.id
