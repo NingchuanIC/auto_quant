@@ -12,13 +12,14 @@ from app.integrations.qlib.preparation import DATA_ROOT
 
 app = FastAPI(title="Quant Research Agent", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST"], allow_headers=["*"])
-service = ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True)
+service = ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True, history_dir=DATA_ROOT.parent / 'cache' / 'research')
 class StartRun(BaseModel):
     research_request: str = Field(min_length=1, max_length=4000)
     maximum_iterations: int = Field(default=3, ge=1, le=10)
     deepseek_api_key: SecretStr | None = Field(default=None, min_length=1, max_length=512)
     approval_mode: Literal["auto", "manual"] = "manual"
     preparation_settings: PreparationSettings = Field(default_factory=PreparationSettings)
+    require_preparation_confirmation: bool = False
 class Approval(BaseModel):
     decision: Literal["ACCEPT", "REVISE", "REJECT"]
     feedback: str | None = Field(default=None, max_length=2000)
@@ -29,13 +30,15 @@ async def missing(request: Request, exc: KeyError): return JSONResponse(status_c
 @app.exception_handler(RuntimeError)
 async def conflict(request: Request, exc: RuntimeError): return JSONResponse(status_code=409, content={"error": {"code": "conflict", "message": str(exc)}})
 @app.get("/api/health")
-async def health(): return {"status": "ok", "mode": "QLIB_BACKTEST_AND_DEEPSEEK"}
+async def health(): return {"status": "ok", "mode": "QLIB_BACKTEST_AND_DEEPSEEK", "preparation_settings_confirmation": True}
 @app.post("/api/runs", status_code=201)
 async def create_run(body: StartRun):
     if not body.research_request.strip(): raise ValueError("Research request cannot be blank")
     key = body.deepseek_api_key.get_secret_value().strip() if body.deepseek_api_key else None
     if body.deepseek_api_key and not key: raise ValueError("API Key 不能为空")
-    return await service.start(body.research_request.strip(), body.maximum_iterations, api_key=key, approval_mode=body.approval_mode, preparation_settings=body.preparation_settings)
+    return await service.start(body.research_request.strip(), body.maximum_iterations, api_key=key, approval_mode=body.approval_mode, preparation_settings=body.preparation_settings, require_preparation_confirmation=body.require_preparation_confirmation)
+@app.get('/api/runs')
+async def list_runs(): return service.history()
 @app.get("/api/runs/{run_id}")
 async def get_run(run_id: str): return await service.state(run_id)
 @app.get("/api/runs/{run_id}/events")
@@ -63,6 +66,9 @@ async def evaluation_series(run_id: str):
 async def approve(run_id: str, body: Approval):
     if body.decision == "REVISE" and not (body.feedback or "").strip(): raise ValueError("请输入改进意见")
     return await service.approve(run_id, body.decision, body.feedback.strip() if body.feedback else None)
+@app.post("/api/runs/{run_id}/preparation-settings")
+async def configure_preparation(run_id: str, settings: PreparationSettings):
+    return await service.configure_preparation(run_id, settings)
 @app.post("/api/runs/{run_id}/stop")
 async def stop_training(run_id: str):
     service.stop_training(run_id)

@@ -14,7 +14,6 @@ const stages = [
   { id: 'reflection', name: '研究反思', description: '基于本轮结果分析假设、现象和后续方向。' },
 ] as const;
 type HistoryItem = { id: string; request: string; createdAt: string };
-const historyKey = 'quant-research-history-v2';
 const labels: Record<string, string> = {
   research_request:'研究需求', context:'背景', constraints:'约束', available_data:'可用数据', iteration_id:'迭代编号', preparation:'实验准备', required_data:'所需数据', notes:'说明',
   hypothesis_id:'假设编号', hypothesis_description:'假设描述', factor_specifications:'因子规格', required_variables:'所需变量', expected_effect:'预期效果', assumptions:'假设条件', rationale:'说明',
@@ -41,15 +40,12 @@ function displayValue(value: unknown): React.ReactNode {
   }
   return String(value);
 }
-function readHistory(): HistoryItem[] {
-  try { localStorage.removeItem('quant-research-history-v1'); const value = JSON.parse(localStorage.getItem(historyKey) || '[]'); return Array.isArray(value) ? value.filter(item => item && typeof item.id === 'string' && typeof item.request === 'string') : []; } catch { return []; }
-}
-function statusText(status: string) { return ({ CREATED:'准备中', RUNNING:'处理中', WAITING_FOR_APPROVAL:'等待确认', COMPLETED:'已结束', FAILED:'处理失败', CANCELLED:'已取消' } as Record<string,string>)[status] ?? status; }
+function statusText(status: string) { return ({ CREATED:'准备中', RUNNING:'处理中', WAITING_FOR_APPROVAL:'等待确认', WAITING_FOR_SETTINGS:'等待设置', COMPLETED:'已结束', FAILED:'处理失败', CANCELLED:'已取消' } as Record<string,string>)[status] ?? status; }
 
 export default function App() {
   const [run, setRun] = useState<Run | null>(null);
   const [events, setEvents] = useState<Event[]>([]);
-  const [history, setHistory] = useState<HistoryItem[]>(readHistory);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
   const [text, setText] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>('manual');
@@ -62,6 +58,11 @@ export default function App() {
   const runId = run?.run_id;
 
   useEffect(() => {
+    try { localStorage.removeItem('quant-research-history-v1'); localStorage.removeItem('quant-research-history-v2'); } catch { /* Storage may be unavailable. */ }
+    api.history().then(setHistory).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (!runId) return;
     let closed = false;
     const refresh = () => api.get(runId).then(next => { if (!closed) setRun(next); }).catch(() => { if (!closed) setError('无法获取研究状态，请检查后端服务。'); });
@@ -70,7 +71,7 @@ export default function App() {
     stream.onmessage = message => {
       const event = JSON.parse(message.data) as Event;
       setEvents(prev => prev.some(item => item.sequence === event.sequence) ? prev : [...prev, event]);
-      if (!manuallySelected.current && event.event_type === 'MODULE_STARTED' && event.module_name) setSelected(event.module_name);
+      if (!manuallySelected.current && ['MODULE_STARTED', 'PREPARATION_SETTINGS_REQUIRED'].includes(event.event_type) && event.module_name) setSelected(event.module_name);
       refresh();
       setTimeout(refresh, 150);
     };
@@ -83,16 +84,18 @@ export default function App() {
     if (!text.trim() || !apiKey.trim() || busy) return;
     setBusy(true); setError('');
     try {
+      const health = await fetch('/api/health').then(response => response.json());
+      if (!health.preparation_settings_confirmation) throw new Error('后端尚未更新，请在当前研究结束后重启后端。');
       const next = await api.start(text.trim(), apiKey.trim(), approvalMode, settings);
       const updated = [{ id: next.run_id, request: next.user_request, createdAt: new Date().toISOString() }, ...history];
-      setHistory(updated); localStorage.setItem(historyKey, JSON.stringify(updated));
+      setHistory(updated);
       setEvents([]); manuallySelected.current = false; setSelected('hypothesis'); setRun(next); setText(''); setApiKey('');
     } catch (e) { setError(e instanceof Error && e.message !== 'Failed to fetch' ? `无法开始研究：${e.message}` : '无法连接后端服务，请检查服务是否已启动。'); } finally { setBusy(false); }
   }
   async function openHistory(item: HistoryItem) {
     setBusy(true); setError('');
-    try { const next = await api.get(item.id); setEvents([]); manuallySelected.current = true; setSelected(stages.some(s => s.id === next.current_stage) ? next.current_stage : 'reflection'); setRun(next); }
-    catch { setError('该研究已不可用。当前版本的研究结果只保存在后端运行期间，重启后会清空。'); }
+    try { const next = await api.get(item.id); setEvents([]); manuallySelected.current = true; setSelected(stages.some(s => s.id === next.current_stage) ? next.current_stage : 'reflection'); setSettings(next.preparation_settings ?? defaultSettings); setRun(next); }
+    catch { setError('该旧研究的详细记录不可用。'); }
     finally { setBusy(false); }
   }
   async function approve(decision: Decision) {
@@ -101,6 +104,13 @@ export default function App() {
     setBusy(true); setError('');
     try { const next = await api.approve(run.run_id, decision, feedback.trim()); setFeedback(''); setRun(next); if (decision === 'REVISE' && next.run_status !== 'COMPLETED') { manuallySelected.current = false; setSelected('hypothesis'); } }
     catch (e) { setError(e instanceof Error && e.message !== 'Failed to fetch' ? `提交决定失败：${e.message}` : '无法连接后端服务，请检查服务是否已启动。'); } finally { setBusy(false); }
+  }
+  async function confirmSettings() {
+    if (!run || busy) return;
+    setBusy(true); setError('');
+    try { setRun(await api.configure(run.run_id, settings)); }
+    catch (e) { setError(e instanceof Error ? `实验设置无法提交：${e.message}` : '实验设置无法提交，请重试。'); }
+    finally { setBusy(false); }
   }
   function stageStatus(stage: string): 'success' | 'running' | 'failed' | 'pending' | 'cancelled' {
     if (!run) return 'pending';
@@ -122,15 +132,21 @@ export default function App() {
     <header><div className="brand"><span className="brand-icon">◈</span><strong>量化研究工作台</strong></div><span className="mock-pill">假设解析 · DeepSeek</span></header>
     {!run ? <main className="home"><div className="home-content">
       <div className="intro-icon">✳</div><h1>开始一项新研究</h1><p className="subtitle">输入你的研究想法，系统将按步骤处理并展示每个阶段的结果。</p>
-      <div className="start-card"><label htmlFor="request">研究内容</label><textarea id="request" value={text} onChange={e => setText(e.target.value)} placeholder="例如：研究 10 日价格动量作为预测因子的效果。" /><label htmlFor="api-key" className="key-label">DeepSeek API Key</label><input id="api-key" className="key-input" type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="输入 DeepSeek API Key" /><PreparationSettingsForm value={settings} onChange={setSettings} /><fieldset className="approval-options"><legend>审批方式</legend><label><input type="radio" name="approval-mode" checked={approvalMode === 'auto'} onChange={() => setApprovalMode('auto')} /> 自动审批</label><label><input type="radio" name="approval-mode" checked={approvalMode === 'manual'} onChange={() => setApprovalMode('manual')} /> 人工审批</label></fieldset><div className="start-footer"><span>假设和结果摘要会发送至 DeepSeek；实验使用 Qlib 示例数据。</span><button className="primary" disabled={busy || !text.trim() || !apiKey.trim()} onClick={start}>开始新研究 <span>→</span></button></div></div>
+      <div className="start-card"><label htmlFor="request">研究内容</label><textarea id="request" value={text} onChange={e => setText(e.target.value)} placeholder="例如：研究 10 日价格动量作为预测因子的效果。" /><label htmlFor="api-key" className="key-label">DeepSeek API Key</label><input id="api-key" className="key-input" type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="输入 DeepSeek API Key" /><fieldset className="approval-options"><legend>审批方式</legend><label><input type="radio" name="approval-mode" checked={approvalMode === 'auto'} onChange={() => setApprovalMode('auto')} /> 自动审批</label><label><input type="radio" name="approval-mode" checked={approvalMode === 'manual'} onChange={() => setApprovalMode('manual')} /> 人工审批</label></fieldset><div className="start-footer"><span>假设和结果摘要会发送至 DeepSeek；实验使用 Qlib 示例数据。</span><button className="primary" disabled={busy || !text.trim() || !apiKey.trim()} onClick={start}>开始新研究 <span>→</span></button></div></div>
       {error && <p className="error" role="alert">{error}</p>}
-      <section className="history"><div className="section-heading"><div><h2>历史研究</h2><p>查看本次服务运行期间的研究过程。</p></div><span>{history.length} 项</span></div>
+      <section className="history"><div className="section-heading"><div><h2>历史研究</h2><p>查看已保存的研究过程。</p></div><span>{history.length} 项</span></div>
         {history.length === 0 ? <div className="history-empty">还没有研究记录</div> : <div className="history-list">{history.map(item => <button className="history-item" key={item.id} onClick={() => openHistory(item)} disabled={busy}><span className="history-icon">◷</span><span className="history-info"><strong>{item.request}</strong><small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small></span><span className="arrow">→</span></button>)}</div>}
       </section>
     </div></main> : <main className="process"><aside className="sidebar"><button className="back" onClick={() => { setRun(null); setEvents([]); setError(''); }}>← 返回开始</button><div className="sidebar-heading"><span>研究过程</span><h2>处理阶段</h2><p>第 {run.iteration_number} 轮 · {statusText(run.run_status)}</p></div><nav className="steps" aria-label="处理阶段">{stages.map((stage, index) => { const s = stageStatus(stage.id); return <button key={stage.id} onClick={() => { manuallySelected.current = true; setSelected(stage.id); }} className={`step ${selected === stage.id ? 'selected' : ''}`}><span className={`step-icon ${s}`}>{s === 'success' ? '✓' : String(index + 1).padStart(2, '0')}</span><span className="step-label"><strong>{stage.name}</strong><small>{stateLabel[s]}</small></span><span className="chevron">›</span></button>; })}</nav></aside>
       <section className="stage-content"><div className="stage-inner"><div className="stage-top"><div><span className="eyebrow">第 {stages.findIndex(s => s.id === selected) + 1} 阶段</span><h1>{activeStage.name}</h1><p className="subtitle">{activeStage.description}</p></div><span className={`status ${state}`}>{state === 'success' ? '✓ ' : '● '}{stateLabel[state]}</span></div>
         {error && <p className="error" role="alert">{error}</p>}
         {run.run_status === 'FAILED' && <div className="failure-notice" role="alert"><strong>研究处理失败</strong><p>{run.error || '未收到详细错误信息，请重试。'}</p></div>}
+        {selected === 'preparation' && <section className="preparation-settings-card">
+          <div className="factor-heading"><div><h2>实验设置</h2><p>{run.run_status === 'WAITING_FOR_SETTINGS' ? '选择实验模型与参数，确认后开始准备。' : '本轮实验使用的模型与参数。'}</p></div></div>
+          <fieldset disabled={run.run_status !== 'WAITING_FOR_SETTINGS' || busy}><PreparationSettingsForm value={run.run_status === 'WAITING_FOR_SETTINGS' ? settings : (run.preparation_settings ?? settings)} onChange={setSettings} /></fieldset>
+          {detail && <p className="model-readiness">{(detail.output as {model_detail?:string}).model_detail}</p>}
+          {run.run_status === 'WAITING_FOR_SETTINGS' && <div className="actions"><button className="primary" disabled={busy} onClick={confirmSettings}>确认设置并开始准备</button></div>}
+        </section>}
         {selected === 'experiment' && <Experiment run={run} events={events} />}
         {selected === 'evaluation' && <Evaluation run={run} running={state === 'running'} />}
         {selected === 'reflection' && <Reflection run={run} />}
@@ -139,7 +155,7 @@ export default function App() {
           {selected === 'hypothesis' && <FactorCards value={detail.output} />}
           {selected === 'preparation' && <PreparationCards value={detail.output} />}
           <details className="detail-card detail-collapsible"><summary><span><strong>详细信息</strong><small>查看输入、输出和执行信息</small></span><span className="details-toggle">展开 <b>⌄</b></span></summary><div className="detail-content"><section className="detail-section"><h3>研究内容</h3><p>{run.user_request}</p></section><div className="detail-source"><span className="mock-badge">{selected === 'hypothesis' && (detail.metadata as {mode?: string}).mode === 'DEEPSEEK' ? 'DeepSeek 生成' : selected === 'preparation' && (detail.metadata as {mode?: string}).mode === 'REAL' ? '实际准备' : '模拟结果'}</span></div>{(['input','output','metadata'] as const).map(key => <section className="detail-section" key={key}><h3>{{input:'输入',output:'输出',metadata:'执行信息'}[key]}</h3>{displayValue(detail[key])}</section>)}</div></details>
-        </> : <div className="waiting-card"><span>{state === 'failed' ? '!' : '◷'}</span><h3>{state === 'failed' ? '此阶段未能完成' : state === 'running' ? '正在处理这个阶段' : '等待前面的阶段完成'}</h3><p>{state === 'failed' ? '请根据上方错误信息调整后，返回开始页面重试。' : '完成后，处理结果会自动显示在这里。'}</p></div>)}
+        </> : selected === 'preparation' && run.run_status === 'WAITING_FOR_SETTINGS' ? null : <div className="waiting-card"><span>{state === 'failed' ? '!' : '◷'}</span><h3>{state === 'failed' ? '此阶段未能完成' : state === 'running' ? '正在处理这个阶段' : '等待前面的阶段完成'}</h3><p>{state === 'failed' ? '请根据上方错误信息调整后，返回开始页面重试。' : '完成后，处理结果会自动显示在这里。'}</p></div>)}
         {run.pending_approval && <div className="approval"><h2>人工审批 · {stages.find(stage => stage.id === run.approval_stage)?.name ?? '当前阶段'}</h2><p>接受后继续下一阶段；填写改进意见后可重新开始一轮；拒绝将标记研究失败。</p><textarea className="feedback-input" value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="改进意见（选择改进时必填）" /><div className="actions"><button className="primary" disabled={busy} onClick={() => approve('ACCEPT')}>接受</button><button disabled={busy} onClick={() => approve('REVISE')}>改进</button><button disabled={busy} onClick={() => approve('REJECT')}>拒绝</button></div>{run.iteration_number >= run.maximum_iterations && <small>已达到最大迭代次数，选择改进会结束本次研究。</small>}</div>}
         {run.run_status === 'COMPLETED' && selected === 'reflection' && <div className="finished">本轮研究已完成</div>}
       </div></section></main>}

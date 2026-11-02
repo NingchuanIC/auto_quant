@@ -1,7 +1,0 @@
-
-  VITE v6.4.5  ready in 395 ms
-
-  ➜  Local:   http://127.0.0.1:5178/
-  ➜  press h + enter to show help
-16:30:11 [vite] (client) hmr update /src/App.tsx, /src/style.css
-16:39:09 [vite] (client) hmr update /src/Preparation.tsx, /src/style.css

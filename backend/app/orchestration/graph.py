@@ -17,6 +17,7 @@ from app.integrations.qlib.evaluation import EvaluationError
 
 class ResearchState(TypedDict, total=False):
     run_id: str
+    created_at: str
     thread_id: str
     user_request: str
     current_stage: str
@@ -33,6 +34,7 @@ class ResearchState(TypedDict, total=False):
     evaluation_result: dict
     reflection_result: dict
     pending_approval: bool
+    require_preparation_confirmation: bool
     outcome: str | None
     error: str | None
     artifact_refs: list[dict]
@@ -40,7 +42,7 @@ class ResearchState(TypedDict, total=False):
 
 STAGES = ["hypothesis", "preparation", "experiment", "evaluation", "reflection"]
 
-def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_module=None, preparation_module=None, experiment_module=None, evaluation_module=None, reflection_module=None):
+def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_module=None, preparation_module=None, experiment_module=None, evaluation_module=None, reflection_module=None, save_snapshot=None):
     modules = modules or dict(zip(STAGES, [MockHypothesis(), MockPreparation(), MockExperiment(), MockEvaluation(), MockReflection()]))
     if hypothesis_module is not None: modules["hypothesis"] = hypothesis_module
     if preparation_module is not None: modules["preparation"] = preparation_module
@@ -76,6 +78,7 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
                     update.update(run_status="FAILED", error="实验准备未完成，请查看各项状态。")
                 if stage == "experiment":
                     update["artifact_refs"] = [data[key] for key in ("experiment_ref", "recorder_ref", "model_artifact", "dataset_config_artifact", "prediction_artifact", "label_artifact")]
+                if save_snapshot: save_snapshot({**state, **update})
                 return update
             except ExperimentCancelled:
                 events.emit(run, "RUN_CANCELLED", "训练已停止", module_name=stage, stage=stage)
@@ -85,6 +88,15 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
                 events.emit(run, "RUN_FAILED", "Run failed", stage=stage, severity="ERROR")
                 return {"current_stage": stage, "run_status": "FAILED", "error": str(exc) if isinstance(exc, (DeepSeekError, ExperimentError, EvaluationError)) else "阶段执行失败，请重试"}
         return execute
+    async def before_preparation(state):
+        if state.get("require_preparation_confirmation"):
+            events.emit(state["run_id"], "PREPARATION_SETTINGS_REQUIRED", "请选择实验设置", module_name="preparation", stage="preparation")
+            return {"current_stage": "preparation", "run_status": "WAITING_FOR_SETTINGS"}
+        return {}
+    async def preparation_settings(state):
+        if not state.get("require_preparation_confirmation"): return {}
+        settings = interrupt({"stage": "preparation", "kind": "preparation_settings"})
+        return {"preparation_settings": settings, "run_status": "RUNNING"}
     async def prepare_approval(state):
         stage = state["current_stage"]
         events.emit(state["run_id"], "APPROVAL_REQUIRED", "Human decision required", stage=stage, payload={"iteration": state["iteration_number"]})
@@ -112,17 +124,21 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
     def route(state, next_node): return END if state.get("run_status") == "FAILED" else next_node
     graph = StateGraph(ResearchState)
     for stage in STAGES: graph.add_node(stage, node(stage))
+    graph.add_node("before_preparation", before_preparation)
+    graph.add_node("preparation_settings", preparation_settings)
+    graph.add_edge("before_preparation", "preparation_settings")
+    graph.add_edge("preparation_settings", "preparation")
     graph.add_node("prepare_approval", prepare_approval)
     graph.add_node("approval", approval)
     graph.add_node("finish", finish)
     graph.add_edge(START, "hypothesis")
-    for a, b in zip(STAGES, STAGES[1:] + ["finish"]):
+    for a, b in zip(STAGES, ["before_preparation"] + STAGES[2:] + ["finish"]):
         graph.add_conditional_edges(a, lambda state, target=b, stage=a: END if state.get("run_status") in ("FAILED", "CANCELLED") else ("prepare_approval" if state.get("approval_mode", "manual") == "manual" and stage != "reflection" else target), [b, "prepare_approval", END])
     graph.add_edge("prepare_approval", "approval")
     def after_approval(s):
         if s["run_status"] != "RUNNING": return END
         if not s["module_details"]: return "hypothesis"
-        return STAGES[STAGES.index(s["approval_stage"]) + 1]
-    graph.add_conditional_edges("approval", after_approval, STAGES + [END])
+        return "before_preparation" if s["approval_stage"] == "hypothesis" else STAGES[STAGES.index(s["approval_stage"]) + 1]
+    graph.add_conditional_edges("approval", after_approval, STAGES + ["before_preparation", END])
     graph.add_edge("finish", END)
     return graph.compile(checkpointer=checkpointer or InMemorySaver())

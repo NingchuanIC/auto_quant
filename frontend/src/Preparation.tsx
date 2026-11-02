@@ -27,7 +27,7 @@ export function PreparationCards({value}:{value:unknown}) {
    <article className="group-card experiment-group"><span className="group-badge">实验组</span><h3>添加新因子</h3><p>基础因子 + 本次研究的新因子</p><span className="group-note">{newFactors.length} 个新因子 · 待实验</span></article>
    <article className="group-card control-group"><span className="group-badge">对照组</span><h3>不添加新因子</h3><p>仅使用基础因子</p><span className="group-note">基准方案 · 待实验</span></article>
   </div>
-  <article className="prep-card"><div className="prep-row"><div><small>选择的模型</small><h3>{data.settings?.model ?? 'LightGBM'}</h3></div><span className={'status '+style(data.model_status)}>{label(data.model_status,'已就绪')}</span></div><p>{data.model_detail || '模型准备状态暂无'}</p></article>
+  
   <article className="prep-card"><div className="prep-row"><div><small>数据源</small><h3>Qlib A 股日频 · {({csi300:'沪深 300',csi500:'中证 500',all:'全部 A 股'} as Record<string,string>)[data.settings?.market ?? 'csi300']}</h3></div><span className={'status '+style(data.data_status)}>{label(data.data_status,'已抽样检查')}</span></div><p>{data.data_detail}</p>{data.requirements?.map((item,index)=><p key={`${item.name}-${index}`}>{item.name}：{item.status === 'READY' ? '已检查' : '未就绪'} · {item.detail}</p>)}</article>
   <div className="factor-heading"><h2>新因子数据准备</h2><span>{newFactors.length} 个因子</span></div>
   {newFactors.length ? newFactors.map(factorCard) : <div className="factor-empty">暂无新因子</div>}

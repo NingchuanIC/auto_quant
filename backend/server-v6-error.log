@@ -1,8 +1,0 @@
-INFO:     Started server process [17512]
-INFO:     Waiting for application startup.
-INFO:     Application startup complete.
-INFO:     Uvicorn running on http://127.0.0.1:8005 (Press CTRL+C to quit)
-2026/10/30 16:32:36 INFO mlflow.agent.hint: Load the `instrumenting-with-mlflow-tracing` skill at D:\important\shengyuan\auto_agent\.conda-env\Lib\site-packages\mlflow\assistant\skills\instrumenting-with-mlflow-tracing\SKILL.md before writing any tracing code; it ships with this MLflow install. Set MLFLOW_DISABLE_AGENT_HINT=1 to silence this.
-[17512:asyncio_0](2026-10-30 16:32:38,173) INFO - qlib.Initialization - [config.py:452] - default_conf: client.
-[17512:asyncio_0](2026-10-30 16:32:38,185) INFO - qlib.Initialization - [__init__.py:75] - qlib successfully initialized based on client settings.
-[17512:asyncio_0](2026-10-30 16:32:38,186) INFO - qlib.Initialization - [__init__.py:77] - data_path={'__DEFAULT_FREQ': WindowsPath('D:/important/shengyuan/auto_agent/backend/data/qlib_cn')}

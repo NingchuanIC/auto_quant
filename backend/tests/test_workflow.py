@@ -94,3 +94,47 @@ async def test_incomplete_preparation_keeps_details_and_stops():
     assert state['run_status'] == 'FAILED'
     assert state['module_details']['preparation']['output']['data_status'] == 'MISSING'
     assert not any(e.module_name == 'experiment' for e in service.events.replay(run['run_id']))
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('mode', ['auto', 'manual'])
+async def test_preparation_settings_are_confirmed_before_preparation(mode):
+    from app.contracts.research import PreparationSettings
+    service = ResearchService(delay=0)
+    run = await service.start('test', 2, approval_mode=mode, require_preparation_confirmation=True)
+    run_id = run['run_id']
+    for _ in range(200):
+        state = await service.state(run_id)
+        if state['run_status'] in ('WAITING_FOR_APPROVAL', 'WAITING_FOR_SETTINGS'): break
+        await asyncio.sleep(.01)
+    if mode == 'manual':
+        state = await service.approve(run_id, 'ACCEPT')
+    assert state['run_status'] == 'WAITING_FOR_SETTINGS'
+    assert 'preparation' not in state['module_details']
+    settings = PreparationSettings(model='XGBoost', market='csi500', max_depth=5)
+    await service.configure_preparation(run_id, settings)
+    for _ in range(200):
+        state = await service.state(run_id)
+        if 'preparation' in state.get('module_details', {}): break
+        await asyncio.sleep(.01)
+    assert state['module_details']['preparation']['input']['settings']['model'] == 'XGBoost'
+    assert state['module_details']['preparation']['input']['settings']['market'] == 'csi500'
+    assert state['module_details']['preparation']['input']['settings']['max_depth'] == 5
+    with pytest.raises(RuntimeError):
+        await service.configure_preparation(run_id, settings)
+
+@pytest.mark.asyncio
+async def test_saved_history_survives_restart(tmp_path):
+    service = ResearchService(delay=0, history_dir=tmp_path)
+    run = await service.start('durable test', 2, approval_mode='auto')
+    run_id = run['run_id']
+    await settled(service, run_id)
+    await asyncio.gather(*list(service.tasks))
+    saved = (tmp_path / f'{run_id}.json').read_text(encoding='utf-8')
+    assert 'secret-test-key' not in saved
+    restored = ResearchService(delay=0, history_dir=tmp_path)
+    state = await restored.state(run_id)
+    assert state['run_status'] == 'COMPLETED'
+    assert state['module_details']['hypothesis']
+    assert restored.history()[0]['id'] == run_id
+    assert restored.events.replay(run_id)
+
