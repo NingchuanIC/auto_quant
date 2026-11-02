@@ -35,7 +35,7 @@ class HypothesisRouter:
 
 class ResearchService:
     def __init__(self, delay=0.12, real_preparation=False, real_experiment=False, real_evaluation=False, real_reflection=False, history_dir=None):
-        self.events = InMemoryEventBus()
+        self.events = InMemoryEventBus(limit=None)
         self.keys = {}
         self.experiment_backend = QlibExperimentBackend(self.events) if real_experiment else None
         self.graph = build_graph(self.events, delay=delay, hypothesis_module=HypothesisRouter(self.events, self.keys), preparation_module=RealPreparation(QlibPreparationBackend(self.events)) if real_preparation else None, experiment_module=RealExperiment(self.experiment_backend) if self.experiment_backend else None, evaluation_module=RealEvaluation(QlibEvaluationBackend(self.events)) if real_evaluation else None, reflection_module=ReflectionRouter(self.events,self.keys) if real_reflection else None, save_snapshot=self.save_history)
@@ -118,12 +118,13 @@ class ResearchService:
     async def approve(self, run_id, decision, feedback=None):
         self.require(run_id)
         if run_id in self.archived: raise RuntimeError('历史研究无法继续审批')
-        if decision not in ("ACCEPT", "REVISE", "REJECT"): raise ValueError("无效的审批决定")
+        if decision not in ("ACCEPT", "REVISE", "REJECT", "FINISH"): raise ValueError("无效的审批决定")
         if decision == "REVISE" and not (feedback or "").strip(): raise ValueError("请输入改进意见")
         async with self.locks[run_id]:
             state = await self.state(run_id)
             if state.get("run_status") != "WAITING_FOR_APPROVAL" or self.runs[run_id].get("resuming"):
                 raise RuntimeError("Run is not waiting for approval")
+            if decision == 'FINISH' and state.get('approval_stage') != 'reflection': raise ValueError('只能在研究反思后结束')
             self.runs[run_id]["resuming"] = True
             try:
                 await self._invoke(run_id, Command(resume={"decision": decision, "feedback": feedback}))

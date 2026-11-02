@@ -7,7 +7,7 @@ from app.modules.preparation import MockPreparation
 from app.main import app
 
 async def settled(service, run_id):
-    for _ in range(200):
+    for _ in range(1000):
         state = await service.state(run_id)
         if state['run_status'] in ('WAITING_FOR_APPROVAL', 'FAILED', 'COMPLETED'): return state
         await asyncio.sleep(.01)
@@ -25,8 +25,9 @@ async def test_workflow_resume_and_iteration_limit():
     assert state['iteration_number'] == 2 and state['pending_approval']
     assert state['module_details']['hypothesis']['input']['context']['review_feedback'] == '请调整假设'
     state = await service.approve(run_id, 'REVISE', '再次改进')
-    assert state['outcome'] == 'ITERATION_LIMIT' and state['run_status'] == 'FAILED'
-    assert len([e for e in service.events.replay(run_id) if e.event_type == 'APPROVAL_REQUIRED']) == 2
+    assert state['iteration_number'] == 3 and state['pending_approval']
+    assert len(state['iteration_history']) == 2
+    assert len([e for e in service.events.replay(run_id) if e.event_type == 'APPROVAL_REQUIRED']) == 3
     assert all(e.run_id == run_id and e.correlation_id for e in service.events.replay(run_id))
 
 @pytest.mark.asyncio
@@ -40,8 +41,9 @@ async def test_terminal_decisions(decision):
         for stage in STAGES[1:-1]:
             assert state['approval_stage'] == stage and state['pending_approval']
             state = await service.approve(run['run_id'], decision)
+        assert state['current_stage'] == 'reflection' and state['pending_approval']
+        state = await service.approve(run['run_id'], 'FINISH')
         assert state['outcome'] == 'COMPLETED' and state['run_status'] == 'COMPLETED'
-        assert state['current_stage'] == 'reflection' and not state['pending_approval']
     else: assert state['outcome'] == 'REJECT' and state['run_status'] == 'FAILED'
     with pytest.raises(RuntimeError): await service.approve(run['run_id'], decision)
 
@@ -78,7 +80,9 @@ async def test_automatic_runs_all_stages_without_interrupt():
     run = await service.start('test', 2, approval_mode='auto')
     state = await settled(service, run['run_id'])
     assert state['run_status'] == 'COMPLETED' and state['outcome'] == 'COMPLETED'
-    assert [e.module_name for e in service.events.replay(run['run_id']) if e.event_type == 'MODULE_COMPLETED'] == STAGES
+    assert [e.module_name for e in service.events.replay(run['run_id']) if e.event_type == 'MODULE_COMPLETED'] == STAGES * 2
+    assert len(state['iteration_history']) == 1
+    assert state['module_details']['hypothesis']['input']['research_request'] == state['iteration_history'][0]['module_details']['reflection']['output']['proposed_next_hypothesis']
     assert not any(e.event_type == 'APPROVAL_REQUIRED' for e in service.events.replay(run['run_id']))
 
 @pytest.mark.asyncio
@@ -154,3 +158,52 @@ async def test_hypothesis_settings_apply_and_invalid_values_fall_back():
     assert settings['model'] == 'MLP' and settings['market'] == 'csi500'
     assert settings['mlp_batch_size'] == 64 and settings['max_depth'] == 8
     assert settings['train_start'] == '2009-01-01'
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('count', [3, 5])
+async def test_automatic_iterations_preserve_each_complete_round(count, tmp_path):
+    service = ResearchService(delay=0, history_dir=tmp_path)
+    run = await service.start('original', count, approval_mode='auto')
+    state = await settled(service, run['run_id'])
+    await asyncio.gather(*list(service.tasks))
+    assert state['run_status'] == 'COMPLETED' and state['iteration_number'] == count
+    assert len(state['iteration_history']) == count - 1
+    for entry in state['iteration_history']:
+        assert set(entry['module_details']) == set(STAGES)
+    restored = ResearchService(delay=0, history_dir=tmp_path)
+    assert len((await restored.state(run['run_id']))['iteration_history']) == count - 1
+
+@pytest.mark.asyncio
+async def test_manual_can_continue_beyond_automatic_limit_and_finish():
+    service = ResearchService(delay=0)
+    run = await service.start('original', 1, approval_mode='manual')
+    state = await settled(service, run['run_id'])
+    for iteration in range(1, 5):
+        for stage in STAGES[:-1]:
+            assert state['approval_stage'] == stage
+            state = await service.approve(run['run_id'], 'ACCEPT')
+        assert state['approval_stage'] == 'reflection'
+        if iteration < 4:
+            expected = state['reflection_result']['proposed_next_hypothesis']
+            state = await service.approve(run['run_id'], 'ACCEPT')
+            assert state['iteration_number'] == iteration + 1
+            assert state['module_details']['hypothesis']['input']['research_request'] == expected
+    state = await service.approve(run['run_id'], 'FINISH')
+    assert state['run_status'] == 'COMPLETED' and len(state['iteration_history']) == 3
+
+@pytest.mark.asyncio
+async def test_prior_iteration_curve_uses_its_own_chart(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import json
+    run_id = '11111111-1111-4111-8111-111111111111'
+    state = {'run_id':run_id,'iteration_number':2,'evaluation_result':{'metadata':{'chart_iteration':'iteration-2'}},'iteration_history':[{'iteration_number':1,'module_details':{'evaluation':{'output':{'metadata':{'chart_iteration':'iteration-1'}}}}}]}
+    async def get_state(value): return state
+    monkeypatch.setattr('app.main.service', SimpleNamespace(state=get_state))
+    monkeypatch.setattr('app.main.DATA_ROOT', tmp_path)
+    folder = tmp_path/'charts'/run_id
+    folder.mkdir(parents=True)
+    (folder/'iteration-1.json').write_text(json.dumps({'control':[{'date':'first'}]}))
+    (folder/'iteration-2.json').write_text(json.dumps({'control':[{'date':'second'}]}))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+        assert (await client.get(f'/api/runs/{run_id}/evaluation/series?iteration=1')).json()['control'][0]['date'] == 'first'
+        assert (await client.get(f'/api/runs/{run_id}/evaluation/series?iteration=2')).json()['control'][0]['date'] == 'second'

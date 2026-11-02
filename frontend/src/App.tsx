@@ -44,7 +44,10 @@ function displayValue(value: unknown): React.ReactNode {
 function statusText(status: string) { return ({ CREATED:'准备中', RUNNING:'处理中', WAITING_FOR_APPROVAL:'等待确认', WAITING_FOR_SETTINGS:'等待设置', COMPLETED:'已结束', FAILED:'处理失败', CANCELLED:'已取消' } as Record<string,string>)[status] ?? status; }
 
 export default function App() {
-  const [run, setRun] = useState<Run | null>(null);
+  const [liveRun, setRun] = useState<Run | null>(null);
+  const [viewIteration, setViewIteration] = useState<number | null>(null);
+  const [iterationCount, setIterationCount] = useState(3);
+  const [iterationChoice, setIterationChoice] = useState<'3' | '5' | 'custom'>('3');
   const [events, setEvents] = useState<Event[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [featuresPage, setFeaturesPage] = useState(() => window.location.hash === '#features');
@@ -57,7 +60,9 @@ export default function App() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const manuallySelected = useRef(false);
-  const runId = run?.run_id;
+  const archivedIteration = liveRun?.iteration_history?.find(item => item.iteration_number === viewIteration);
+  const run: Run | null = liveRun && archivedIteration ? {...liveRun, iteration_number:archivedIteration.iteration_number, user_request:archivedIteration.request, iteration_request:archivedIteration.request, module_details:archivedIteration.module_details, preparation_settings:archivedIteration.preparation_settings, pending_approval:false, run_status:'COMPLETED'} : liveRun;
+  const runId = liveRun?.run_id;
 
   useEffect(() => {
     if (run?.run_status === 'WAITING_FOR_SETTINGS' && run.preparation_settings) setSettings(run.preparation_settings);
@@ -98,15 +103,16 @@ export default function App() {
     try {
       const health = await fetch('/api/health').then(response => response.json());
       if (!health.preparation_settings_confirmation) throw new Error('后端尚未更新，请在当前研究结束后重启后端。');
-      const next = await api.start(text.trim(), apiKey.trim(), approvalMode, settings);
+      if (!health.iteration_workflow) throw new Error('迭代功能尚未加载，请在当前研究结束后重启后端。');
+      const next = await api.start(text.trim(), apiKey.trim(), approvalMode, settings, approvalMode === 'auto' ? iterationCount : 1);
       const updated = [{ id: next.run_id, request: next.user_request, createdAt: new Date().toISOString() }, ...history];
       setHistory(updated);
-      setEvents([]); manuallySelected.current = false; setSelected('hypothesis'); setRun(next); setText(''); setApiKey('');
+      setEvents([]); setViewIteration(null); manuallySelected.current = false; setSelected('hypothesis'); setRun(next); setText(''); setApiKey('');
     } catch (e) { setError(e instanceof Error && e.message !== 'Failed to fetch' ? `无法开始研究：${e.message}` : '无法连接后端服务，请检查服务是否已启动。'); } finally { setBusy(false); }
   }
   async function openHistory(item: HistoryItem) {
     setBusy(true); setError('');
-    try { const next = await api.get(item.id); setEvents([]); manuallySelected.current = true; setSelected(stages.some(s => s.id === next.current_stage) ? next.current_stage : 'reflection'); setSettings(next.preparation_settings ?? defaultSettings); setRun(next); }
+    try { const next = await api.get(item.id); setEvents([]); setViewIteration(null); manuallySelected.current = true; setSelected(stages.some(s => s.id === next.current_stage) ? next.current_stage : 'reflection'); setSettings(next.preparation_settings ?? defaultSettings); setRun(next); }
     catch { setError('该旧研究的详细记录不可用。'); }
     finally { setBusy(false); }
   }
@@ -114,7 +120,7 @@ export default function App() {
     if (!run) return;
     if (decision === 'REVISE' && !feedback.trim()) { setError('请填写改进意见。'); return; }
     setBusy(true); setError('');
-    try { const next = await api.approve(run.run_id, decision, feedback.trim()); setFeedback(''); setRun(next); if (decision === 'REVISE' && next.run_status !== 'COMPLETED') { manuallySelected.current = false; setSelected('hypothesis'); } }
+    try { const next = await api.approve(run.run_id, decision, feedback.trim()); setFeedback(''); setRun(next); if ((decision === 'REVISE' || (decision === 'ACCEPT' && run.approval_stage === 'reflection')) && next.run_status !== 'COMPLETED') { manuallySelected.current = false; setSelected('hypothesis'); } }
     catch (e) { setError(e instanceof Error && e.message !== 'Failed to fetch' ? `提交决定失败：${e.message}` : '无法连接后端服务，请检查服务是否已启动。'); } finally { setBusy(false); }
   }
   async function confirmSettings() {
@@ -144,13 +150,13 @@ export default function App() {
     <header><div className="brand"><span className="brand-icon">◈</span><strong>量化研究工作台</strong></div><span className="mock-pill">假设解析 · DeepSeek</span></header>
     {!run ? featuresPage ? <AvailableFeatures /> : <main className="home"><div className="home-content">
       <div className="intro-icon">✳</div><h1>开始一项新研究</h1><p className="subtitle">输入你的研究想法，系统将按步骤处理并展示每个阶段的结果。</p>
-      <div className="start-card"><label htmlFor="request">研究内容</label><textarea id="request" value={text} onChange={e => setText(e.target.value)} placeholder="例如：研究 10 日价格动量作为预测因子的效果。" /><label htmlFor="api-key" className="key-label">DeepSeek API Key</label><input id="api-key" className="key-input" type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="输入 DeepSeek API Key" /><fieldset className="approval-options"><legend>审批方式</legend><label><input type="radio" name="approval-mode" checked={approvalMode === 'auto'} onChange={() => setApprovalMode('auto')} /> 自动审批</label><label><input type="radio" name="approval-mode" checked={approvalMode === 'manual'} onChange={() => setApprovalMode('manual')} /> 人工审批</label></fieldset><div className="start-footer"><span>假设和结果摘要会发送至 DeepSeek；实验使用 Qlib 示例数据。</span><button className="primary" disabled={busy || !text.trim() || !apiKey.trim()} onClick={start}>开始新研究 <span>→</span></button></div></div>
+      <div className="start-card"><label htmlFor="request">研究内容</label><textarea id="request" value={text} onChange={e => setText(e.target.value)} placeholder="例如：研究 10 日价格动量作为预测因子的效果。" /><label htmlFor="api-key" className="key-label">DeepSeek API Key</label><input id="api-key" className="key-input" type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="输入 DeepSeek API Key" /><fieldset className="approval-options"><legend>审批方式</legend><label><input type="radio" name="approval-mode" checked={approvalMode === 'auto'} onChange={() => setApprovalMode('auto')} /> 自动审批</label><label><input type="radio" name="approval-mode" checked={approvalMode === 'manual'} onChange={() => setApprovalMode('manual')} /> 人工审批</label></fieldset>{approvalMode === 'auto' && <fieldset className="iteration-options"><legend>自动迭代次数</legend>{[3,5].map(n=><label key={n}><input type="radio" checked={iterationChoice===String(n)} onChange={()=>{setIterationChoice(n===3?'3':'5');setIterationCount(n)}}/>{n} 次</label>)}<label><input type="radio" checked={iterationChoice==='custom'} onChange={()=>{setIterationChoice('custom');setIterationCount(2)}}/>自定义</label>{iterationChoice==='custom' && <input aria-label="自定义迭代次数" type="number" min="1" max="100" value={iterationCount} onChange={e=>setIterationCount(Number(e.target.value))}/>}</fieldset>}<div className="start-footer"><span>假设和结果摘要会发送至 DeepSeek；实验使用 Qlib 示例数据。</span><button className="primary" disabled={busy || !text.trim() || !apiKey.trim() || (approvalMode === 'auto' && (!Number.isInteger(iterationCount) || iterationCount<1 || iterationCount>100))} onClick={start}>开始新研究 <span>→</span></button></div></div>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="available-features"><a className="features-toggle" href="#features"><span>◫</span> 查看可用 Feature <span className="features-toggle-arrow">查看 →</span></a></div>
       <section className="history"><div className="section-heading"><div><h2>历史研究</h2><p>查看已保存的研究过程。</p></div><span>{history.length} 项</span></div>
         {history.length === 0 ? <div className="history-empty">还没有研究记录</div> : <div className="history-list">{history.map(item => <button className="history-item" key={item.id} onClick={() => openHistory(item)} disabled={busy}><span className="history-icon">◷</span><span className="history-info"><strong>{item.request}</strong><small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small></span><span className="arrow">→</span></button>)}</div>}
       </section>
-    </div></main> : <main className="process"><aside className="sidebar"><button className="back" onClick={() => { setRun(null); setEvents([]); setError(''); }}>← 返回开始</button><div className="sidebar-heading"><span>研究过程</span><h2>处理阶段</h2><p>第 {run.iteration_number} 轮 · {statusText(run.run_status)}</p></div><nav className="steps" aria-label="处理阶段">{stages.map((stage, index) => { const s = stageStatus(stage.id); return <button key={stage.id} onClick={() => { manuallySelected.current = true; setSelected(stage.id); }} className={`step ${selected === stage.id ? 'selected' : ''}`}><span className={`step-icon ${s}`}>{s === 'success' ? '✓' : String(index + 1).padStart(2, '0')}</span><span className="step-label"><strong>{stage.name}</strong><small>{stateLabel[s]}</small></span><span className="chevron">›</span></button>; })}</nav></aside>
+    </div></main> : <main className="process"><aside className="sidebar"><button className="back" onClick={() => { setRun(null); setEvents([]); setError(''); }}>← 返回开始</button><div className="sidebar-heading"><span>研究过程</span><h2>处理阶段</h2><p>第 {run.iteration_number} 轮 · {statusText(run.run_status)}</p></div><div className="iteration-switch"><label htmlFor="iteration-select">迭代记录</label><select id="iteration-select" value={archivedIteration?.iteration_number ?? liveRun?.iteration_number} onChange={e=>{const n=Number(e.target.value);setViewIteration(n === liveRun?.iteration_number ? null : n);manuallySelected.current=true;setSelected('hypothesis')}}>{liveRun?.iteration_history?.map(item=><option key={item.iteration_number} value={item.iteration_number}>第 {item.iteration_number} 次迭代</option>)}<option value={liveRun?.iteration_number}>第 {liveRun?.iteration_number} 次迭代（当前）</option></select></div><nav className="steps" aria-label="处理阶段">{stages.map((stage, index) => { const s = stageStatus(stage.id); return <button key={stage.id} onClick={() => { manuallySelected.current = true; setSelected(stage.id); }} className={`step ${selected === stage.id ? 'selected' : ''}`}><span className={`step-icon ${s}`}>{s === 'success' ? '✓' : String(index + 1).padStart(2, '0')}</span><span className="step-label"><strong>{stage.name}</strong><small>{stateLabel[s]}</small></span><span className="chevron">›</span></button>; })}</nav></aside>
       <section className="stage-content"><div className="stage-inner"><div className="stage-top"><div><span className="eyebrow">第 {stages.findIndex(s => s.id === selected) + 1} 阶段</span><h1>{activeStage.name}</h1><p className="subtitle">{activeStage.description}</p></div><span className={`status ${state}`}>{state === 'success' ? '✓ ' : '● '}{stateLabel[state]}</span></div>
         {error && <p className="error" role="alert">{error}</p>}
         {run.run_status === 'FAILED' && <div className="failure-notice" role="alert"><strong>研究处理失败</strong><p>{run.error || '未收到详细错误信息，请重试。'}</p></div>}
@@ -167,10 +173,11 @@ export default function App() {
         {!['experiment','evaluation','reflection'].includes(selected) && (detail ? <>
           {selected === 'hypothesis' && <FactorCards value={detail.output} />}
           {selected === 'preparation' && <PreparationCards value={detail.output} />}
-          <details className="detail-card detail-collapsible"><summary><span><strong>详细信息</strong><small>查看输入、输出和执行信息</small></span><span className="details-toggle">展开 <b>⌄</b></span></summary><div className="detail-content"><section className="detail-section"><h3>研究内容</h3><p>{run.user_request}</p></section><div className="detail-source"><span className="mock-badge">{selected === 'hypothesis' && (detail.metadata as {mode?: string}).mode === 'DEEPSEEK' ? 'DeepSeek 生成' : selected === 'preparation' && (detail.metadata as {mode?: string}).mode === 'REAL' ? '实际准备' : '模拟结果'}</span></div>{(['input','output','metadata'] as const).map(key => <section className="detail-section" key={key}><h3>{{input:'输入',output:'输出',metadata:'执行信息'}[key]}</h3>{displayValue(detail[key])}</section>)}</div></details>
+          <details className="detail-card detail-collapsible"><summary><span><strong>详细信息</strong><small>查看输入、输出和执行信息</small></span><span className="details-toggle">展开 <b>⌄</b></span></summary><div className="detail-content"><section className="detail-section"><h3>研究内容</h3><p>{run.iteration_request || run.user_request}</p></section><div className="detail-source"><span className="mock-badge">{selected === 'hypothesis' && (detail.metadata as {mode?: string}).mode === 'DEEPSEEK' ? 'DeepSeek 生成' : selected === 'preparation' && (detail.metadata as {mode?: string}).mode === 'REAL' ? '实际准备' : '模拟结果'}</span></div>{(['input','output','metadata'] as const).map(key => <section className="detail-section" key={key}><h3>{{input:'输入',output:'输出',metadata:'执行信息'}[key]}</h3>{displayValue(detail[key])}</section>)}</div></details>
         </> : selected === 'preparation' && run.run_status === 'WAITING_FOR_SETTINGS' ? null : <div className="waiting-card"><span>{state === 'failed' ? '!' : '◷'}</span><h3>{state === 'failed' ? '此阶段未能完成' : state === 'running' ? '正在处理这个阶段' : '等待前面的阶段完成'}</h3><p>{state === 'failed' ? '请根据上方错误信息调整后，返回开始页面重试。' : '完成后，处理结果会自动显示在这里。'}</p></div>)}
-        {run.pending_approval && <div className="approval"><h2>人工审批 · {stages.find(stage => stage.id === run.approval_stage)?.name ?? '当前阶段'}</h2><p>接受后继续下一阶段；填写改进意见后可重新开始一轮；拒绝将标记研究失败。</p><textarea className="feedback-input" value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="改进意见（选择改进时必填）" /><div className="actions"><button className="primary" disabled={busy} onClick={() => approve('ACCEPT')}>接受</button><button disabled={busy} onClick={() => approve('REVISE')}>改进</button><button disabled={busy} onClick={() => approve('REJECT')}>拒绝</button></div>{run.iteration_number >= run.maximum_iterations && <small>已达到最大迭代次数，选择改进会结束本次研究。</small>}</div>}
-        {run.run_status === 'COMPLETED' && selected === 'reflection' && <div className="finished">本轮研究已完成</div>}
+        {run.pending_approval && run.approval_stage === 'reflection' && <div className="approval"><h2>本轮研究已完成</h2><p>你可以继续研究下一轮假设，或结束本次研究。</p><div className="actions"><button className="primary" disabled={busy} onClick={()=>approve('ACCEPT')}>继续下一次迭代</button><button disabled={busy} onClick={()=>approve('FINISH')}>结束研究</button></div></div>}
+        {run.pending_approval && run.approval_stage !== 'reflection' && <div className="approval"><h2>人工审批 · {stages.find(stage => stage.id === run.approval_stage)?.name ?? '当前阶段'}</h2><p>接受后继续下一阶段；填写改进意见后可重新开始一轮；拒绝将标记研究失败。</p><textarea className="feedback-input" value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="改进意见（选择改进时必填）" /><div className="actions"><button className="primary" disabled={busy} onClick={() => approve('ACCEPT')}>接受</button><button disabled={busy} onClick={() => approve('REVISE')}>改进</button><button disabled={busy} onClick={() => approve('REJECT')}>拒绝</button></div></div>}
+        {run.run_status === 'COMPLETED' && selected === 'reflection' && !!run.module_details?.reflection && <div className="finished">本轮研究已完成</div>}
       </div></section></main>}
   </div>;
 }

@@ -23,6 +23,8 @@ class ResearchState(TypedDict, total=False):
     current_stage: str
     run_status: str
     iteration_number: int
+    iteration_request: str
+    iteration_history: list[dict]
     maximum_iterations: int
     approval_mode: str
     approval_stage: str
@@ -56,8 +58,8 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
             correlation = str(uuid4())
             ctx = ExecutionContext(run_id=run, iteration_id=f"iteration-{iteration}", correlation_id=correlation)
             if stage == "hypothesis":
-                events.emit(run, "ITERATION_STARTED", f"Iteration {iteration} started", stage=stage)
-                inp = HypothesisInput(research_request=state["user_request"], context={"review_feedback": state["revision_feedback"]} if state.get("revision_feedback") else {}, iteration_id=ctx.iteration_id)
+                events.emit(run, "ITERATION_STARTED", f"Iteration {iteration} started", stage=stage, payload={'iteration': iteration})
+                inp = HypothesisInput(research_request=state.get("iteration_request") or state["user_request"], context={"review_feedback": state["revision_feedback"]} if state.get("revision_feedback") else {}, iteration_id=ctx.iteration_id)
             elif stage == "preparation":
                 inp = PreparationInput(hypothesis=HypothesisOutput.model_validate(state["hypothesis_result"]), settings=PreparationSettings.model_validate(state.get("preparation_settings", {})))
             elif stage == "experiment": inp = ExperimentInput(preparation=PreparationOutput.model_validate(state["preparation_result"]), factor_specifications=HypothesisOutput.model_validate(state["hypothesis_result"]).factor_specifications, run_id=run, iteration_id=ctx.iteration_id)
@@ -107,12 +109,12 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
                 return {"current_stage": stage, "run_status": "FAILED", "error": str(exc) if isinstance(exc, (DeepSeekError, ExperimentError, EvaluationError)) else "阶段执行失败，请重试"}
         return execute
     async def before_preparation(state):
-        if state.get("require_preparation_confirmation"):
+        if state.get("require_preparation_confirmation") and (state['iteration_number'] == 1 or state.get('approval_mode') == 'manual'):
             events.emit(state["run_id"], "PREPARATION_SETTINGS_REQUIRED", "请选择实验设置", module_name="preparation", stage="preparation")
             return {"current_stage": "preparation", "run_status": "WAITING_FOR_SETTINGS"}
         return {}
     async def preparation_settings(state):
-        if not state.get("require_preparation_confirmation"): return {}
+        if not state.get("require_preparation_confirmation") or (state['iteration_number'] > 1 and state.get('approval_mode') == 'auto'): return {}
         settings = interrupt({"stage": "preparation", "kind": "preparation_settings"})
         return {"preparation_settings": settings, "run_status": "RUNNING"}
     async def prepare_approval(state):
@@ -128,15 +130,18 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
             events.emit(state["run_id"], "RUN_FAILED", "Research rejected by reviewer", stage=state["approval_stage"], severity="ERROR")
             return {"pending_approval": False, "run_status": "FAILED", "outcome": "REJECT", "error": "研究已被人工拒绝"}
         if decision == "REVISE":
-            if state["iteration_number"] >= state["maximum_iterations"]:
-                events.emit(state["run_id"], "RUN_FAILED", "Iteration limit reached", severity="ERROR")
-                return {"pending_approval": False, "run_status": "FAILED", "outcome": "ITERATION_LIMIT", "error": "已达到最大迭代次数"}
-            return {"pending_approval": False, "run_status": "RUNNING", "iteration_number": state["iteration_number"] + 1, "module_details": {}, "artifact_refs": [], "revision_feedback": response["feedback"]}
+            return {**next_iteration(state, state.get('iteration_request') or state['user_request']), 'revision_feedback': response['feedback']}
         if state["approval_stage"] == STAGES[-1]:
-            events.emit(state["run_id"], "RUN_COMPLETED", "Run completed", payload={"outcome": "ACCEPT"})
-            return {"pending_approval": False, "run_status": "COMPLETED", "outcome": "ACCEPT"}
+            if decision == 'ACCEPT': return next_iteration(state, state['reflection_result']['proposed_next_hypothesis'])
+            events.emit(state["run_id"], "RUN_COMPLETED", "Run completed", payload={"outcome": "COMPLETED"})
+            return {"pending_approval": False, "run_status": "COMPLETED", "outcome": "COMPLETED"}
         return {"pending_approval": False, "run_status": "RUNNING"}
+    def next_iteration(state, request):
+        entry = {'iteration_number': state['iteration_number'], 'request': state.get('iteration_request') or state['user_request'], 'module_details': state.get('module_details', {}), 'preparation_settings': state.get('preparation_settings'), 'artifact_refs': state.get('artifact_refs', []), 'run_status': state.get('run_status')}
+        return {'iteration_history': [*state.get('iteration_history', []), entry], 'iteration_number': state['iteration_number'] + 1, 'iteration_request': request, 'current_stage': 'created', 'pending_approval': False, 'run_status': 'RUNNING', 'module_details': {}, 'artifact_refs': [], 'revision_feedback': '', 'hypothesis_result': None, 'preparation_result': None, 'experiment_result': None, 'evaluation_result': None, 'reflection_result': None}
     async def finish(state):
+        if state.get('approval_mode') == 'auto' and state['iteration_number'] < state['maximum_iterations']:
+            return next_iteration(state, state['reflection_result']['proposed_next_hypothesis'])
         events.emit(state["run_id"], "RUN_COMPLETED", "Run completed", payload={"outcome": "COMPLETED"})
         return {"run_status": "COMPLETED", "outcome": "COMPLETED"}
     def route(state, next_node): return END if state.get("run_status") == "FAILED" else next_node
@@ -151,12 +156,12 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
     graph.add_node("finish", finish)
     graph.add_edge(START, "hypothesis")
     for a, b in zip(STAGES, ["before_preparation"] + STAGES[2:] + ["finish"]):
-        graph.add_conditional_edges(a, lambda state, target=b, stage=a: END if state.get("run_status") in ("FAILED", "CANCELLED") else ("prepare_approval" if state.get("approval_mode", "manual") == "manual" and stage != "reflection" else target), [b, "prepare_approval", END])
+        graph.add_conditional_edges(a, lambda state, target=b, stage=a: END if state.get("run_status") in ("FAILED", "CANCELLED") else ("prepare_approval" if state.get("approval_mode", "manual") == "manual" else target), [b, "prepare_approval", END])
     graph.add_edge("prepare_approval", "approval")
     def after_approval(s):
         if s["run_status"] != "RUNNING": return END
         if not s["module_details"]: return "hypothesis"
         return "before_preparation" if s["approval_stage"] == "hypothesis" else STAGES[STAGES.index(s["approval_stage"]) + 1]
     graph.add_conditional_edges("approval", after_approval, STAGES + ["before_preparation", END])
-    graph.add_edge("finish", END)
+    graph.add_conditional_edges("finish", lambda state: 'hypothesis' if state.get('run_status') == 'RUNNING' else END, ['hypothesis', END])
     return graph.compile(checkpointer=checkpointer or InMemorySaver())

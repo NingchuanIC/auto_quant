@@ -16,13 +16,13 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
 service = ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True, history_dir=DATA_ROOT.parent / 'cache' / 'research')
 class StartRun(BaseModel):
     research_request: str = Field(min_length=1, max_length=4000)
-    maximum_iterations: int = Field(default=3, ge=1, le=10)
+    maximum_iterations: int = Field(default=3, ge=1, le=100)
     deepseek_api_key: SecretStr | None = Field(default=None, min_length=1, max_length=512)
     approval_mode: Literal["auto", "manual"] = "manual"
     preparation_settings: PreparationSettings = Field(default_factory=PreparationSettings)
     require_preparation_confirmation: bool = False
 class Approval(BaseModel):
-    decision: Literal["ACCEPT", "REVISE", "REJECT"]
+    decision: Literal["ACCEPT", "REVISE", "REJECT", "FINISH"]
     feedback: str | None = Field(default=None, max_length=2000)
 @app.exception_handler(ValueError)
 async def invalid(request: Request, exc: ValueError): return JSONResponse(status_code=400, content={"error": {"code": "invalid_request", "message": str(exc)}})
@@ -31,7 +31,7 @@ async def missing(request: Request, exc: KeyError): return JSONResponse(status_c
 @app.exception_handler(RuntimeError)
 async def conflict(request: Request, exc: RuntimeError): return JSONResponse(status_code=409, content={"error": {"code": "conflict", "message": str(exc)}})
 @app.get("/api/health")
-async def health(): return {"status": "ok", "mode": "QLIB_BACKTEST_AND_DEEPSEEK", "preparation_settings_confirmation": True}
+async def health(): return {"status": "ok", "mode": "QLIB_BACKTEST_AND_DEEPSEEK", "preparation_settings_confirmation": True, "iteration_workflow": True}
 @app.get('/api/features')
 async def features(): return list_available_features()
 @app.post("/api/runs", status_code=201)
@@ -57,12 +57,16 @@ async def interactions(run_id: str):
     service.require(run_id)
     return [e.model_dump(mode="json") for e in service.events.replay(run_id) if e.event_type.startswith("LLM_")]
 @app.get("/api/runs/{run_id}/evaluation/series")
-async def evaluation_series(run_id: str):
+async def evaluation_series(run_id: str, iteration: int | None = None):
     state = await service.state(run_id)
-    evaluation = state.get("evaluation_result") or {}
-    iteration = evaluation.get("metadata", {}).get("chart_iteration", "")
-    if not iteration.startswith("iteration-") or not iteration[10:].isdigit(): raise RuntimeError("回测曲线尚未生成")
-    path = DATA_ROOT / "charts" / state['run_id'] / f"{iteration}.json"
+    if iteration is not None and iteration != state.get('iteration_number'):
+        entry = next((item for item in state.get('iteration_history', []) if item['iteration_number'] == iteration), None)
+        evaluation = (entry or {}).get('module_details', {}).get('evaluation', {}).get('output', {})
+    else:
+        evaluation = state.get("evaluation_result") or {}
+    chart_iteration = evaluation.get("metadata", {}).get("chart_iteration", "")
+    if not chart_iteration.startswith("iteration-") or not chart_iteration[10:].isdigit(): raise RuntimeError("回测曲线尚未生成")
+    path = DATA_ROOT / "charts" / state['run_id'] / f"{chart_iteration}.json"
     if not path.is_file(): raise RuntimeError("回测曲线文件不可用")
     return json.loads(path.read_text(encoding="utf-8"))
 @app.post("/api/runs/{run_id}/approval")
