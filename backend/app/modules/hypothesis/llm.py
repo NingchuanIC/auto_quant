@@ -10,6 +10,8 @@ from app.llm.gateway import LLMGateway, LLMRequest
 from app.llm.providers.deepseek import DeepSeekError
 from app.modules.hypothesis import HypothesisModule
 from app.integrations.qlib.feature_catalog import feature_guidance, available_fields
+from app.integrations.qlib.expressions import validate_expression, UnsafeExpression
+from app.integrations.qlib.preparation import canonical
 
 class ParsedHypothesis(Contract):
     hypothesis_description: str = Field(min_length=1)
@@ -45,28 +47,35 @@ class LLMHypothesis(HypothesisModule):
         model_guide = Path(__file__).resolve().parents[4] / 'models' / 'README.md'
         if model_guide.is_file(): system += '\n模型参考资料：\n' + model_guide.read_text(encoding='utf-8')
         request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name="hypothesis", model="deepseek-flash", system_prompt=system, user_prompt=json.dumps(input_data.model_dump(mode="json"), ensure_ascii=False), temperature=0.2)
-        response = await self.gateway.generate(request)
-        try:
-            parsed = ParsedHypothesis.model_validate(response.response)
-        except ValidationError:
-            raise DeepSeekError("DeepSeek 返回的研究方案不符合预期格式，请重试") from None
-        converted = []
-        for factor in parsed.factor_specifications:
-            formula = next((f for f in parsed.formulas if f.factor_id == factor.factor_id), None)
-            if factor.implementation_type != "CUSTOM_PYTHON" or factor.qlib_expression or not formula:
-                continue
-            # This is a deliberately narrow equivalence, not a general LaTeX parser.
-            match = re.fullmatch(r"\s*[^=]+?\s*=\s*\\frac\s*\{P_\{?t\}?\}\s*\{P_\{t\s*-\s*(\d+)\}\}\s*-\s*1\s*", formula.expression)
-            if not match: continue
-            window = int(match.group(1))
-            current = formula.variables.get("P_t", "")
-            prior = formula.variables.get(f"P_{{t-{window}}}", "")
-            if not (1 <= window <= 1000 and window == factor.lookback_window and set(factor.required_fields) == {"$close"} and "收盘价" in current and "收盘价" in prior):
-                continue
-            factor.implementation_type = "QLIB_EXPRESSION"
-            factor.expression_type = "qlib"
-            factor.qlib_expression = f"$close / Ref($close, {window}) - 1"
-            converted.append(factor.factor_name)
-        if converted:
-            parsed.assumptions.append("根据明确的收盘价动量公式映射为 Qlib 表达式，训练前仍需验证：" + "、".join(converted))
+        require_executable = True
+        if require_executable:
+            request.system_prompt += ("\n每轮因子必须提供完整、受支持的 QLIB_EXPRESSION，"
+                                      "禁止 CUSTOM_PYTHON；不得添加无法用允许算子表达的条件筛选或样本阈值。"
+                                      "不得自行改变已给出的因子定义；无法实现时不得伪造表达式。")
+        for attempt in range(3 if require_executable else 1):
+            response = await self.gateway.generate(request)
+            try:
+                parsed = ParsedHypothesis.model_validate(response.response)
+                if require_executable:
+                    for factor in parsed.factor_specifications:
+                        if factor.implementation_type == "CUSTOM_PYTHON" and not factor.qlib_expression:
+                            formula = next((f for f in parsed.formulas if f.factor_id == factor.factor_id), None)
+                            match = re.fullmatch(r"\s*[^=]+?\s*=\s*\\frac\s*\{P_\{?t\}?\}\s*\{P_\{t\s*-\s*(\d+)\}\}\s*-\s*1\s*", formula.expression) if formula else None
+                            if match and int(match.group(1)) == factor.lookback_window and set(factor.required_fields) == {"$close"} and "收盘价" in formula.variables.get("P_t", "") and "收盘价" in formula.variables.get(f"P_{{t-{int(match.group(1))}}}", ""):
+                                factor.implementation_type = "QLIB_EXPRESSION"
+                                factor.expression_type = "qlib"
+                                factor.qlib_expression = f"$close / Ref($close, {int(match.group(1))}) - 1"
+                                parsed.assumptions.append("根据明确的收盘价动量公式映射为 Qlib 表达式，训练前仍需验证：" + factor.factor_name)
+                        if factor.implementation_type != "QLIB_EXPRESSION" or not factor.qlib_expression:
+                            raise ValueError("因子缺少可执行表达式")
+                        validate_expression(factor.qlib_expression)
+                        declared = {canonical(field) for field in factor.required_fields}
+                        used = {field.lower() for field in re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", factor.qlib_expression)}
+                        if not declared or not declared.issubset(available_fields()) or declared != used:
+                            raise ValueError("因子字段必须是注册 Feature 且与表达式一致")
+                break
+            except (ValidationError, ValueError, UnsafeExpression):
+                if attempt == 2:
+                    raise DeepSeekError("研究方案格式或内容不符合限制：因子必须仅使用已注册 Feature，并提供与声明字段一致的受支持 Qlib 表达式；无法实现的需求不能执行。") from None
+                request.system_prompt += "\n上次输出不符合约束，请重新生成全部因子，每个因子提供有效 Qlib 表达式。"
         return HypothesisOutput(hypothesis_id=context.iteration_id, **parsed.model_dump(), source="DEEPSEEK")

@@ -33,6 +33,7 @@ def main():
     from qlib.data.dataset.handler import DataHandlerLP
     from qlib.data.dataset.loader import QlibDataLoader
     from qlib.data.dataset.processor import RobustZScoreNorm, Fillna, DropnaLabel
+    from app.integrations.qlib.processors import ControlFeatureSelector
     from qlib.workflow import R
     from qlib.workflow.record_temp import SignalRecord
 
@@ -61,8 +62,13 @@ def main():
         emit("group", group=group, message="正在构建 Qlib 数据集")
         expr = list(base_expr) + (new_expr if include_new else [])
         names = list(base_names) + ([f"NEW_{i+1}" for i in range(len(new_expr))] if include_new else [])
-        loader = QlibDataLoader(config={"feature":[expr, names], "label":[["Ref($close, -2)/Ref($close, -1)-1"],["LABEL0"]]})
-        handler = DataHandlerLP(instruments=instruments, start_time=str(settings.train_start), end_time=str(settings.test_end), data_loader=loader, infer_processors=[RobustZScoreNorm(str(settings.train_start), train_end, fields_group="feature"), Fillna(fields_group="feature")], learn_processors=[DropnaLabel()])
+        # Load identical raw rows for both groups. Extra fields can expand Qlib's
+        # index even when they are missing; drop new columns only after loading.
+        loader_expr = list(base_expr) + new_expr
+        loader_names = list(base_names) + [f"NEW_{i+1}" for i in range(len(new_expr))]
+        loader = QlibDataLoader(config={"feature":[loader_expr, loader_names], "label":[["Ref($close, -2)/Ref($close, -1)-1"],["LABEL0"]]})
+        processors = ([] if include_new else [ControlFeatureSelector(len(new_expr))]) + [RobustZScoreNorm(str(settings.train_start), train_end, fields_group="feature"), Fillna(fields_group="feature")]
+        handler = DataHandlerLP(instruments=instruments, start_time=str(settings.train_start), end_time=str(settings.test_end), data_loader=loader, infer_processors=processors, learn_processors=[DropnaLabel()])
         dataset = DatasetH(handler=handler, segments=segments)
         with R.start(experiment_name=f"agent-{inp.run_id}-{inp.iteration_id}"):
             recorder = R.get_recorder()

@@ -23,7 +23,14 @@ def canonical(field: str) -> str:
             return '$' + item['name']
     return ALIASES.get(value, value)
 
+def requested_market(value: str) -> str | None:
+    value = re.sub(r'\s+', '', value.lower())
+    match = re.fullmatch(r'(csi300|csi500|沪深300|中证500)(?:指数)?(?:成分股(?:列表|名单)?|股票池|标的列表)', value)
+    if not match: return None
+    return 'csi300' if match.group(1) in ('csi300', '沪深300') else 'csi500'
+
 def metadata_kind(value: str) -> str | None:
+    if requested_market(value): return 'instruments'
     if value in INSTRUMENT_CALENDAR_ALIASES: return 'instruments_and_calendar'
     if value in INSTRUMENT_ALIASES: return 'instruments'
     if value in CALENDAR_ALIASES: return 'calendar'
@@ -35,6 +42,7 @@ def metadata_kind(value: str) -> str | None:
 def label_uses_default(name: str, description: str) -> bool:
     if name not in LABEL_ALIASES: return False
     text = description.lower().replace(' ', '')
+    if re.fullmatch(r'(?:以)?t\+1(?:日)?收盘(?:价)?(?:至|到|[-~—])t\+2(?:日)?收盘(?:价)?(?:的)?(?:单日|一日|1日|1个交易日)收益(?:率)?(?:标签)?[。.]?', text): return True
     if any(term in text for term in ('持有期未指定', '持有期待确认', '周期未指定', '周期待确认', '期限未指定', '期限待确认')): return True
     # Explicit horizon or execution timing requires a separately configured label.
     if re.search(r'\d+\s*(?:个交易日|个?日|天|周|月)', text) or any(term in text for term in ('次日', '翌日', '隔日', '当日', '下周', '下月', '明日', '明天', '当天', '开盘', '收盘后', '一日', '一天', '五日', '五天', '二十日')):
@@ -94,7 +102,7 @@ class QlibPreparationBackend:
         needs_trading_rules = any(metadata_kind(field) and any(term in desc for term in ('涨跌停', '停牌', '可交易')) for _, field, desc in requirements)
         if needs_trading_rules: global_fields.update({'$close', '$change', '$volume', '$factor'})
         all_fields = {f for _, _, fields, _ in fieldsets for f in fields} | global_fields
-        supported = available_fields() or SUPPORTED
+        supported = available_fields()
         supported_fields = sorted(all_fields & supported)
         field_ok = {field: False for field in all_fields}
         instruments_ok = False
@@ -154,10 +162,12 @@ class QlibPreparationBackend:
         for name, field, description in requirements:
             kind = metadata_kind(field)
             if kind == 'instruments':
+                market = requested_market(field)
                 require_rules = any(term in description for term in ('涨跌停', '停牌', '可交易'))
                 rules_ready = not require_rules or all(field_ok.get(key, False) for key in ('$close', '$change', '$volume', '$factor'))
-                is_ready = instruments_ok and rules_ready
+                is_ready = instruments_ok and rules_ready and (market is None or market == settings.market)
                 detail = '已检查所选股票池在各区间的标的列表' if is_ready else '股票池标的或交易所需行情未就绪'
+                if market and market != settings.market: detail = '所需股票池与实验设置不一致'
                 if require_rules and is_ready: detail += '；已抽查交易所需行情，停牌与涨跌停由 Qlib 规则近似处理，未核验独立标记'
                 checked_requirements.append(PreparedRequirement(name=name, kind="instruments", status="READY" if is_ready else "MISSING", detail=detail))
             elif kind in ('calendar', 'instruments_and_calendar'):
@@ -173,7 +183,7 @@ class QlibPreparationBackend:
                 compatible = label_uses_default(field, description)
                 is_ready = compatible and label_ok and field_ok.get('$close', False)
                 detail = '已抽样检查默认标签：以 t+1 收盘价至 t+2 收盘价计算 1 个交易日收益；持有期原未指定，使用默认值。'
-                if not compatible: detail = '该标签要求的期限或执行时间与当前默认标签口径未确认一致；暂不支持自动映射。'
+                if not compatible: detail = '当前仅支持 t+1 收盘至 t+2 收盘的一日收益标签，不支持五日收益及其他期限或执行时间的标签；请调整研究要求。'
                 elif not is_ready: detail = '无法在所有区间生成默认收益标签，请检查收盘价和交易日范围。'
                 checked_requirements.append(PreparedRequirement(name=name, kind='label', status='READY' if is_ready else 'MISSING', detail=detail))
             else:

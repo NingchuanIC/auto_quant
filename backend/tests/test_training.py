@@ -62,3 +62,15 @@ def test_tabular_model_trains_on_same_feature_columns(model_name, tmp_path, monk
     else: model.fit(Dataset())
     pred = model.predict(Dataset())
     assert len(pred) == 60 and np.isfinite(np.asarray(pred)).all()
+
+
+def test_control_selector_preserves_shared_rows_and_labels():
+    import pandas as pd
+    from app.integrations.qlib.processors import ControlFeatureSelector
+    index = pd.MultiIndex.from_tuples([('2020-01-01','SH600000'), ('2020-01-02','SH600001')], names=['datetime','instrument'])
+    columns = pd.MultiIndex.from_tuples([('feature','base'),('feature','NEW_1'),('label','LABEL0')])
+    raw = pd.DataFrame([[1.0, None, 0.1], [2.0, 3.0, 0.2]], index=index, columns=columns)
+    control = ControlFeatureSelector(1)(raw)
+    assert control.index.equals(raw.index)
+    assert list(control.columns) == [('feature','base'),('label','LABEL0')]
+    assert control[('label','LABEL0')].equals(raw[('label','LABEL0')])

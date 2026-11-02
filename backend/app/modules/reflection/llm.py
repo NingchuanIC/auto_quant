@@ -1,38 +1,65 @@
 import json
+import re
 from uuid import uuid4
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 from app.contracts.base import Contract, ExecutionContext
 from app.contracts.research import ReflectionInput, ReflectionOutput
 from app.modules.reflection import ReflectionModule
 from app.llm.gateway import LLMGateway, LLMRequest
 from app.llm.providers.deepseek import DeepSeekError
+from app.integrations.qlib.feature_catalog import available_fields
+from app.integrations.qlib.expressions import validate_expression
+
+class FactorPrompt(Contract):
+    description: str = Field(min_length=1)
+    qlib_expression: str = Field(min_length=1)
+    required_fields: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def check_expression(self):
+        validate_expression(self.qlib_expression)
+        used = {field.lower() for field in re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", self.qlib_expression)}
+        if set(self.required_fields) != used or not used.issubset(available_fields()):
+            raise ValueError("新因子声明字段必须与表达式中的已注册 Feature 一致")
+        return self
 
 class NextFactorHypothesis(Contract):
-    universe: str = Field(min_length=1)
-    factor_definition: str = Field(min_length=1)
-    expected_relationship: str = Field(min_length=1)
-    prediction_horizon: str = Field(min_length=1)
-    economic_rationale: str = Field(min_length=1)
+    experiment_settings: str = Field(min_length=1)
+    factor_prompt: FactorPrompt
 
     def as_research_request(self):
-        return (f"研究范围：{self.universe}；因子定义：{self.factor_definition}；"
-                f"预期关系：{self.expected_relationship}；预测期限：{self.prediction_horizon}；"
-                f"经济逻辑：{self.economic_rationale}")
+        f = self.factor_prompt
+        return f"实验设置：{self.experiment_settings}\n新因子详细要求：{f.description}\nQlib表达式：{f.qlib_expression}\n所需注册Feature：{', '.join(f.required_fields)}"
 
 class ReflectionAnalysis(Contract):
-    hypothesis_assessment: str = Field(min_length=1)
-    observations: list[str] = Field(min_length=1)
     proposed_next_hypothesis: NextFactorHypothesis
     rationale: str = Field(min_length=1)
-    limitations: list[str] = Field(min_length=1)
-    proposed_improvements: list[str] = Field(default_factory=list)
 
 class LLMReflection(ReflectionModule):
     def __init__(self,gateway:LLMGateway): self.gateway=gateway
     async def execute(self,input_data:ReflectionInput,context:ExecutionContext)->ReflectionOutput:
-        evidence={'hypothesis':input_data.hypothesis.model_dump(mode='json') if input_data.hypothesis else None,'groups':input_data.evaluation.groups,'metadata':input_data.evaluation.metadata,'warnings':input_data.evaluation.warnings}
-        system='你是量化研究分析助手。基于提供的两组 Qlib 回测和信号指标，用中文分析，严格引用给定数字，不得编造数据。缺失或不可用指标必须说明；区分相关性与因果，指出样本期、数据质量、交易成本、基准与过拟合等限制。比较实验组和对照组，判断假设是否得到有限支持或证据不足，并提出一个可检验的下一轮因子假设；不得使用未来数据作为因子。新假设必须明确研究范围、可计算的因子定义、因子与未来收益的预期关系、预测期限和经济逻辑，不能只写改进措施或笼统方向；信息不足时注明合理假设而非虚构已验证事实。仅返回 JSON 对象：{"hypothesis_assessment":"假设验证结论","observations":["具体现象"],"proposed_next_hypothesis":{"universe":"研究范围","factor_definition":"因子定义及时间窗口","expected_relationship":"因子与未来收益预期关系","prediction_horizon":"预测期限","economic_rationale":"经济逻辑"},"rationale":"新假设原因","limitations":["局限"],"proposed_improvements":["后续验证建议"]}。'
-        response=await self.gateway.generate(LLMRequest(request_id=str(uuid4()),run_id=context.run_id,module_name='reflection',model='deepseek-flash',system_prompt=system,user_prompt=json.dumps(evidence,ensure_ascii=False),temperature=0.2))
-        try: result=ReflectionAnalysis.model_validate(response.response)
-        except ValidationError: raise DeepSeekError('DeepSeek 返回的分析结果格式无效，请重试') from None
-        return ReflectionOutput(evidence_summary='\n'.join(result.observations),hypothesis_assessment=result.hypothesis_assessment,limitations=result.limitations,proposed_improvements=result.proposed_improvements,proposed_next_hypothesis=result.proposed_next_hypothesis.as_research_request(),next_factor_specifications=[],decision='REVIEW',rationale=result.rationale)
+        evidence={'hypothesis':input_data.hypothesis.model_dump(mode='json') if input_data.hypothesis else None,'groups':input_data.evaluation.groups,'metadata':input_data.evaluation.metadata,'warnings':input_data.evaluation.warnings,'current_experiment_settings':input_data.experiment_settings}
+        system = ('你是量化研究助手。结合本轮结果思考下一轮方案，仅返回一个 JSON 对象。'
+                  'proposed_next_hypothesis 只能包含 experiment_settings 和 factor_prompt 两项：'
+                  'experiment_settings 写明下一轮实际使用的一个模型、参数、股票池和训练、验证、测试区间；'
+                  '没有充分理由变更时沿用当前实验设置，不要提出额外的对比实验。'
+                  'factor_prompt 详细描述新因子的计算方法、字段、窗口、时间约束及完整可执行 Qlib 表达式，不使用未来数据。'
+                  '只能使用以下已注册 Feature：' + ', '.join(sorted(available_fields())) + '；不得使用任何未注册字段。'
+                  '只使用 Ref、Mean、Std、Sum、Max、Min、Greater、Less、Abs、Log、Rank 及基本四则运算；'
+                  'Max(x,n) 和 Min(x,n) 是过去 n 日滚动极值，不能用于与常数比较；逐元素比较用 Greater(x,c) 或 Less(x,c)。'
+                  '不得要求条件筛选、有效样本数阈值或其他无法用这些运算实现的逻辑。'
+                  '无法实现的方案应改为简单可执行的因子，不得要求 Python 实现。'
+                  '系统只支持 t+1 收盘至 t+2 收盘的一日收益标签，不支持五日收益或其他期限标签，'
+                  '不得将五日收益或其他期限作为标签或稳健性检验。'
+                  '经济学解释、结果依据、假设判断、局限和其他说明只写入 rationale，'
+                  '不得写入新假设；不得提出额外对比实验。引用指标不得编造。'
+                  '格式：{"proposed_next_hypothesis":{"experiment_settings":"实验设置",'
+                  '"factor_prompt":{"description":"新因子的详细要求","qlib_expression":"Qlib表达式","required_fields":["$close"]}},"rationale":"提出原因及其他说明"}。')
+        for attempt in range(3):
+            response=await self.gateway.generate(LLMRequest(request_id=str(uuid4()),run_id=context.run_id,module_name='reflection',model='deepseek-flash',system_prompt=system,user_prompt=json.dumps(evidence,ensure_ascii=False),temperature=0.2))
+            try:
+                result=ReflectionAnalysis.model_validate(response.response)
+                break
+            except ValidationError:
+                if attempt == 2: raise DeepSeekError('DeepSeek 多次返回的分析结果格式无效，请重试') from None
+        return ReflectionOutput(evidence_summary='', hypothesis_assessment='', limitations=[], proposed_improvements=[], proposed_next_hypothesis=result.proposed_next_hypothesis.as_research_request(), next_factor_specifications=[], decision='REVIEW', rationale=result.rationale)

@@ -180,6 +180,7 @@ class ReflectionInput(Contract):
     factors: list[FactorSpecification]
     artifact_refs: list[ArtifactReference] = Field(default_factory=list)
     experiment_history: list[dict] = Field(default_factory=list)
+    experiment_settings: dict = Field(default_factory=dict)
     hypothesis: HypothesisOutput | None = None
 
 class ReflectionOutput(Contract):

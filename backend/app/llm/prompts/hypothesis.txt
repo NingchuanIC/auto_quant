@@ -9,3 +9,9 @@
 {"hypothesis_description":"完整的可检验假设", "detailed_explanation":"详细解释，包含原理和适用边界", "data_requirements":[{"name":"字段名","description":"含义和用途","frequency":"频率或待确认","source":"数据来源建议或待确认"}], "formulas":[{"factor_id":"momentum10","expression":"M_t = \\frac{P_t}{P_{t-10}} - 1","variables":{"P_t":"当日收盘价","P_{t-10}":"10 日前收盘价"},"explanation":"计算步骤和时间约束"}], "factor_specifications":[{"factor_id":"momentum10","factor_name":"Momentum10","description":"中文描述","hypothesis":"相关假设","expression_type":"qlib","qlib_expression":"$close / Ref($close, 10) - 1","required_fields":["$close"],"lookback_window":10,"frequency":"day","expected_direction":"中文描述","implementation_type":"QLIB_EXPRESSION"}], "required_variables":["数据字段"], "expected_effect":"预期影响与不确定性", "assumptions":["待确认条件"], "rationale":"提出该方案的逻辑"}
 
 提供 1 到 5 个因子、至少一项数据需求，并为每个因子提供且仅提供一个公式；formulas 的 factor_id 必须对应 factor_specifications 中唯一的 factor_id。对于明确属于日频行情的数据，data_requirements.name 和 factor_specifications.required_fields 优先使用随本提示附带的当前可用字段；无法映射的数据写出真实需求，不要假装是行情字段。未来收益标签是从收盘价派生的共同需求，默认使用 t+1 收盘价至 t+2 收盘价的单日收益；用户明确指定其他持有期或时间口径时必须忠实保留，不能擅自改成默认值。expression 必须是 KaTeX 支持的 LaTeX 数学表达式，不加 $ 或代码围栏；JSON 中反斜杠必须转义。variables 中解释每个变量。如果无法明确公式，给出概念性 LaTeX 公式并标注待确认。对于能用基本行情字段和常见数学运算表达的因子，尽量提供 QLIB_EXPRESSION 和 qlib_expression，并让 required_fields 精确列出该因子使用的字段。只能使用随本提示附带的当前可用字段，以及 Ref、Mean、Std、Sum、Max、Min、Greater、Less、Abs、Log、Rank；时间窗口必须是正整数，禁止未来数据。不能确定正确表达时使用 CUSTOM_PYTHON 和 null。Qlib 表达式会先经受限语法检查及数据检查，再用于训练。股票池列表属于共同数据需求，不是行情字段，不要放在各因子 required_fields 中。请保持字段类型与示例一致，不要生成代码，不要输出额外字段。
+
+系统当前仅支持 t+1 收盘至 t+2 收盘的单日收益标签，不支持五日收益标签或五日稳健性检验。不要自行增加不支持的标签；用户明确要求其他期限时必须保留真实需求并说明不支持，不能假称已经实现。股票池共同数据需求使用“股票池列表”，具体股票池写入 experiment_settings.market。
+
+因子的所有输入字段只能使用本提示中的当前已注册 Feature 名称；不得编造或用未注册字段代替。若用户明确要求未注册字段，应如实保留该需求并标明不可用，不得静默替换。
+
+注意 Qlib 算子语义：Max(x,n)、Min(x,n) 是 n 日滚动极值，不能用来与常数取较大或较小值；逐元素比较请用 Greater(x,c)、Less(x,c)。公式、描述和 Qlib 表达式必须一致。

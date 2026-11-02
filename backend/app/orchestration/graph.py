@@ -59,12 +59,12 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
             ctx = ExecutionContext(run_id=run, iteration_id=f"iteration-{iteration}", correlation_id=correlation)
             if stage == "hypothesis":
                 events.emit(run, "ITERATION_STARTED", f"Iteration {iteration} started", stage=stage, payload={'iteration': iteration})
-                inp = HypothesisInput(research_request=state.get("iteration_request") or state["user_request"], context={"review_feedback": state["revision_feedback"]} if state.get("revision_feedback") else {}, iteration_id=ctx.iteration_id)
+                inp = HypothesisInput(research_request=state.get("iteration_request") or state["user_request"], context={**({"review_feedback": state["revision_feedback"]} if state.get("revision_feedback") else {}), "require_executable_factors": iteration > 1}, iteration_id=ctx.iteration_id)
             elif stage == "preparation":
                 inp = PreparationInput(hypothesis=HypothesisOutput.model_validate(state["hypothesis_result"]), settings=PreparationSettings.model_validate(state.get("preparation_settings", {})))
             elif stage == "experiment": inp = ExperimentInput(preparation=PreparationOutput.model_validate(state["preparation_result"]), factor_specifications=HypothesisOutput.model_validate(state["hypothesis_result"]).factor_specifications, run_id=run, iteration_id=ctx.iteration_id)
             elif stage == "evaluation": inp = EvaluationInput(experiment=ExperimentOutput.model_validate(state["experiment_result"]))
-            else: inp = ReflectionInput(evaluation=EvaluationOutput.model_validate(state["evaluation_result"]), factors=HypothesisOutput.model_validate(state["hypothesis_result"]).factor_specifications, hypothesis=HypothesisOutput.model_validate(state["hypothesis_result"]))
+            else: inp = ReflectionInput(evaluation=EvaluationOutput.model_validate(state["evaluation_result"]), factors=HypothesisOutput.model_validate(state["hypothesis_result"]).factor_specifications, hypothesis=HypothesisOutput.model_validate(state["hypothesis_result"]), experiment_settings=state.get("preparation_settings") or {})
             events.emit(run, "MODULE_STARTED", f"{stage.title()} started", module_name=stage, stage=stage, correlation_id=correlation, payload={"iteration": iteration})
             try:
                 if delay: await asyncio.sleep(delay)

@@ -14,7 +14,22 @@ class DeepSeekProvider:
         body = {"model": request.model, "messages": [{"role": "system", "content": request.system_prompt}, {"role": "user", "content": request.user_prompt}], "response_format": {"type": "json_object"}, "thinking": {"type": "disabled"}, "temperature": request.temperature, "max_tokens": 20000, "stream": False}
         try:
             async with httpx.AsyncClient(timeout=90, transport=self._transport, trust_env=True) as client:
-                response = await client.post("https://api.deepseek.com/chat/completions", headers={"Authorization": f"Bearer {self._api_key}"}, json=body)
+                for attempt in range(3):
+                    response = await client.post("https://api.deepseek.com/chat/completions", headers={"Authorization": f"Bearer {self._api_key}"}, json=body)
+                    if not response.is_success:
+                        break
+                    try:
+                        result = response.json()
+                        choice = result["choices"][0]
+                        if choice.get("finish_reason") != "stop" or not choice["message"]["content"]:
+                            break
+                        parsed = json.loads(choice["message"]["content"])
+                        if not isinstance(parsed, dict):
+                            raise ValueError("JSON object required")
+                        break
+                    except (ValueError, KeyError, IndexError, TypeError):
+                        if attempt == 2:
+                            raise DeepSeekError("DeepSeek 多次返回无效 JSON，请重试") from None
             if response.status_code in (401, 403): raise DeepSeekError("DeepSeek API Key 无效或没有访问权限")
             if response.status_code == 402: raise DeepSeekError("DeepSeek 账户余额不足，请充值后重试")
             if response.status_code == 429: raise DeepSeekError("DeepSeek 请求过于频繁，请稍后重试")

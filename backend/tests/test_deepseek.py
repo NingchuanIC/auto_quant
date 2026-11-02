@@ -94,3 +94,34 @@ async def test_workflow_uses_real_module_without_checkpointing_key(monkeypatch):
     assert 'secret-test-key' not in str([event.model_dump() for event in service.events.replay(run['run_id'])])
     await asyncio.gather(*list(service.tasks))
     assert run['run_id'] not in service.keys
+
+@pytest.mark.asyncio
+async def test_provider_retries_invalid_json_without_exposing_response():
+    from app.llm.gateway import LLMRequest
+    calls = 0
+    async def handler(request):
+        nonlocal calls
+        calls += 1
+        content = '{bad json' if calls == 1 else '{"ok": true}'
+        return httpx.Response(200, json={'choices':[{'finish_reason':'stop','message':{'content':content}}]})
+    response = await DeepSeekProvider('key', httpx.MockTransport(handler)).generate(LLMRequest(request_id='c', run_id='r', module_name='reflection'))
+    assert calls == 2 and response.response == {'ok': True}
+
+@pytest.mark.asyncio
+async def test_later_hypothesis_retries_unregistered_fields():
+    from app.llm.gateway import LLMRequest
+    calls = 0
+    async def handler(request):
+        nonlocal calls
+        calls += 1
+        name = '$not_registered' if calls == 1 else '$close'
+        factor = {**EXAMPLE['factor_specifications'][0], 'required_fields':[name], 'qlib_expression':name, 'expression_type':'qlib', 'implementation_type':'QLIB_EXPRESSION'}
+        return httpx.Response(200, json={'choices':[{'finish_reason':'stop','message':{'content':json.dumps({**EXAMPLE, 'factor_specifications':[factor]})}}]})
+    module = LLMHypothesis(LLMGateway(DeepSeekProvider('key', httpx.MockTransport(handler)), InMemoryEventBus()))
+    out = await module.execute(HypothesisInput(research_request='研究动量', context={'require_executable_factors':True}, iteration_id='iteration-2'), ExecutionContext(run_id='r', iteration_id='iteration-2', correlation_id='c'))
+    assert calls == 2 and out.factor_specifications[0].qlib_expression == '$close'
+
+def test_expression_does_not_fallback_when_registry_empty(monkeypatch):
+    from app.integrations.qlib.expressions import UnsafeExpression, validate_expression
+    monkeypatch.setattr('app.integrations.qlib.expressions.available_fields', lambda: set())
+    with pytest.raises(UnsafeExpression): validate_expression('$close')

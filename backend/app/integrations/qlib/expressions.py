@@ -1,13 +1,12 @@
 """Conservative allowlist for simple Qlib expressions from untrusted hypotheses."""
 import ast
 import re
-from app.integrations.qlib.preparation import SUPPORTED
 from app.integrations.qlib.feature_catalog import available_fields
 
 class UnsafeExpression(ValueError): pass
 
 def validate_expression(expression: str) -> str:
-    supported = available_fields() or SUPPORTED
+    supported = available_fields()
     if not expression or len(expression) > 1000: raise UnsafeExpression("因子表达式为空或过长")
     fields = re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", expression)
     if not fields or any(field.lower() not in supported for field in fields): raise UnsafeExpression("因子表达式含未支持的数据字段")

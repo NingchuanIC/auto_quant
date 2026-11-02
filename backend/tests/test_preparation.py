@@ -15,6 +15,12 @@ def test_data_names_are_not_guessed():
     assert metadata_kind('股票池与交易日历') == 'instruments_and_calendar'
     assert metadata_kind('交易日历和股票池') == 'instruments_and_calendar'
     assert metadata_kind('股票池与财务数据') is None
+    assert metadata_kind('csi300成分股列表') == 'instruments'
+    assert metadata_kind('csi500成分股名单') == 'instruments'
+    assert metadata_kind('沪深 300 指数成分股名单') == 'instruments'
+    assert metadata_kind('中证300成分股列表') is None
+    assert label_uses_default('未来收益标签', 't+1收盘至t+2收盘的单日收益标签')
+    assert not label_uses_default('未来收益标签', 't+1收盘至t+2收盘的单日收益为主标签，t+1至t+5的5日收益为稳健性检验标签')
     assert label_uses_default('未来收益标签', '例如未来 1 日、5 日或 20 日收益；持有期未指定，待确认')
     assert not label_uses_default('未来收益标签', '未来 5 日收益')
     assert not label_uses_default('未来收益标签', '次日开盘至收盘的收益')
@@ -53,6 +59,13 @@ async def test_instrument_list_is_checked_as_global_requirement(monkeypatch, tmp
     h.data_requirements = [DataRequirement(name=n, description='data', frequency='day', source='test') for n in ['$volume', '股票池列表']]
     out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
     assert out.status == 'READY'
+    h.data_requirements = [DataRequirement(name='csi300成分股列表', description='data', frequency='day', source='test')]
+    second = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert second.status == 'READY' and second.requirements[0].kind == 'instruments'
+    h.data_requirements[0].name = 'csi500成分股名单'
+    mismatch = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert mismatch.status == 'FAILED' and '不一致' in mismatch.requirements[0].detail
+    h.data_requirements = [DataRequirement(name=n, description='data', frequency='day', source='test') for n in ['$volume', '股票池列表']]
     assert [(x.name, x.kind, x.status) for x in out.requirements] == [('$volume', 'field', 'READY'), ('股票池列表', 'instruments', 'READY')]
     new = next(f for f in out.factors if f.category == '新因子')
     assert new.required_fields == ['$close']
@@ -75,3 +88,4 @@ async def test_instrument_list_is_checked_as_global_requirement(monkeypatch, tmp
     h.data_requirements[0].description = '未来 5 日收益'
     out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
     assert out.status == 'FAILED' and out.requirements[0].status == 'MISSING'
+    assert '不支持五日' in out.requirements[0].detail
