@@ -85,7 +85,7 @@ def main():
                     model.fit(dataset, evals_result=evals)
                 finally: lgb.log_evaluation = original
                 best = int(model.model.best_iteration)
-            else:
+            elif settings.model == "XGBoost":
                 import xgboost as xgb
                 from qlib.contrib.model.xgboost import XGBModel
                 class Progress(xgb.callback.TrainingCallback):
@@ -97,17 +97,34 @@ def main():
                 model = XGBModel(objective="reg:squarederror", max_depth=settings.max_depth, learning_rate=settings.learning_rate, nthread=4, seed=42)
                 model.fit(dataset, num_boost_round=settings.num_boost_round, early_stopping_rounds=settings.early_stopping_rounds, verbose_eval=False, evals_result=evals, callbacks=[Progress()])
                 best = int(model.model.best_iteration) + 1
+            elif settings.model == "LinearModel":
+                from app.integrations.qlib.models import create_tabular_model
+                model = create_tabular_model(settings, len(names))
+                model.fit(dataset)
+                best = 0
+                emit("log", group=group, message="线性模型训练完成")
+            elif settings.model == "MLP":
+                from app.integrations.qlib.models import create_tabular_model
+                model = create_tabular_model(settings, len(names))
+                model.fit(dataset, evals_result=evals)
+                best = int(model.best_step or 0)
+                emit("log", group=group, message=f"MLP 训练完成，最佳步数 {best}")
+            else:
+                raise ValueError(f"不支持的模型：{settings.model}")
             best_metrics = {}
             for split, history in evals.items():
                 if isinstance(history, dict):
                     for metric, values in history.items():
                         if best > 0 and len(values) >= best and math.isfinite(float(values[best-1])): best_metrics[f"{split}_{metric}"] = float(values[best-1])
+                elif settings.model == 'MLP' and isinstance(history, list) and history:
+                    index = max(0, min(len(history) - 1, (best + settings.mlp_eval_steps - 1) // settings.mlp_eval_steps - 1))
+                    if math.isfinite(float(history[index])): best_metrics[f"{split}_mse"] = float(history[index])
                 elif isinstance(history, list) and best > 0 and len(history) >= best and math.isfinite(float(history[best-1])):
                     best_metrics[f"{split}_rmse"] = float(history[best-1])
             R.save_objects(**{"model.pkl":model, "dataset_config.pkl":{"segments":segments,"features":expr,"feature_names":names,"settings":settings.model_dump(mode="json")}})
             SignalRecord(model, dataset, recorder).generate()
             group_results.append({"group":group,"experiment_id":recorder.experiment_id,"recorder_id":recorder.id,"best_iteration":best,"best_metrics":best_metrics,"model_artifact":"model.pkl","dataset_config_artifact":"dataset_config.pkl","prediction_artifact":"pred.pkl","label_artifact":"label.pkl"})
-            emit("group", group=group, message=f"训练完成，最佳轮次 {best}")
+            emit("group", group=group, message="训练完成" if settings.model == 'LinearModel' else f"训练完成，最佳{'步数' if settings.model == 'MLP' else '轮次'} {best}")
     emit("result", groups=group_results, tracking_uri=tracking.as_uri(), segments=segments)
 
 if __name__ == "__main__":

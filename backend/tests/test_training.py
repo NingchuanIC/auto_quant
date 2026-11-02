@@ -35,3 +35,30 @@ async def test_stop_only_targets_active_process():
     backend.stop('r')
     assert process.killed and 'r' in backend.cancelled
     assert bus.replay('r')[-1].event_type == 'TRAINING_STOP_REQUESTED'
+
+@pytest.mark.parametrize('model_name', ['LinearModel', 'MLP'])
+def test_tabular_model_trains_on_same_feature_columns(model_name, tmp_path, monkeypatch):
+    import numpy as np
+    import pandas as pd
+    from app.contracts.research import PreparationSettings
+    from app.integrations.qlib.models import create_tabular_model
+    import qlib.contrib.model.pytorch_nn as nn_module
+    from types import SimpleNamespace
+    monkeypatch.setattr(nn_module, 'R', SimpleNamespace(log_metrics=lambda **kwargs: None))
+    rng = np.random.RandomState(42)
+    index = pd.MultiIndex.from_product([pd.date_range('2020-01-01', periods=4), [f'SH{600000+i}' for i in range(60)]], names=['datetime', 'instrument'])
+    x = rng.randn(len(index), 3)
+    y = x[:, 0] * 0.1 + x[:, 1] * 0.2
+    cols = pd.MultiIndex.from_tuples([('feature','f0'),('feature','f1'),('feature','f2'),('label','LABEL0')])
+    frame = pd.DataFrame(np.column_stack([x, y]), index=index, columns=cols)
+    class Dataset:
+        segments = {'train': None, 'valid': None, 'test': None}
+        def prepare(self, segment, col_set=None, data_key=None):
+            df = frame.iloc[:120] if segment == 'train' else frame.iloc[120:180] if segment == 'valid' else frame.iloc[180:]
+            return df['feature'] if col_set == 'feature' else df
+    settings = PreparationSettings(model=model_name, mlp_max_steps=2, mlp_eval_steps=1, mlp_batch_size=8)
+    model = create_tabular_model(settings, 3)
+    if model_name == 'MLP': model.fit(Dataset(), save_path=str(tmp_path/'checkpoint.pt'), evals_result={}, verbose=False)
+    else: model.fit(Dataset())
+    pred = model.predict(Dataset())
+    assert len(pred) == 60 and np.isfinite(np.asarray(pred)).all()

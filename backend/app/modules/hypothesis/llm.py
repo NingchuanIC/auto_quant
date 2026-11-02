@@ -21,6 +21,9 @@ class ParsedHypothesis(Contract):
     expected_effect: str
     assumptions: list[str]
     rationale: str
+    experiment_settings: dict = Field(default_factory=dict)
+    model_interpretation: str = ""
+    data_interpretation: str = ""
 
     @model_validator(mode="after")
     def link_formulas(self):
@@ -39,6 +42,8 @@ class LLMHypothesis(HypothesisModule):
         guidance = feature_guidance()
         fields = ', '.join(sorted(available_fields()))
         system = prompt.read_text(encoding="utf-8") + (f'\n当前可用字段：{fields}。以下是字段参考资料，缺失或无法确认的数据不可视为已验证：\n{guidance}' if guidance else '')
+        model_guide = Path(__file__).resolve().parents[4] / 'models' / 'README.md'
+        if model_guide.is_file(): system += '\n模型参考资料：\n' + model_guide.read_text(encoding='utf-8')
         request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name="hypothesis", model="deepseek-flash", system_prompt=system, user_prompt=json.dumps(input_data.model_dump(mode="json"), ensure_ascii=False), temperature=0.2)
         response = await self.gateway.generate(request)
         try:

@@ -1,6 +1,6 @@
 export type ApprovalMode = 'auto' | 'manual';
 export type Feature = {name:string; label:string; description:string; source:string};
-export type PreparationSettings = {model:string;market:string;instrument_limit:number|null;max_depth:number;num_leaves:number;learning_rate:number;num_boost_round:number;early_stopping_rounds:number;train_start:string;train_end:string;valid_start:string;valid_end:string;test_start:string;test_end:string};
+export type PreparationSettings = {model:string;market:string;instrument_limit:number|null;max_depth:number;num_leaves:number;learning_rate:number;num_boost_round:number;early_stopping_rounds:number;linear_estimator:string;linear_alpha:number;linear_fit_intercept:boolean;mlp_learning_rate:number;mlp_max_steps:number;mlp_batch_size:number;mlp_hidden_size:number;mlp_early_stop_rounds:number;mlp_eval_steps:number;mlp_optimizer:string;mlp_weight_decay:number;train_start:string;train_end:string;valid_start:string;valid_end:string;test_start:string;test_end:string};
 export type Decision = 'ACCEPT' | 'REVISE' | 'REJECT';
 export type Event = {sequence:number; timestamp:string; event_type:string; module_name:string|null; severity:string; message:string; payload:Record<string,unknown>};
 export type Detail = {input:unknown; output:unknown; metadata:unknown};

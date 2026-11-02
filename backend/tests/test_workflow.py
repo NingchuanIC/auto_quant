@@ -138,3 +138,19 @@ async def test_saved_history_survives_restart(tmp_path):
     assert restored.history()[0]['id'] == run_id
     assert restored.events.replay(run_id)
 
+
+@pytest.mark.asyncio
+async def test_hypothesis_settings_apply_and_invalid_values_fall_back():
+    class ConfiguredHypothesis:
+        async def execute(self, inp, ctx):
+            result = await MockHypothesis().execute(inp, ctx)
+            return result.model_copy(update={'experiment_settings': {'model':'MLP', 'market':'csi500', 'mlp_batch_size':64, 'max_depth':999, 'train_start':'2009-01-01'}})
+    from app.modules.hypothesis import MockHypothesis
+    service = ResearchService(delay=0)
+    service.graph = build_graph(service.events, delay=0, hypothesis_module=ConfiguredHypothesis())
+    run = await service.start('test', 2)
+    state = await settled(service, run['run_id'])
+    settings = state['preparation_settings']
+    assert settings['model'] == 'MLP' and settings['market'] == 'csi500'
+    assert settings['mlp_batch_size'] == 64 and settings['max_depth'] == 8
+    assert settings['train_start'] == '2009-01-01'

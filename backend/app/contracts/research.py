@@ -37,10 +37,13 @@ class HypothesisOutput(Contract):
     data_requirements: list[DataRequirement] = Field(default_factory=list)
     formulas: list[FormulaDescription] = Field(default_factory=list)
     source: str = "MOCK"
+    experiment_settings: dict = Field(default_factory=dict)
+    model_interpretation: str = ""
+    data_interpretation: str = ""
 
 
 class PreparationSettings(Contract):
-    model: Literal["LightGBM", "XGBoost"] = "LightGBM"
+    model: Literal["LightGBM", "XGBoost", "LinearModel", "MLP"] = "LightGBM"
     market: Literal["csi300", "csi500", "all"] = "csi300"
     instrument_limit: int | None = Field(default=None, ge=1, le=3000)
     max_depth: int = Field(default=8, ge=1, le=32)
@@ -48,6 +51,17 @@ class PreparationSettings(Contract):
     learning_rate: float = Field(default=0.2, gt=0, le=1)
     num_boost_round: int = Field(default=1000, ge=1, le=100000)
     early_stopping_rounds: int = Field(default=50, ge=1, le=10000)
+    linear_estimator: Literal['ols', 'nnls', 'ridge', 'lasso'] = 'ols'
+    linear_alpha: float = Field(default=0.0, ge=0)
+    linear_fit_intercept: bool = False
+    mlp_learning_rate: float = Field(default=0.001, gt=0, le=1)
+    mlp_max_steps: int = Field(default=300, ge=1, le=100000)
+    mlp_batch_size: int = Field(default=2000, ge=2, le=100000)
+    mlp_hidden_size: int = Field(default=256, ge=1, le=4096)
+    mlp_early_stop_rounds: int = Field(default=50, ge=1, le=10000)
+    mlp_eval_steps: int = Field(default=20, ge=1, le=10000)
+    mlp_optimizer: Literal['gd', 'adam'] = 'gd'
+    mlp_weight_decay: float = Field(default=0.0, ge=0)
     train_start: date = date(2008, 1, 1)
     train_end: date = date(2014, 12, 31)
     valid_start: date = date(2015, 1, 1)
@@ -56,6 +70,8 @@ class PreparationSettings(Contract):
     test_end: date = date(2020, 8, 1)
     @model_validator(mode="after")
     def chronological(self):
+        if self.linear_estimator in ('ols', 'nnls') and self.linear_alpha != 0:
+            raise ValueError('OLS 和 NNLS 不支持非零正则强度')
         if not self.train_start <= self.train_end < self.valid_start <= self.valid_end < self.test_start <= self.test_end:
             raise ValueError("训练、验证、测试区间必须按顺序且不能重叠")
         return self

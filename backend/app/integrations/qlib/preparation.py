@@ -61,9 +61,17 @@ class QlibPreparationBackend:
             if settings.model == "LightGBM":
                 from qlib.contrib.model.gbdt import LGBModel
                 model = LGBModel(max_depth=settings.max_depth, num_leaves=settings.num_leaves, learning_rate=settings.learning_rate, num_boost_round=settings.num_boost_round, early_stopping_rounds=settings.early_stopping_rounds)
-            else:
+            elif settings.model == "XGBoost":
                 from qlib.contrib.model.xgboost import XGBModel
                 model = XGBModel(max_depth=settings.max_depth, learning_rate=settings.learning_rate)
+            elif settings.model == "LinearModel":
+                from app.integrations.qlib.models import create_tabular_model
+                model = create_tabular_model(settings, 20)
+            elif settings.model == "MLP":
+                from app.integrations.qlib.models import create_tabular_model
+                model = create_tabular_model(settings, 20)
+            else:
+                raise RuntimeError(f"模型 {settings.model} 尚未接入")
             del model
             from qlib.contrib.data.loader import Alpha158DL
             expressions, names = Alpha158DL.get_feature_config({"kbar":{}, "price":{"windows":[0],"feature":["OPEN","HIGH","LOW"]}, "rolling":{"windows":[5,10,20,60],"include":["ROC","MA"]}})

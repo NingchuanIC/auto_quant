@@ -17,7 +17,7 @@ const stages = [
 type HistoryItem = { id: string; request: string; createdAt: string };
 const labels: Record<string, string> = {
   research_request:'研究需求', context:'背景', constraints:'约束', available_data:'可用数据', iteration_id:'迭代编号', preparation:'实验准备', required_data:'所需数据', notes:'说明',
-  hypothesis_id:'假设编号', hypothesis_description:'假设描述', factor_specifications:'因子规格', required_variables:'所需变量', expected_effect:'预期效果', assumptions:'假设条件', rationale:'说明',
+  hypothesis_id:'假设编号', hypothesis_description:'假设描述', factor_specifications:'因子规格', required_variables:'所需变量', expected_effect:'预期效果', assumptions:'假设条件', rationale:'说明', experiment_settings:'解析的实验设置', model_interpretation:'模型选择及设置解读', data_interpretation:'实验数据设置解读',
   detailed_explanation:'详细解释', data_requirements:'数据需求', formulas:'公式', expression:'公式', variables:'变量说明', explanation:'公式解释', source:'来源', factor_id:'因子编号', factor_name:'因子名称', description:'描述', hypothesis:'研究假设', expression_type:'表达式类型', qlib_expression:'Qlib 表达式', required_fields:'所需字段', lookback_window:'回看周期', frequency:'频率', expected_direction:'预期方向', implementation_type:'实现类型',
   available_data_fields:'可用数据字段', qlib_compatibility_context:'Qlib 兼容信息', qlib_feature_config:'特征配置', expression_definitions:'表达式定义', custom_operator_refs:'自定义算子引用', required_data_config:'所需数据配置', artifact_refs:'产物引用', language:'语言', required_dependencies:'依赖', factor_names:'因子名称', implementation_metadata:'实现信息',
   implementation:'实现结果', force_failure:'模拟失败', status:'状态', qlib_compatibility:'Qlib 兼容性', schema_check_results:'结构检查', data_check_results:'数据检查', temporal_check_results:'时间检查', warnings:'提示', errors:'错误', validated_artifact_refs:'已验证产物',
@@ -58,6 +58,10 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const manuallySelected = useRef(false);
   const runId = run?.run_id;
+
+  useEffect(() => {
+    if (run?.run_status === 'WAITING_FOR_SETTINGS' && run.preparation_settings) setSettings(run.preparation_settings);
+  }, [runId, run?.iteration_number, run?.run_status]);
 
   useEffect(() => {
     const update = () => setFeaturesPage(window.location.hash === '#features');

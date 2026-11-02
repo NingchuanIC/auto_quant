@@ -73,6 +73,24 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
                 details[stage] = {"input": inp.model_dump(mode="json"), "output": data, "metadata": {"iteration": iteration, "correlation_id": correlation, "mode": mode}}
                 events.emit(run, "MODULE_COMPLETED", f"{stage.title()} completed", module_name=stage, stage=stage, correlation_id=correlation, payload={"iteration": iteration, "mode": mode})
                 update = {f"{stage}_result": data, "current_stage": stage, "module_details": details, "run_status": "RUNNING"}
+                if stage == "hypothesis":
+                    settings = dict(state.get("preparation_settings") or PreparationSettings().model_dump(mode="json"))
+                    proposed = data.get("experiment_settings") or {}
+                    for key, value in sorted(proposed.items(), key=lambda item: item[0] != 'linear_estimator'):
+                        if key not in PreparationSettings.model_fields or value is None:
+                            continue
+                        if key.endswith(('_start', '_end')):
+                            continue
+                        try:
+                            settings = PreparationSettings.model_validate({**settings, key: value}).model_dump(mode="json")
+                        except (ValueError, TypeError):
+                            pass
+                    dates = {key: value for key, value in proposed.items() if key.endswith(('_start', '_end')) and key in PreparationSettings.model_fields and value is not None}
+                    try:
+                        settings = PreparationSettings.model_validate({**settings, **dates}).model_dump(mode="json")
+                    except (ValueError, TypeError):
+                        pass
+                    update['preparation_settings'] = settings
                 if stage == "preparation" and output.status == "FAILED":
                     events.emit(run, "RUN_FAILED", "实验准备未完成", module_name=stage, stage=stage, severity="ERROR")
                     update.update(run_status="FAILED", error="实验准备未完成，请查看各项状态。")
