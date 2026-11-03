@@ -16,7 +16,7 @@ const stages = [
 ] as const;
 type HistoryItem = { id: string; request: string; createdAt: string };
 const labels: Record<string, string> = {
-  research_request:'研究需求', context:'背景', constraints:'约束', available_data:'可用数据', iteration_id:'迭代编号', preparation:'实验准备', required_data:'所需数据', notes:'说明',
+  research_request:'研究假设', experiment_settings_request:'实验设置', context:'背景', constraints:'约束', available_data:'可用数据', iteration_id:'迭代编号', preparation:'实验准备', required_data:'所需数据', notes:'说明',
   hypothesis_id:'假设编号', hypothesis_description:'假设描述', factor_specifications:'因子规格', required_variables:'所需变量', expected_effect:'预期效果', assumptions:'假设条件', rationale:'说明', experiment_settings:'解析的实验设置', model_interpretation:'模型选择及设置解读', data_interpretation:'实验数据设置解读',
   detailed_explanation:'详细解释', data_requirements:'数据需求', formulas:'公式', expression:'公式', variables:'变量说明', explanation:'公式解释', source:'来源', factor_id:'因子编号', factor_name:'因子名称', description:'描述', hypothesis:'研究假设', expression_type:'表达式类型', qlib_expression:'Qlib 表达式', required_fields:'所需字段', lookback_window:'回看周期', frequency:'频率', expected_direction:'预期方向', implementation_type:'实现类型',
   available_data_fields:'可用数据字段', qlib_compatibility_context:'Qlib 兼容信息', qlib_feature_config:'特征配置', expression_definitions:'表达式定义', custom_operator_refs:'自定义算子引用', required_data_config:'所需数据配置', artifact_refs:'产物引用', language:'语言', required_dependencies:'依赖', factor_names:'因子名称', implementation_metadata:'实现信息',
@@ -52,6 +52,7 @@ export default function App() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [featuresPage, setFeaturesPage] = useState(() => window.location.hash === '#features');
   const [text, setText] = useState('');
+  const [settingsText, setSettingsText] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>('manual');
   const [settings, setSettings] = useState(defaultSettings);
@@ -98,16 +99,17 @@ export default function App() {
   }, [runId]);
 
   async function start() {
-    if (!text.trim() || !apiKey.trim() || busy) return;
+    if (!apiKey.trim() || busy) return;
     setBusy(true); setError('');
     try {
       const health = await fetch('/api/health').then(response => response.json());
       if (!health.preparation_settings_confirmation) throw new Error('后端尚未更新，请在当前研究结束后重启后端。');
       if (!health.iteration_workflow) throw new Error('迭代功能尚未加载，请在当前研究结束后重启后端。');
-      const next = await api.start(text.trim(), apiKey.trim(), approvalMode, settings, approvalMode === 'auto' ? iterationCount : 1);
+      if (!health.separate_hypothesis_settings) throw new Error('新输入方式尚未加载，请在当前研究结束后重启后端。');
+      const next = await api.start(text.trim(), settingsText.trim(), apiKey.trim(), approvalMode, defaultSettings, approvalMode === 'auto' ? iterationCount : 1);
       const updated = [{ id: next.run_id, request: next.user_request, createdAt: new Date().toISOString() }, ...history];
       setHistory(updated);
-      setEvents([]); setViewIteration(null); manuallySelected.current = false; setSelected('hypothesis'); setRun(next); setText(''); setApiKey('');
+      setEvents([]); setViewIteration(null); manuallySelected.current = false; setSelected('hypothesis'); setRun(next); setText(''); setSettingsText(''); setApiKey('');
     } catch (e) { setError(e instanceof Error && e.message !== 'Failed to fetch' ? `无法开始研究：${e.message}` : '无法连接后端服务，请检查服务是否已启动。'); } finally { setBusy(false); }
   }
   async function openHistory(item: HistoryItem) {
@@ -150,7 +152,7 @@ export default function App() {
     <header><div className="brand"><span className="brand-icon">◈</span><strong>量化研究工作台</strong></div><span className="mock-pill">假设解析 · DeepSeek</span></header>
     {!run ? featuresPage ? <AvailableFeatures /> : <main className="home"><div className="home-content">
       <div className="intro-icon">✳</div><h1>开始一项新研究</h1><p className="subtitle">输入你的研究想法，系统将按步骤处理并展示每个阶段的结果。</p>
-      <div className="start-card"><label htmlFor="request">研究内容</label><textarea id="request" value={text} onChange={e => setText(e.target.value)} placeholder="例如：研究 10 日价格动量作为预测因子的效果。" /><label htmlFor="api-key" className="key-label">DeepSeek API Key</label><input id="api-key" className="key-input" type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="输入 DeepSeek API Key" /><fieldset className="approval-options"><legend>审批方式</legend><label><input type="radio" name="approval-mode" checked={approvalMode === 'auto'} onChange={() => setApprovalMode('auto')} /> 自动审批</label><label><input type="radio" name="approval-mode" checked={approvalMode === 'manual'} onChange={() => setApprovalMode('manual')} /> 人工审批</label></fieldset>{approvalMode === 'auto' && <fieldset className="iteration-options"><legend>自动迭代次数</legend>{[3,5].map(n=><label key={n}><input type="radio" checked={iterationChoice===String(n)} onChange={()=>{setIterationChoice(n===3?'3':'5');setIterationCount(n)}}/>{n} 次</label>)}<label><input type="radio" checked={iterationChoice==='custom'} onChange={()=>{setIterationChoice('custom');setIterationCount(2)}}/>自定义</label>{iterationChoice==='custom' && <input aria-label="自定义迭代次数" type="number" min="1" max="100" value={iterationCount} onChange={e=>setIterationCount(Number(e.target.value))}/>}</fieldset>}<div className="start-footer"><span>假设和结果摘要会发送至 DeepSeek；实验使用 Qlib 示例数据。</span><button className="primary" disabled={busy || !text.trim() || !apiKey.trim() || (approvalMode === 'auto' && (!Number.isInteger(iterationCount) || iterationCount<1 || iterationCount>100))} onClick={start}>开始新研究 <span>→</span></button></div></div>
+      <div className="start-card"><label htmlFor="request">研究假设（可选）</label><textarea id="request" value={text} onChange={e => setText(e.target.value)} placeholder="例如：研究10日价格动量作为预测因子的效果；留空使用此示例。" /><label htmlFor="settings-request" className="key-label">实验设置（可选）</label><textarea id="settings-request" value={settingsText} onChange={e => setSettingsText(e.target.value)} placeholder="例如：使用 XGBoost，股票池选择中证500。" /><p className="settings-hint">留空时使用默认设置：LightGBM、沪深300及默认训练、验证和测试区间。</p><label htmlFor="api-key" className="key-label">DeepSeek API Key</label><input id="api-key" className="key-input" type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="输入 DeepSeek API Key" /><fieldset className="approval-options"><legend>审批方式</legend><label><input type="radio" name="approval-mode" checked={approvalMode === 'auto'} onChange={() => setApprovalMode('auto')} /> 自动审批</label><label><input type="radio" name="approval-mode" checked={approvalMode === 'manual'} onChange={() => setApprovalMode('manual')} /> 人工审批</label></fieldset>{approvalMode === 'auto' && <fieldset className="iteration-options"><legend>自动迭代次数</legend>{[3,5].map(n=><label key={n}><input type="radio" checked={iterationChoice===String(n)} onChange={()=>{setIterationChoice(n===3?'3':'5');setIterationCount(n)}}/>{n} 次</label>)}<label><input type="radio" checked={iterationChoice==='custom'} onChange={()=>{setIterationChoice('custom');setIterationCount(2)}}/>自定义</label>{iterationChoice==='custom' && <input aria-label="自定义迭代次数" type="number" min="1" max="100" value={iterationCount} onChange={e=>setIterationCount(Number(e.target.value))}/>}</fieldset>}<div className="start-footer"><span>假设和结果摘要会发送至 DeepSeek；实验使用 Qlib 示例数据。</span><button className="primary" disabled={busy || !apiKey.trim() || (approvalMode === 'auto' && (!Number.isInteger(iterationCount) || iterationCount<1 || iterationCount>100))} onClick={start}>开始新研究 <span>→</span></button></div></div>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="available-features"><a className="features-toggle" href="#features"><span>◫</span> 查看可用 Feature <span className="features-toggle-arrow">查看 →</span></a></div>
       <section className="history"><div className="section-heading"><div><h2>历史研究</h2><p>查看已保存的研究过程。</p></div><span>{history.length} 项</span></div>

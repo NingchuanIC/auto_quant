@@ -26,7 +26,8 @@ async def test_reflection_sends_structured_evidence_and_preserves_output():
     eval=EvaluationOutput(signal_analysis_results={},portfolio_analysis_results={},benchmark_comparison={},evaluation_artifacts=[],metadata={},warnings=[],evaluation_status='COMPLETED',groups=[{'group':'experiment','metrics':{'cumulative_return':0.12}}])
     ctx=ExecutionContext(run_id='r',iteration_id='iteration-1',correlation_id='c')
     out=await LLMReflection(LLMGateway(Provider(),InMemoryEventBus())).execute(ReflectionInput(evaluation=eval,factors=[],experiment_settings={"market":"csi300"}),ctx)
-    assert '20日收盘价动量' in out.proposed_next_hypothesis and '沪深300' in out.proposed_next_hypothesis
+    assert '20日收盘价动量' in out.proposed_next_hypothesis and '沪深300' not in out.proposed_next_hypothesis
+    assert '沪深300' in out.proposed_next_experiment_settings
     assert '趋势可能延续' in out.rationale and '趋势可能延续' not in out.proposed_next_hypothesis
     assert out.next_factor_specifications == []
 

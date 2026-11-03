@@ -74,3 +74,28 @@ def test_control_selector_preserves_shared_rows_and_labels():
     assert control.index.equals(raw.index)
     assert list(control.columns) == [('feature','base'),('label','LABEL0')]
     assert control[('label','LABEL0')].equals(raw[('label','LABEL0')])
+
+
+@pytest.mark.parametrize('expression', [
+    'If(Gt($close, Mean($close, 10)), $volume, 0)',
+    'If(($close > Mean($close, 10)) & ($volume > 0), $close, 0)',
+    'Corr($close, $volume, 20)', 'Cov($close, $volume, 20)',
+    'Quantile($close, 20, 0.5)', 'EMA($close, 0.2)',
+    'Power($close, 2)', '$close ** 2', 'Sign($close)', 'Not(Gt($close, 0))',
+    'Rolling($close, 20, "mean")', 'ChangeInstrument("SH600000", $close)',
+    'Mask($close, "SH600000")',
+    *[f'{name}($close, 10)' for name in ('Var','Skew','Kurt','IdxMax','IdxMin','Med','Mad','Count','Delta','Slope','Rsquare','Resi','WMA','EMA')],
+])
+def test_extended_qlib_operators_are_accepted(expression):
+    assert validate_expression(expression) == expression
+
+@pytest.mark.parametrize('expression', [
+    'If(Gt($close, 1), Ref($close, -1), 0)', 'Corr($close, $volume, -1)',
+    'Delta($close, -1)', 'Quantile($close, 10, 1.1)', 'EMA($close, -0.1)',
+    'TResample($close, "1W", "last")', 'TResample($close, "1D", "last")', 'Rolling($close, 5, "__class__")',
+    'ChangeInstrument("../secret", $close)', 'If(Gt($close, 1), __import__("os"), 0)',
+    'If($close > 0, 1)', '($close > 1 > 0)', '$close + 2 ** (2 ** 10000)',
+])
+def test_extended_qlib_operators_reject_unsafe_inputs(expression):
+    with pytest.raises(UnsafeExpression):
+        validate_expression(expression)

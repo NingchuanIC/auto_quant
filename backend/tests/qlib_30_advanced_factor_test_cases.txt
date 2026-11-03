@@ -1,0 +1,149 @@
+01 | MACD_VOL_TURN_CONFIRM
+类型：经典MACD扩展/自定义
+自然语言：做一个量价确认的 MACD 因子：DIF 是12日与26日收盘价 EMA 之差除以当日收盘价，柱体是 DIF 减去 DIF 的9日 EMA 后乘2。柱体为正、换手率高于20日均值且量比大于1时，输出柱体乘以 ln(1+成交量/20日均量)，否则为0。
+目标表达式：If(((2*(((EMA($close, 12)-EMA($close, 26))/($close+1e-12))-EMA(((EMA($close, 12)-EMA($close, 26))/($close+1e-12)), 9)))>0)&($turnover_rate>Mean($turnover_rate,20))&($volume_ratio>1),(2*(((EMA($close, 12)-EMA($close, 26))/($close+1e-12))-EMA(((EMA($close, 12)-EMA($close, 26))/($close+1e-12)), 9)))*Log(1+$volume/(Mean($volume,20)+1e-12)),0)
+
+02 | BOLL_RSI_VOLUME_REVERSAL
+类型：经典布林带+RSI扩展/自定义
+自然语言：做布林带和 RSI 共振的反转因子：收盘跌破20日均线下方2倍标准差且14日 RSI 小于30，或突破上方2倍标准差且 RSI 大于70时，输出收盘价对20日均线的负 Z 分数乘以量比，否则为0。RSI 用14日平均上涨和下跌价差计算，下跌幅度取正值。
+目标表达式：If(($close<Mean($close,20)-2*Std($close,20))&((100-100/(1+Mean(Greater(($close-Ref($close, 1)), 0), 14)/(Mean((-Less(($close-Ref($close, 1)), 0)), 14)+1e-12)))<30),-($close-Mean($close,20))/(Std($close,20)+1e-12)*$volume_ratio,If(($close>Mean($close,20)+2*Std($close,20))&((100-100/(1+Mean(Greater(($close-Ref($close, 1)), 0), 14)/(Mean((-Less(($close-Ref($close, 1)), 0)), 14)+1e-12)))>70),-($close-Mean($close,20))/(Std($close,20)+1e-12)*$volume_ratio,0))
+
+03 | STOCHASTIC_DIVERGENCE
+类型：经典随机指标扩展/自定义
+自然语言：以收盘价在近20日最高最低价区间的位置为 K，计算 K 与其5日均值之差，再乘20日收盘价趋势回归的 R² 和10日与60日均量之比。5日 Qlib WMA 高于20日 WMA 且20日收盘收益为正时保留原值，否则取反。
+目标表达式：If((WMA($close,5)>WMA($close,20))&(($close/Ref($close, 20)-1)>0),((($close-Min($low, 20))/(Max($high, 20)-Min($low, 20)+1e-12))-Mean((($close-Min($low, 20))/(Max($high, 20)-Min($low, 20)+1e-12)),5))*Rsquare($close,20)*Mean($volume,10)/(Mean($volume,60)+1e-12),-((($close-Min($low, 20))/(Max($high, 20)-Min($low, 20)+1e-12))-Mean((($close-Min($low, 20))/(Max($high, 20)-Min($low, 20)+1e-12)),5))*Rsquare($close,20)*Mean($volume,10)/(Mean($volume,60)+1e-12))
+
+04 | AROON_ATR_BREAKOUT
+类型：经典Aroon/ATR扩展/自定义
+自然语言：构造突破因子：25日最高价位置减最低价位置再除以25，乘以收盘价相对前20日最高价的突破收益，除以14日简单平均真实波幅与收盘价之比。仅收盘突破前20日最高价时输出，否则为0；前20日不含今天。
+目标表达式：If($close>Ref(Max($high,20),1),((IdxMax($high,25)-IdxMin($low,25))/25)*($close/(Ref(Max($high,20),1)+1e-12)-1)/(Mean(Greater(($high-$low), Greater(Abs($high-Ref($close, 1)), Abs($low-Ref($close, 1)))), 14)/($close+1e-12)+1e-12),0)
+
+05 | VOLATILITY_MOMENT_SKEW_KURT
+类型：经典波动统计组合/自定义
+自然语言：以日收盘收益的20日波动率除以60日波动率，再乘以20日收益偏度减0.25倍超额峰度。若20日波动率高于60日波动率则取反，否则保留。
+目标表达式：If(Std(($close/Ref($close, 1)-1),20)>Std(($close/Ref($close, 1)-1),60),-(Std(($close/Ref($close, 1)-1),20)/(Std(($close/Ref($close, 1)-1),60)+1e-12))*(Skew(($close/Ref($close, 1)-1),20)-0.25*Kurt(($close/Ref($close, 1)-1),20)),(Std(($close/Ref($close, 1)-1),20)/(Std(($close/Ref($close, 1)-1),60)+1e-12))*(Skew(($close/Ref($close, 1)-1),20)-0.25*Kurt(($close/Ref($close, 1)-1),20)))
+
+06 | VWAP_VOLUME_SHOCK
+类型：经典成交量加权均价扩展/自定义
+自然语言：用20日成交量加权收盘价近似 VWAP。收盘价相对它的收益，乘以10日对数成交量变化的标准差和换手率20日 Z 分数；如果日收益与对数成交量的20日相关系数为负则取反。对数成交量用 ln(1+成交量)。
+目标表达式：If(Corr(($close/Ref($close, 1)-1), Log($volume+1), 20)<0,-($close/(Sum($close*$volume,20)/(Sum($volume,20)+1e-12)+1e-12)-1)*Std(Log($volume+1)-Ref(Log($volume+1),1),10)*(($turnover_rate-Mean($turnover_rate, 20))/(Std($turnover_rate, 20)+1e-12)),($close/(Sum($close*$volume,20)/(Sum($volume,20)+1e-12)+1e-12)-1)*Std(Log($volume+1)-Ref(Log($volume+1),1),10)*(($turnover_rate-Mean($turnover_rate, 20))/(Std($turnover_rate, 20)+1e-12)))
+
+07 | ALPHA158_SUMD_VOLUME_DISAGREE
+类型：Alpha158经典基元组合/自定义
+自然语言：分别计算收盘价与成交量的20日净变化比例：上涨差额之和减下跌差额绝对值之和，再除以绝对变化总额。两者之差乘以日收益20日标准差与60日标准差之比；仅当两个净比例符号相反时输出，否则为0。
+目标表达式：If((((Sum(Greater(($close-Ref($close, 1)), 0),20)-Sum((-Less(($close-Ref($close, 1)), 0)),20))/(Sum(Abs(($close-Ref($close, 1))),20)+1e-12))*((Sum(Greater($volume-Ref($volume,1),0),20)-Sum(Greater(Ref($volume,1)-$volume,0),20))/(Sum(Abs($volume-Ref($volume,1)),20)+1e-12)))<0,(((Sum(Greater(($close-Ref($close, 1)), 0),20)-Sum((-Less(($close-Ref($close, 1)), 0)),20))/(Sum(Abs(($close-Ref($close, 1))),20)+1e-12))-((Sum(Greater($volume-Ref($volume,1),0),20)-Sum(Greater(Ref($volume,1)-$volume,0),20))/(Sum(Abs($volume-Ref($volume,1)),20)+1e-12)))*(Std(($close/Ref($close, 1)-1),20)/(Std(($close/Ref($close, 1)-1),60)+1e-12)),0)
+
+08 | ALPHA158_CORD_REGRESSION
+类型：Alpha158 CORD与回归组合/自定义
+自然语言：计算20日滚动相关：今收/昨收与 ln(1+今日成交量/昨日成交量) 的相关系数，减去10日前的同一相关系数。再乘以30日收盘价趋势斜率/当前收盘价及该回归的 R²；30日回归残差绝对值大于20日价格标准差时置0。
+目标表达式：If(Abs(Resi($close,30))<=Std($close,20),(Corr($close/Ref($close, 1),Log($volume/(Ref($volume,1)+1e-12)+1),20)-Ref(Corr($close/Ref($close, 1),Log($volume/(Ref($volume,1)+1e-12)+1),20),10))*(Slope($close,30)/($close+1e-12))*Rsquare($close,30),0)
+
+09 | ALPHA158_WVMA_EXTREME_REVERSAL
+类型：Alpha158 WVMA经典基元组合/自定义
+自然语言：令能量为日收益绝对值乘成交量，WVMA 为能量的20日标准差除以20日均值。WVMA 高于自身60日均值且收盘价20日时序排名大于0.8时，输出负的5日收益除以日收益20日标准差；否则输出 WVMA 减自身60日均值。
+目标表达式：If((Std(Abs(($close/Ref($close, 1)-1))*$volume,20)/(Mean(Abs(($close/Ref($close, 1)-1))*$volume,20)+1e-12)>Mean(Std(Abs(($close/Ref($close, 1)-1))*$volume,20)/(Mean(Abs(($close/Ref($close, 1)-1))*$volume,20)+1e-12),60))&(Rank($close,20)>0.8),-($close/Ref($close, 5)-1)/(Std(($close/Ref($close, 1)-1),20)+1e-12),Std(Abs(($close/Ref($close, 1)-1))*$volume,20)/(Mean(Abs(($close/Ref($close, 1)-1))*$volume,20)+1e-12)-Mean(Std(Abs(($close/Ref($close, 1)-1))*$volume,20)/(Mean(Abs(($close/Ref($close, 1)-1))*$volume,20)+1e-12),60))
+
+10 | BOLL_QUANTILE_DISPERSION
+类型：经典布林带/分位通道组合/自定义
+自然语言：20日收盘价标准差除以60日收盘价80%与20%分位数之差，再乘收盘价相对60日中位数的偏离方向，以及日收益和 ln(1+成交量) 的20日相关系数。成交量低于20日均量时结果减半。
+目标表达式：If($volume<Mean($volume,20),0.5*Std($close,20)/(Quantile($close,60,0.8)-Quantile($close,60,0.2)+1e-12)*Sign($close-Quantile($close,60,0.5))*Corr(($close/Ref($close, 1)-1), Log($volume+1), 20),Std($close,20)/(Quantile($close,60,0.8)-Quantile($close,60,0.2)+1e-12)*Sign($close-Quantile($close,60,0.5))*Corr(($close/Ref($close, 1)-1), Log($volume+1), 20))
+
+11 | PE_PB_MOMENTUM_REGIME
+类型：基本面量价组合/自定义
+自然语言：市盈率和市净率均为正且收盘高于60日均线时，输出两者倒数之和乘20日动量，再除以日收益20日标准差；仅估值为正但不满足趋势条件时，输出负的市净率倒数乘5日动量；其他情况为0。
+目标表达式：If(($pe>0)&($pb>0)&($close>Mean($close,60)),(1/($pe+1e-12)+1/($pb+1e-12))*($close/Ref($close, 20)-1)/(Std(($close/Ref($close, 1)-1),20)+1e-12),If(($pe>0)&($pb>0),-($close/Ref($close, 5)-1)/($pb+1e-12),0))
+
+12 | DIVIDEND_VALUE_TURNOVER
+类型：股息+价值+换手/自定义
+自然语言：股息率相对自身60日均值的倍数，减去市净率相对自身60日均值的倍数；再乘换手率20日 Z 分数和10日收盘收益。股息率为负或市净率不为正时输出0。
+目标表达式：If(($dv_ratio>=0)&($pb>0),($dv_ratio/(Mean($dv_ratio,60)+1e-12)-$pb/(Mean($pb,60)+1e-12))*(($turnover_rate-Mean($turnover_rate, 20))/(Std($turnover_rate, 20)+1e-12))*($close/Ref($close, 10)-1),0)
+
+13 | PS_PE_DIVIDEND_REGIME
+类型：市销率+市盈率+股息/自定义
+自然语言：市销率与市盈率的60日时序排名之差，乘以股息率20日均值减60日均值，再除以股息率60日标准差。仅当市销率、市盈率为正、股息率非负且收盘高于20日均线时输出，否则为0。
+目标表达式：If(($ps>0)&($pe>0)&($dv_ratio>=0)&($close>Mean($close,20)),(Rank($ps,60)-Rank($pe,60))*((Mean($dv_ratio,20)-Mean($dv_ratio,60))/(Std($dv_ratio,60)+1e-12)),0)
+
+14 | PB_PE_VALUATION_CORR
+类型：估值因子时序相关性/自定义
+自然语言：市净率与市盈率的30日相关系数减60日相关系数，乘以市净率20日趋势斜率与当前市净率之比，再除以日收益20日标准差。两种估值均为正时输出，否则为0。
+目标表达式：If(($pb>0)&($pe>0),(Corr($pb,$pe,30)-Corr($pb,$pe,60))*(Slope($pb,20)/($pb+1e-12))/(Std(($close/Ref($close, 1)-1),20)+1e-12),0)
+
+15 | FREE_FLOAT_LIQUIDITY_SQUEEZE
+类型：流通结构+换手/自定义
+自然语言：自由流通股本占流通股本的比例，乘流通股本占总股本的比例、当前换手率与20日均值之比以及量比。仅当三种股本为正且收盘价20日趋势回归 R² 大于0.5时输出，否则为0。
+目标表达式：If(($free_share>0)&($float_share>0)&($total_share>0)&(Rsquare($close,20)>0.5),($free_share/($float_share+1e-12))*($float_share/($total_share+1e-12))*($turnover_rate/(Mean($turnover_rate,20)+1e-12))*$volume_ratio,0)
+
+16 | FLOAT_SHARE_CHANGE_PRICE_RESPONSE
+类型：流通股本变动+价格响应/自定义
+自然语言：流通股本20日增长率减自由流通股本20日增长率，乘收盘20日收益和换手率相对20日均值的倍数。两种股本的当前值及20日前值均为正时输出，否则为0。
+目标表达式：If(($float_share>0)&($free_share>0)&(Ref($float_share,20)>0)&(Ref($free_share,20)>0),(($float_share/Ref($float_share,20)-1)-($free_share/Ref($free_share,20)-1))*($close/Ref($close, 20)-1)*($turnover_rate/(Mean($turnover_rate,20)+1e-12)),0)
+
+17 | TOTAL_SHARE_DILUTION_DEFENSIVE
+类型：总股本稀释+股息防御/自定义
+自然语言：总股本60日增长率减自由流通股本60日增长率，通常乘换手率20日标准差；若收盘20日收益为负且股息率高于60日均值，则取增长率之差的负值乘股息率相对60日均值的倍数。两种股本的当前值及60日前值均需为正，否则输出0。
+目标表达式：If(($total_share>0)&($free_share>0)&(Ref($total_share,60)>0)&(Ref($free_share,60)>0),If((($close/Ref($close, 20)-1)<0)&($dv_ratio>Mean($dv_ratio,60)),-(($total_share/Ref($total_share,60)-1)-($free_share/Ref($free_share,60)-1))*($dv_ratio/(Mean($dv_ratio,60)+1e-12)),(($total_share/Ref($total_share,60)-1)-($free_share/Ref($free_share,60)-1))*Std($turnover_rate,20)),0)
+
+18 | CORPORATE_ACTION_ADJUSTMENT_FILTER
+类型：复权因子+收益单位归一/自定义
+自然语言：当前和昨日复权因子均为正、两者相对变化绝对值小于万分之一且量比大于1时，输出复权收盘日收益的20日 Z 分数减涨跌幅字段的20日 Z 分数；否则为0。
+目标表达式：If(($factor>0)&(Ref($factor,1)>0)&(Abs($factor/(Ref($factor,1)+1e-12)-1)<0.0001)&($volume_ratio>1),((($close/Ref($close, 1)-1)-Mean(($close/Ref($close, 1)-1),20))/(Std(($close/Ref($close, 1)-1),20)+1e-12)-($change-Mean($change,20))/(Std($change,20)+1e-12)),0)
+
+19 | ADJUSTMENT_CANDLE_GAP
+类型：复权因子+隔夜跳空/自定义
+自然语言：隔夜跳空收益减日内收益，乘近10日复权因子日变化率绝对值之和。当前和昨日复权因子为正、最高价高于最低价且20日均量为正时输出，否则为0。
+目标表达式：If(($factor>0)&(Ref($factor,1)>0)&($high>$low)&(Mean($volume,20)>0),(($open/Ref($close, 1)-1)-($close/($open+1e-12)-1))*Sum(Abs($factor/(Ref($factor,1)+1e-12)-1),10),0)
+
+20 | TURNOVER_VOLUME_RATIO_COUPLING
+类型：换手率与量比二阶共振/自定义
+自然语言：换手率和量比各自的20日 Z 分数相乘，再乘 ln(1+成交量) 与量比的10日、60日相关系数之差和20日收盘收益。两个 Z 分数符号相反时将结果取反。
+目标表达式：If(((($turnover_rate-Mean($turnover_rate, 20))/(Std($turnover_rate, 20)+1e-12))*(($volume_ratio-Mean($volume_ratio, 20))/(Std($volume_ratio, 20)+1e-12)))<0,-(($turnover_rate-Mean($turnover_rate, 20))/(Std($turnover_rate, 20)+1e-12))*(($volume_ratio-Mean($volume_ratio, 20))/(Std($volume_ratio, 20)+1e-12))*(Corr(Log($volume+1),$volume_ratio,10)-Corr(Log($volume+1),$volume_ratio,60))*($close/Ref($close, 20)-1),(($turnover_rate-Mean($turnover_rate, 20))/(Std($turnover_rate, 20)+1e-12))*(($volume_ratio-Mean($volume_ratio, 20))/(Std($volume_ratio, 20)+1e-12))*(Corr(Log($volume+1),$volume_ratio,10)-Corr(Log($volume+1),$volume_ratio,60))*($close/Ref($close, 20)-1))
+
+21 | CHANGE_ROLLING_CONSISTENCY
+类型：涨跌幅与复权收益一致性/自定义
+自然语言：涨跌幅字段与复权收盘日收益分别做20日 Z 分数，取两者差的绝对值的10日均值，再乘这两个原始序列的30日相关系数。两者20日标准差均大于 1e-12 时输出，否则为0。
+目标表达式：If((Std($change,20)>1e-12)&(Std(($close/Ref($close, 1)-1),20)>1e-12),Mean(Abs(($change-Mean($change,20))/(Std($change,20)+1e-12)-(($close/Ref($close, 1)-1)-Mean(($close/Ref($close, 1)-1),20))/(Std(($close/Ref($close, 1)-1),20)+1e-12)),10)*Corr($change,($close/Ref($close, 1)-1),30),0)
+
+22 | PRICE_FACTOR_RAW_RATIO_STABILITY
+类型：复权因子变化鲁棒性/自定义
+自然语言：将今收/昨收除以当前/昨日复权因子的比值后减1，计算该序列20日和60日标准差之差。当前与昨日复权因子均为正且成交量大于0时输出，否则为0。
+目标表达式：If(($factor>0)&(Ref($factor,1)>0)&($volume>0),Std(($close/Ref($close, 1))/($factor/(Ref($factor,1)+1e-12)+1e-12)-1,20)-Std(($close/Ref($close, 1))/($factor/(Ref($factor,1)+1e-12)+1e-12)-1,60),0)
+
+23 | VALUATION_CYCLE_QUANTILE_BREAK
+类型：估值分位与价格区间突破/自定义
+自然语言：市盈率、市净率、市销率均为正且收盘突破不含今天的前20日最高价时，输出：市盈率60日80%分位数/当前市盈率减当前市销率/市销率60日20%分位数，再乘市净率相对60日中位数的收益及换手率相对20日均值的倍数；否则为0。
+目标表达式：If(($pe>0)&($pb>0)&($ps>0)&($close>Ref(Max($high,20),1)),(Quantile($pe,60,0.8)/($pe+1e-12)-$ps/(Quantile($ps,60,0.2)+1e-12))*($pb/(Quantile($pb,60,0.5)+1e-12)-1)*($turnover_rate/(Mean($turnover_rate,20)+1e-12)),0)
+
+24 | PE_PS_RESIDUAL_TREND
+类型：估值趋势回归残差/自定义
+自然语言：市盈率30日趋势回归残差除以其30日标准差，减去市销率的同类比值；再乘股息率与市净率的20日协方差，以及收盘价20日趋势斜率/当前收盘价。市盈率、市销率、市净率均为正时输出，否则为0。
+目标表达式：If(($pe>0)&($ps>0)&($pb>0),(Resi($pe,30)/(Std($pe,30)+1e-12)-Resi($ps,30)/(Std($ps,30)+1e-12))*Cov($dv_ratio,$pb,20)*(Slope($close,20)/($close+1e-12)),0)
+
+25 | FUNDAMENTAL_VALUE_SKEW_MOMENTUM
+类型：估值偏态与趋势交互/自定义
+自然语言：市净率与市销率的60日偏度之差，乘股息率20日与60日均值之比，再乘20日收盘动量除以日收益60日标准差。仅当前两种估值为正且 ln(1+成交量) 的20日超额峰度低于3时输出，否则为0。
+目标表达式：If(($pb>0)&($ps>0)&(Kurt(Log($volume+1),20)<3),(Skew($pb,60)-Skew($ps,60))*(Mean($dv_ratio,20)/(Mean($dv_ratio,60)+1e-12))*($close/Ref($close, 20)-1)/(Std(($close/Ref($close, 1)-1),60)+1e-12),0)
+
+26 | FLOAT_CAP_DISLOCATION
+类型：流通市值代理与价格背离/自定义
+自然语言：用收盘价分别乘自由流通股本和总股本作为市值代理，取 ln(1+各代理值) 之差并减去该差的60日均值，再乘成交量日增长率与收盘日收益的20日相关系数。价格及两种股本均为正时输出，否则为0。
+目标表达式：If(($close>0)&($free_share>0)&($total_share>0),(Log($close*$free_share+1)-Log($close*$total_share+1)-Mean(Log($close*$free_share+1)-Log($close*$total_share+1),60))*Corr(($volume/(Ref($volume, 1)+1e-12)-1),($close/Ref($close, 1)-1),20),0)
+
+27 | TURNOVER_WEIGHTED_DOWNSIDE_RISK
+类型：换手加权下行风险/自定义
+自然语言：日收益负值部分的绝对值乘换手率作为下跌压力，其20日标准差除以60日均值，再乘量比20日时序排名和收盘价20日涨跌频次净差。量比和60日均量均为正时输出，否则为0。
+目标表达式：If(($volume_ratio>0)&(Mean($volume,60)>0),(Std(Greater(-($close/Ref($close, 1)-1),0)*$turnover_rate,20)/(Mean(Greater(-($close/Ref($close, 1)-1),0)*$turnover_rate,60)+1e-12))*Rank($volume_ratio,20)*(Mean($close>Ref($close,1),20)-Mean($close<Ref($close,1),20)),0)
+
+28 | REGIME_SWITCH_VALUE_MOMENTUM
+类型：三市场状态估值/动量切换/自定义
+自然语言：市净率、市销率及流通股本均为正时按状态输出：20日收益和20日成交量净变化比例均为正，取市净率倒数乘20日收益及量比；否则若20日收益为负且市盈率为正，取负的市盈率倒数乘10日动量及换手率20日标准差；其余取市销率减股息率的60日时序排名差。基础条件不满足时为0。
+目标表达式：If(($pb>0)&($ps>0)&($float_share>0),If((($close/Ref($close, 20)-1)>0)&(((Sum(Greater($volume-Ref($volume,1),0),20)-Sum(Greater(Ref($volume,1)-$volume,0),20))/(Sum(Abs($volume-Ref($volume,1)),20)+1e-12))>0),(1/($pb+1e-12))*($close/Ref($close, 20)-1)*$volume_ratio,If((($close/Ref($close, 20)-1)<0)&($pe>0),-(1/($pe+1e-12))*($close/Ref($close, 10)-1)*Std($turnover_rate,20),Rank($ps,60)-Rank($dv_ratio,60))),0)
+
+29 | MULTI_HORIZON_CORR_VOLATILITY_GATED
+类型：多窗口协方差/相关性门控/自定义
+自然语言：日收盘收益与换手率日变化额的10日相关系数减60日相关系数，乘日收盘收益与量比的20日协方差，再除以日收益10日和60日方差之和。市净率60日均值、当前自由流通股本均为正且20日均量高于60日均量时输出，否则为0。
+目标表达式：If((Mean($pb,60)>0)&($free_share>0)&(Mean($volume,20)>Mean($volume,60)),(Corr(($close/Ref($close, 1)-1),$turnover_rate-Ref($turnover_rate,1),10)-Corr(($close/Ref($close, 1)-1),$turnover_rate-Ref($turnover_rate,1),60))*Cov(($close/Ref($close, 1)-1),$volume_ratio,20)/(Var(($close/Ref($close, 1)-1),10)+Var(($close/Ref($close, 1)-1),60)+1e-12),0)
+
+30 | COMPOSITE_VALUE_LIQUIDITY_REGIME
+类型：全链路价格/估值/流通混合/自定义
+自然语言：三部分相乘：股息率/市盈率加市净率倒数减市销率倒数；20日减60日收盘动量后除以日收益20日标准差；量比乘换手率20日 Z 分数及自由流通股本/总股本。复权因子日变化率绝对值的20日总和小于0.01时保留，否则取反。市盈率、市净率、市销率、自由流通股本、总股本和当前复权因子须均为正，否则为0。
+目标表达式：If(($pe>0)&($pb>0)&($ps>0)&($free_share>0)&($total_share>0)&($factor>0),If(Sum(Abs($factor/(Ref($factor,1)+1e-12)-1),20)<0.01,($dv_ratio/($pe+1e-12)+1/($pb+1e-12)-1/($ps+1e-12))*((($close/Ref($close, 20)-1)-($close/Ref($close, 60)-1))/(Std(($close/Ref($close, 1)-1),20)+1e-12))*($volume_ratio*(($turnover_rate-Mean($turnover_rate, 20))/(Std($turnover_rate, 20)+1e-12))*($free_share/($total_share+1e-12))),-($dv_ratio/($pe+1e-12)+1/($pb+1e-12)-1/($ps+1e-12))*((($close/Ref($close, 20)-1)-($close/Ref($close, 60)-1))/(Std(($close/Ref($close, 1)-1),20)+1e-12))*($volume_ratio*(($turnover_rate-Mean($turnover_rate, 20))/(Std($turnover_rate, 20)+1e-12))*($free_share/($total_share+1e-12)))),0)

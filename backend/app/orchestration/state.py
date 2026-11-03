@@ -12,6 +12,8 @@ class ResearchState(TypedDict, total=False):
     run_status: str
     iteration_number: int
     iteration_request: str
+    experiment_settings_request: str
+    iteration_settings_request: str
     iteration_history: list[dict]
     maximum_iterations: int
     approval_mode: str

@@ -1,31 +1,124 @@
-"""Conservative allowlist for simple Qlib expressions from untrusted hypotheses."""
+"""Validate the supported Qlib 0.9.7 expression grammar before execution."""
 import ast
+import math
 import re
+
 from app.integrations.qlib.feature_catalog import available_fields
 
-class UnsafeExpression(ValueError): pass
+
+class UnsafeExpression(ValueError):
+    pass
+
+
+UNARY = frozenset({'Abs', 'Sign', 'Log', 'Not'})
+PAIR = frozenset({'Power', 'Add', 'Sub', 'Mul', 'Div', 'Greater', 'Less',
+                  'Gt', 'Ge', 'Lt', 'Le', 'Eq', 'Ne', 'And', 'Or'})
+ROLLING = frozenset({'Ref', 'Mean', 'Sum', 'Std', 'Var', 'Skew', 'Kurt',
+                     'Max', 'IdxMax', 'Min', 'IdxMin', 'Med', 'Mad', 'Rank',
+                     'Count', 'Delta', 'Slope', 'Rsquare', 'Resi', 'WMA', 'EMA'})
+PAIR_ROLLING = frozenset({'Corr', 'Cov'})
+SPECIAL = frozenset({'If', 'Quantile', 'Rolling', 'ChangeInstrument', 'Mask'})
+SUPPORTED_OPERATORS = UNARY | PAIR | ROLLING | PAIR_ROLLING | SPECIAL
+_ROLLING_METHODS = frozenset({'mean', 'sum', 'std', 'var', 'skew', 'kurt', 'max', 'min', 'median', 'count'})
+_FIELD_PATTERN = re.compile(r'\$[A-Za-z_][A-Za-z0-9_]*')
+_INSTRUMENT_PATTERN = re.compile(r'[A-Za-z0-9_^.\-]{1,32}\Z')
+
 
 def validate_expression(expression: str) -> str:
+    """Allow only registered fields, bounded past windows and recognized operators.
+
+    Qlib evaluates expressions internally, so reject Python syntax and strings
+    except the literal operator parameters checked below.
+    """
     supported = available_fields()
-    if not expression or len(expression) > 1000: raise UnsafeExpression("因子表达式为空或过长")
-    fields = re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", expression)
-    if not fields or any(field.lower() not in supported for field in fields): raise UnsafeExpression("因子表达式含未支持的数据字段")
-    replaced = re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", lambda m: "FIELD_" + m.group(1).lower(), expression)
-    try: tree = ast.parse(replaced, mode="eval")
-    except SyntaxError: raise UnsafeExpression("因子表达式语法无效") from None
-    ops = {"Ref", "Mean", "Std", "Sum", "Max", "Min", "Greater", "Less", "Abs", "Log", "Rank"}
-    allowed = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Add, ast.Sub, ast.Mult, ast.Div, ast.USub, ast.UAdd, ast.Call, ast.Name, ast.Load, ast.Constant)
-    for node in ast.walk(tree):
-        if not isinstance(node, allowed): raise UnsafeExpression("因子表达式包含不允许的语法")
-        if isinstance(node, ast.Constant) and (type(node.value) not in (int, float) or abs(node.value) > 10000): raise UnsafeExpression("因子表达式包含不支持的常数")
-        if isinstance(node, ast.Name) and node.id not in ops and not (node.id.startswith("FIELD_") and "$" + node.id[6:] in supported): raise UnsafeExpression("因子表达式包含不支持的名称")
-        if isinstance(node, ast.Call):
-            if not isinstance(node.func, ast.Name) or node.func.id not in ops or node.keywords: raise UnsafeExpression("因子表达式包含不支持的函数")
-            name = node.func.id
-            count = 1 if name in ("Abs", "Log") else 2
-            if len(node.args) != count: raise UnsafeExpression("因子表达式函数参数不正确")
-            if name in ("Ref", "Mean", "Std", "Sum", "Max", "Min", "Rank"):
-                window = node.args[1]
-                if not isinstance(window, ast.Constant) or type(window.value) is not int or not 1 <= window.value <= 1000:
-                    raise UnsafeExpression("时间窗口必须为 1 到 1000 的正整数，不允许引用未来数据")
+    if not expression or len(expression) > 1000:
+        raise UnsafeExpression('因子表达式为空或过长')
+    fields = _FIELD_PATTERN.findall(expression)
+    if not fields or any(field.lower() not in supported for field in fields):
+        raise UnsafeExpression('因子表达式含未支持的数据字段')
+    replaced = _FIELD_PATTERN.sub(lambda m: 'FIELD_' + m.group(0)[1:].lower(), expression)
+    try:
+        tree = ast.parse(replaced, mode='eval')
+    except (SyntaxError, ValueError, RecursionError):
+        raise UnsafeExpression('因子表达式语法无效') from None
+
+    def numeric(node):
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+            value = numeric(node.operand)
+            return -value if isinstance(node.op, ast.USub) else value
+        if not isinstance(node, ast.Constant) or type(node.value) not in (int, float):
+            raise UnsafeExpression('参数必须为数值常量')
+        if not math.isfinite(node.value) or abs(node.value) > 10000:
+            raise UnsafeExpression('因子表达式包含不支持的常数')
+        return node.value
+
+    def window(node, name):
+        n = numeric(node)
+        if name == 'EMA' and isinstance(n, float) and 0 < n < 1:
+            return
+        if type(n) is not int or not 1 <= n <= 1000:
+            raise UnsafeExpression('时间窗口必须为 1 到 1000 的正整数，不允许引用未来数据')
+
+    def literal(node, permitted=None, pattern=None):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            raise UnsafeExpression('参数必须为受限字符串常量')
+        value = node.value
+        if (permitted is not None and value not in permitted) or (pattern is not None and not pattern.fullmatch(value)):
+            raise UnsafeExpression('字符串参数不受支持')
+
+    def visit(node):
+        if isinstance(node, ast.Name):
+            if not node.id.startswith('FIELD_') or '$' + node.id[6:] not in supported:
+                raise UnsafeExpression('因子表达式包含不支持的名称')
+        elif isinstance(node, ast.Constant):
+            numeric(node)
+        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            visit(node.operand)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.BitAnd, ast.BitOr)):
+            # Constant-only exponent trees are evaluated by Python before Qlib;
+            # disallow nested computations that could allocate huge integers.
+            if isinstance(node.op, ast.Pow) and not any(
+                isinstance(child, ast.Name) and child.id.startswith('FIELD_')
+                for child in ast.walk(node)
+            ):
+                numeric(node.left)
+                numeric(node.right)
+            visit(node.left)
+            visit(node.right)
+        elif isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.Gt, ast.GtE, ast.Lt, ast.LtE, ast.Eq, ast.NotEq)):
+            visit(node.left)
+            visit(node.comparators[0])
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
+            name, args = node.func.id, node.args
+            if name == 'TResample':
+                raise UnsafeExpression('TResample 与当前日频数据索引不兼容，暂不可用')
+            if name not in SUPPORTED_OPERATORS:
+                raise UnsafeExpression('因子表达式包含不支持的函数')
+            expected = 1 if name in UNARY else 2 if name in PAIR | ROLLING | {'ChangeInstrument', 'Mask'} else 3
+            if len(args) != expected:
+                raise UnsafeExpression('因子表达式函数参数不正确')
+            if name in ROLLING:
+                visit(args[0]); window(args[1], name)
+            elif name in PAIR_ROLLING:
+                visit(args[0]); visit(args[1]); window(args[2], name)
+            elif name == 'Quantile':
+                visit(args[0]); window(args[1], name)
+                if not 0 <= numeric(args[2]) <= 1:
+                    raise UnsafeExpression('分位数必须介于 0 和 1 之间')
+            elif name == 'Rolling':
+                visit(args[0]); window(args[1], name); literal(args[2], permitted=_ROLLING_METHODS)
+            elif name == 'ChangeInstrument':
+                literal(args[0], pattern=_INSTRUMENT_PATTERN); visit(args[1])
+            elif name == 'Mask':
+                visit(args[0]); literal(args[1], pattern=_INSTRUMENT_PATTERN)
+            else:
+                for arg in args:
+                    visit(arg)
+        else:
+            raise UnsafeExpression('因子表达式包含不允许的语法')
+
+    try:
+        visit(tree.body)
+    except RecursionError:
+        raise UnsafeExpression('因子表达式嵌套过深') from None
     return expression

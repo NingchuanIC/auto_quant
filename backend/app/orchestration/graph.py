@@ -87,15 +87,16 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
         if decision == "REVISE":
             return {**next_iteration(state, state.get('iteration_request') or state['user_request']), 'revision_feedback': response['feedback']}
         if state["approval_stage"] == STAGES[-1]:
-            if decision == 'ACCEPT': return next_iteration(state, state['reflection_result']['proposed_next_hypothesis'])
+            if decision == 'ACCEPT': return next_iteration(state, state['reflection_result']['proposed_next_hypothesis'], state['reflection_result'].get('proposed_next_experiment_settings', ''))
             events.emit(state["run_id"], "RUN_COMPLETED", "Run completed", payload={"outcome": "COMPLETED"})
             return {"pending_approval": False, "run_status": "COMPLETED", "outcome": "COMPLETED"}
         return {"pending_approval": False, "run_status": "RUNNING"}
-    def next_iteration(state, request):
+    def next_iteration(state, request, settings_request=None):
         # Archive the entire round before clearing its transient state.
         entry = {
             'iteration_number': state['iteration_number'],
             'request': state.get('iteration_request') or state['user_request'],
+            'experiment_settings_request': state.get('iteration_settings_request', state.get('experiment_settings_request', '')),
             'module_details': state.get('module_details', {}),
             'preparation_settings': state.get('preparation_settings'),
             'artifact_refs': state.get('artifact_refs', []),
@@ -105,6 +106,7 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
             'iteration_history': [*state.get('iteration_history', []), entry],
             'iteration_number': state['iteration_number'] + 1,
             'iteration_request': request,
+            'iteration_settings_request': settings_request if settings_request is not None else state.get('iteration_settings_request', state.get('experiment_settings_request', '')),
             'current_stage': 'created', 'pending_approval': False, 'run_status': 'RUNNING',
             'module_details': {}, 'artifact_refs': [], 'revision_feedback': '',
             'hypothesis_result': None, 'preparation_result': None,
@@ -112,7 +114,7 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
         }
     async def finish(state):
         if state.get('approval_mode') == 'auto' and state['iteration_number'] < state['maximum_iterations']:
-            return next_iteration(state, state['reflection_result']['proposed_next_hypothesis'])
+            return next_iteration(state, state['reflection_result']['proposed_next_hypothesis'], state['reflection_result'].get('proposed_next_experiment_settings', ''))
         events.emit(state["run_id"], "RUN_COMPLETED", "Run completed", payload={"outcome": "COMPLETED"})
         return {"run_status": "COMPLETED", "outcome": "COMPLETED"}
     graph = StateGraph(ResearchState)

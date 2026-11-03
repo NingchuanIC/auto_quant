@@ -8,7 +8,7 @@ from app.modules.reflection import ReflectionModule
 from app.llm.gateway import LLMGateway, LLMRequest
 from app.llm.providers.deepseek import DeepSeekError
 from app.integrations.qlib.feature_catalog import available_fields
-from app.integrations.qlib.expressions import validate_expression
+from app.integrations.qlib.expressions import validate_expression, SUPPORTED_OPERATORS
 
 class FactorPrompt(Contract):
     description: str = Field(min_length=1)
@@ -29,7 +29,7 @@ class NextFactorHypothesis(Contract):
 
     def as_research_request(self):
         f = self.factor_prompt
-        return f"实验设置：{self.experiment_settings}\n新因子详细要求：{f.description}\nQlib表达式：{f.qlib_expression}\n所需注册Feature：{', '.join(f.required_fields)}"
+        return f"新因子详细要求：{f.description}\nQlib表达式：{f.qlib_expression}\n所需注册Feature：{', '.join(f.required_fields)}"
 
 class ReflectionAnalysis(Contract):
     proposed_next_hypothesis: NextFactorHypothesis
@@ -53,9 +53,10 @@ class LLMReflection(ReflectionModule):
                   '没有充分理由变更时沿用当前实验设置，不要提出额外的对比实验。'
                   'factor_prompt 详细描述新因子的计算方法、字段、窗口、时间约束及完整可执行 Qlib 表达式，不使用未来数据。'
                   '只能使用以下已注册 Feature：' + ', '.join(sorted(available_fields())) + '；不得使用任何未注册字段。'
-                  '只使用 Ref、Mean、Std、Sum、Max、Min、Greater、Less、Abs、Log、Rank 及基本四则运算；'
+                  '只使用这些允许的 Qlib 算子：' + ', '.join(sorted(SUPPORTED_OPERATORS)) + '，以及基本运算；'
                   'Max(x,n) 和 Min(x,n) 是过去 n 日滚动极值，不能用于与常数比较；逐元素比较用 Greater(x,c) 或 Less(x,c)。'
-                  '不得要求条件筛选、有效样本数阈值或其他无法用这些运算实现的逻辑。'
+                  '条件分支可用 If、比较和逻辑算子；时间窗口必须是正整数，不可使用未来数据。'
+                  '当前数据索引不支持 TResample，跨标的须使用存在的数据，不得要求其他无法用这些运算实现的逻辑。'
                   '无法实现的方案应改为简单可执行的因子，不得要求 Python 实现。'
                   '系统只支持 t+1 收盘至 t+2 收盘的一日收益标签，不支持五日收益或其他期限标签，'
                   '不得将五日收益或其他期限作为标签或稳健性检验。'
@@ -79,5 +80,6 @@ class LLMReflection(ReflectionModule):
         return ReflectionOutput(
             evidence_summary='', hypothesis_assessment='', limitations=[], proposed_improvements=[],
             proposed_next_hypothesis=result.proposed_next_hypothesis.as_research_request(),
+            proposed_next_experiment_settings=result.proposed_next_hypothesis.experiment_settings,
             next_factor_specifications=[], decision='REVIEW', rationale=result.rationale,
         )

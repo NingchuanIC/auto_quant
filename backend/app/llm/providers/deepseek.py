@@ -11,9 +11,9 @@ class DeepSeekProvider:
         self._transport = transport
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
-        body = {"model": request.model, "messages": [{"role": "system", "content": request.system_prompt}, {"role": "user", "content": request.user_prompt}], "response_format": {"type": "json_object"}, "thinking": {"type": "disabled"}, "temperature": request.temperature, "max_tokens": 20000, "stream": False}
+        body = {"model": request.model, "messages": [{"role": "system", "content": request.system_prompt}, {"role": "user", "content": request.user_prompt}], "response_format": {"type": "json_object"}, "thinking": {"type": "enabled"}, "reasoning_effort": "high", "max_tokens": 40000, "stream": False}
         try:
-            async with httpx.AsyncClient(timeout=90, transport=self._transport, trust_env=True) as client:
+            async with httpx.AsyncClient(timeout=360, transport=self._transport, trust_env=True) as client:
                 for attempt in range(3):
                     response = await client.post("https://api.deepseek.com/chat/completions", headers={"Authorization": f"Bearer {self._api_key}"}, json=body)
                     if not response.is_success:

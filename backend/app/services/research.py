@@ -77,12 +77,14 @@ class ResearchService:
         task = asyncio.create_task(coro)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
-    async def start(self, request, maximum_iterations, api_key=None, approval_mode="manual", preparation_settings=None, require_preparation_confirmation=False):
+    async def start(self, request, maximum_iterations, api_key=None, approval_mode="manual", preparation_settings=None, require_preparation_confirmation=False, experiment_settings_request=""):
+        request = request.strip() or "研究10日价格动量作为预测因子的效果"
         run_id = str(uuid4())
         state = {"run_id": run_id, "thread_id": run_id, "user_request": request, "current_stage": "created", "run_status": "CREATED", "iteration_number": 1, "maximum_iterations": maximum_iterations, "approval_mode": approval_mode, "pending_approval": False, "outcome": None, "error": None, "artifact_refs": [], "module_details": {}}
         self.runs[run_id] = state
         if preparation_settings is not None: state["preparation_settings"] = preparation_settings.model_dump(mode="json")
         state["require_preparation_confirmation"] = require_preparation_confirmation
+        state["experiment_settings_request"] = experiment_settings_request.strip()
         state['created_at'] = datetime.now(timezone.utc).isoformat()
         if api_key: self.keys[run_id] = api_key
         self.locks[run_id] = asyncio.Lock()

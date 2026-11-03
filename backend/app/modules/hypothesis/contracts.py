@@ -7,6 +7,7 @@ from app.integrations.qlib.contracts import FactorSpecification
 
 class HypothesisInput(Contract):
     research_request: str
+    experiment_settings_request: str = ""
     context: dict = Field(default_factory=dict)
     constraints: list[str] = Field(default_factory=list)
     available_data: list[str] = Field(default_factory=list)

@@ -207,3 +207,29 @@ async def test_prior_iteration_curve_uses_its_own_chart(tmp_path, monkeypatch):
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         assert (await client.get(f'/api/runs/{run_id}/evaluation/series?iteration=1')).json()['control'][0]['date'] == 'first'
         assert (await client.get(f'/api/runs/{run_id}/evaluation/series?iteration=2')).json()['control'][0]['date'] == 'second'
+
+@pytest.mark.asyncio
+async def test_empty_hypothesis_uses_example_and_settings_are_preserved():
+    service = ResearchService(delay=0)
+    run = await service.start('', 1, approval_mode='auto', experiment_settings_request='使用中证500')
+    state = await settled(service, run['run_id'])
+    inp = state['module_details']['hypothesis']['input']
+    assert inp['research_request'] == '研究10日价格动量作为预测因子的效果'
+    assert inp['experiment_settings_request'] == '使用中证500'
+
+@pytest.mark.asyncio
+async def test_next_iteration_keeps_reflection_settings_separate():
+    from app.modules.reflection import MockReflection
+    class SeparateReflection(MockReflection):
+        async def execute(self, input_data, context):
+            result = await super().execute(input_data, context)
+            return result.model_copy(update={'proposed_next_hypothesis': '新因子要求', 'proposed_next_experiment_settings': '模型 XGBoost'})
+    service = ResearchService(delay=0)
+    service.graph = build_graph(service.events, delay=0, reflection_module=SeparateReflection())
+    run = await service.start('原始假设', 2, approval_mode='auto', experiment_settings_request='模型 LightGBM')
+    state = await settled(service, run['run_id'])
+    assert state['run_status'] == 'COMPLETED'
+    first = state['iteration_history'][0]['module_details']['hypothesis']['input']
+    second = state['module_details']['hypothesis']['input']
+    assert first['research_request'] == '原始假设' and first['experiment_settings_request'] == '模型 LightGBM'
+    assert second['research_request'] == '新因子要求' and second['experiment_settings_request'] == '模型 XGBoost'

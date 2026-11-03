@@ -10,8 +10,9 @@ from app.llm.gateway import LLMGateway, LLMRequest
 from app.llm.providers.deepseek import DeepSeekError
 from app.modules.hypothesis import HypothesisModule
 from app.integrations.qlib.feature_catalog import feature_guidance, available_fields
-from app.integrations.qlib.expressions import validate_expression, UnsafeExpression
+from app.integrations.qlib.expressions import validate_expression, UnsafeExpression, SUPPORTED_OPERATORS
 from app.integrations.qlib.preparation import canonical
+from app.modules.hypothesis.settings_llm import parse_experiment_settings
 
 class ParsedHypothesis(Contract):
     hypothesis_description: str = Field(min_length=1)
@@ -42,18 +43,18 @@ class LLMHypothesis(HypothesisModule):
         self.gateway = gateway
 
     async def execute(self, input_data: HypothesisInput, context: ExecutionContext) -> HypothesisOutput:
-        prompt = Path(__file__).parents[2] / "llm" / "prompts" / "hypothesis.txt"
+        prompt = Path(__file__).parents[2] / "llm" / "prompts" / "hypothesis_factors_full_ops.txt"
         guidance = feature_guidance()
         fields = ', '.join(sorted(available_fields()))
         system = prompt.read_text(encoding="utf-8") + (f'\n当前可用字段：{fields}。以下是字段参考资料，缺失或无法确认的数据不可视为已验证：\n{guidance}' if guidance else '')
-        model_guide = Path(__file__).resolve().parents[4] / 'models' / 'README.md'
-        if model_guide.is_file():
-            system += '\n模型参考资料：\n' + model_guide.read_text(encoding='utf-8')
-        request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name="hypothesis", model="deepseek-flash", system_prompt=system, user_prompt=json.dumps(input_data.model_dump(mode="json"), ensure_ascii=False), temperature=0.2)
+        # The hypothesis request must never contain the separate settings text.
+        hypothesis_input = input_data.model_dump(mode="json", exclude={"experiment_settings_request"})
+        system += "\n允许的 Qlib 算子：" + ", ".join(sorted(SUPPORTED_OPERATORS)) + "。"
+        request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name="hypothesis", model="deepseek-flash", system_prompt=system, user_prompt=json.dumps(hypothesis_input, ensure_ascii=False), temperature=0.2)
         require_executable = True
         if require_executable:
             request.system_prompt += ("\n每轮因子必须提供完整、受支持的 QLIB_EXPRESSION，"
-                                      "禁止 CUSTOM_PYTHON；不得添加无法用允许算子表达的条件筛选或样本阈值。"
+                                      "禁止 CUSTOM_PYTHON；条件与筛选只能使用允许的 Qlib 算子。"
                                       "不得自行改变已给出的因子定义；无法实现时不得伪造表达式。")
         for attempt in range(3 if require_executable else 1):
             response = await self.gateway.generate(request)
@@ -81,4 +82,7 @@ class LLMHypothesis(HypothesisModule):
                 if attempt == 2:
                     raise DeepSeekError("研究方案格式或内容不符合限制：因子必须仅使用已注册 Feature，并提供与声明字段一致的受支持 Qlib 表达式；无法实现的需求不能执行。") from None
                 request.system_prompt += "\n上次输出不符合约束，请重新生成全部因子，每个因子提供有效 Qlib 表达式。"
-        return HypothesisOutput(hypothesis_id=context.iteration_id, **parsed.model_dump(), source="DEEPSEEK")
+        settings = await parse_experiment_settings(self.gateway, input_data.experiment_settings_request, context)
+        # Ignore any settings accidentally returned by the hypothesis-only request.
+        data = parsed.model_dump(exclude={"experiment_settings", "model_interpretation", "data_interpretation"})
+        return HypothesisOutput(hypothesis_id=context.iteration_id, **data, **settings, source="DEEPSEEK")

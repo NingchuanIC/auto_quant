@@ -16,7 +16,8 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
 service = ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True, history_dir=DATA_ROOT.parent / 'cache' / 'research')
 
 class StartRun(BaseModel):
-    research_request: str = Field(min_length=1, max_length=4000)
+    research_request: str = Field(default="", max_length=4000)
+    experiment_settings_request: str = Field(default="", max_length=4000)
     maximum_iterations: int = Field(default=3, ge=1, le=100)
     deepseek_api_key: SecretStr | None = Field(default=None, min_length=1, max_length=512)
     approval_mode: Literal["auto", "manual"] = "manual"
@@ -34,15 +35,14 @@ async def missing(request: Request, exc: KeyError): return JSONResponse(status_c
 @app.exception_handler(RuntimeError)
 async def conflict(request: Request, exc: RuntimeError): return JSONResponse(status_code=409, content={"error": {"code": "conflict", "message": str(exc)}})
 @app.get("/api/health")
-async def health(): return {"status": "ok", "mode": "QLIB_BACKTEST_AND_DEEPSEEK", "preparation_settings_confirmation": True, "iteration_workflow": True}
+async def health(): return {"status": "ok", "mode": "QLIB_BACKTEST_AND_DEEPSEEK", "preparation_settings_confirmation": True, "iteration_workflow": True, "separate_hypothesis_settings": True}
 @app.get('/api/features')
 async def features(): return list_available_features()
 @app.post("/api/runs", status_code=201)
 async def create_run(body: StartRun):
-    if not body.research_request.strip(): raise ValueError("Research request cannot be blank")
     key = body.deepseek_api_key.get_secret_value().strip() if body.deepseek_api_key else None
     if body.deepseek_api_key and not key: raise ValueError("API Key 不能为空")
-    return await service.start(body.research_request.strip(), body.maximum_iterations, api_key=key, approval_mode=body.approval_mode, preparation_settings=body.preparation_settings, require_preparation_confirmation=body.require_preparation_confirmation)
+    return await service.start(body.research_request.strip(), body.maximum_iterations, api_key=key, approval_mode=body.approval_mode, preparation_settings=body.preparation_settings, require_preparation_confirmation=body.require_preparation_confirmation, experiment_settings_request=body.experiment_settings_request.strip())
 @app.get('/api/runs')
 async def list_runs(): return service.history()
 @app.get("/api/runs/{run_id}")

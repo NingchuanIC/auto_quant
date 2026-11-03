@@ -21,6 +21,7 @@ class ReflectionOutput(Contract):
     limitations: list[str]
     proposed_improvements: list[str]
     proposed_next_hypothesis: str
+    proposed_next_experiment_settings: str = ""
     next_factor_specifications: list[FactorSpecification]
     decision: str
     rationale: str

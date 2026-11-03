@@ -15,6 +15,7 @@ def build_stage_input(stage: str, state: ResearchState, context: ExecutionContex
         feedback = {"review_feedback": state["revision_feedback"]} if state.get("revision_feedback") else {}
         return HypothesisInput(
             research_request=state.get("iteration_request") or state["user_request"],
+            experiment_settings_request=(state.get("iteration_settings_request", "") if state["iteration_number"] > 1 else state.get("experiment_settings_request", "")),
             context={**feedback, "require_executable_factors": state["iteration_number"] > 1},
             iteration_id=context.iteration_id,
         )

@@ -23,9 +23,11 @@ async def test_real_provider_structure_and_secret_redaction():
         assert request.headers['Authorization'] == 'Bearer secret-test-key'
         body = json.loads(request.content)
         assert body['response_format'] == {'type': 'json_object'}
-        assert body['thinking'] == {'type': 'disabled'} and body['max_tokens'] == 20000
+        assert body['thinking'] == {'type': 'enabled'} and body['reasoning_effort'] == 'high'
+        assert body['max_tokens'] == 40000 and 'temperature' not in body
+        assert request.extensions['timeout']['read'] == 360
         assert '研究动量' in body['messages'][1]['content']
-        return httpx.Response(200, json={'model':'deepseek-flash','choices':[{'finish_reason':'stop','message':{'content':json.dumps(EXAMPLE, ensure_ascii=False)}}], 'usage':{'prompt_tokens':10,'completion_tokens':20}})
+        return httpx.Response(200, json={'model':'deepseek-flash','choices':[{'finish_reason':'stop','message':{'content':json.dumps(EXAMPLE, ensure_ascii=False), 'reasoning_content': 'internal-thinking-test'}}], 'usage':{'prompt_tokens':10,'completion_tokens':20}})
     bus = InMemoryEventBus()
     module = LLMHypothesis(LLMGateway(DeepSeekProvider('secret-test-key', httpx.MockTransport(handler)), bus))
     output = await module.execute(HypothesisInput(research_request='研究动量', iteration_id='i'), ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
@@ -35,6 +37,8 @@ async def test_real_provider_structure_and_secret_redaction():
     assert [event.event_type for event in bus.replay('r')] == ['LLM_REQUEST_STARTED','LLM_REQUEST_COMPLETED']
     assert bus.replay('r')[-1].payload['output_tokens'] == 20
     assert 'secret-test-key' not in str([e.model_dump() for e in bus.replay('r')])
+    assert 'internal-thinking-test' not in str(output.model_dump())
+    assert 'internal-thinking-test' not in str([e.model_dump() for e in bus.replay('r')])
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('status', [401, 402, 429, 500])
@@ -125,3 +129,44 @@ def test_expression_does_not_fallback_when_registry_empty(monkeypatch):
     from app.integrations.qlib.expressions import UnsafeExpression, validate_expression
     monkeypatch.setattr('app.integrations.qlib.expressions.available_fields', lambda: set())
     with pytest.raises(UnsafeExpression): validate_expression('$close')
+
+@pytest.mark.asyncio
+async def test_hypothesis_and_settings_use_separate_requests():
+    requests = []
+    async def handler(request):
+        body = json.loads(request.content)
+        messages = body['messages']
+        requests.append(messages)
+        if '实验设置解析助手' in messages[0]['content']:
+            answer = {'experiment_settings': {'model': 'XGBoost', 'market': 'csi500'}, 'model_interpretation': '指定模型', 'data_interpretation': '指定股票池', 'unsupported_requirements': []}
+        else:
+            answer = {**EXAMPLE, 'experiment_settings': {'market': 'all'}}
+        return httpx.Response(200, json={'choices':[{'finish_reason':'stop','message':{'content':json.dumps(answer, ensure_ascii=False)}}]})
+    module = LLMHypothesis(LLMGateway(DeepSeekProvider('key', httpx.MockTransport(handler)), InMemoryEventBus()))
+    inp = HypothesisInput(research_request='研究动量', experiment_settings_request='使用XGBoost及中证500', iteration_id='i')
+    out = await module.execute(inp, ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+    assert len(requests) == 2
+    assert '使用XGBoost及中证500' not in requests[0][1]['content']
+    assert '研究动量' not in requests[1][1]['content']
+    assert out.experiment_settings == {'model': 'XGBoost', 'market': 'csi500'}
+
+@pytest.mark.asyncio
+async def test_empty_settings_skip_separate_request():
+    calls = 0
+    async def handler(request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json={'choices':[{'finish_reason':'stop','message':{'content':json.dumps(EXAMPLE)}}]})
+    module = LLMHypothesis(LLMGateway(DeepSeekProvider('key', httpx.MockTransport(handler)), InMemoryEventBus()))
+    out = await module.execute(HypothesisInput(research_request='研究动量', iteration_id='i'), ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+    assert calls == 1 and out.experiment_settings == {}
+
+@pytest.mark.asyncio
+async def test_unsupported_experiment_settings_are_reported():
+    from app.modules.hypothesis.settings_llm import parse_experiment_settings
+    from app.llm.gateway import LLMResponse
+    class Provider:
+        async def generate(self, request):
+            return LLMResponse(request_id=request.request_id, model='test', response={'experiment_settings': {}, 'unsupported_requirements': ['五日收益标签']})
+    with pytest.raises(DeepSeekError, match='五日收益'):
+        await parse_experiment_settings(LLMGateway(Provider(), InMemoryEventBus()), '使用五日收益标签', ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
