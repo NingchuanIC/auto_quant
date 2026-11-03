@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 from pydantic import ValidationError, Field, model_validator
 from app.contracts.base import Contract, ExecutionContext
-from app.contracts.research import HypothesisInput, HypothesisOutput, DataRequirement, FormulaDescription
+from app.modules.hypothesis.contracts import HypothesisInput, HypothesisOutput, DataRequirement, FormulaDescription
 from app.integrations.qlib.contracts import FactorSpecification
 from app.llm.gateway import LLMGateway, LLMRequest
 from app.llm.providers.deepseek import DeepSeekError
@@ -38,14 +38,17 @@ class ParsedHypothesis(Contract):
         return self
 
 class LLMHypothesis(HypothesisModule):
-    def __init__(self, gateway: LLMGateway): self.gateway = gateway
+    def __init__(self, gateway: LLMGateway):
+        self.gateway = gateway
+
     async def execute(self, input_data: HypothesisInput, context: ExecutionContext) -> HypothesisOutput:
         prompt = Path(__file__).parents[2] / "llm" / "prompts" / "hypothesis.txt"
         guidance = feature_guidance()
         fields = ', '.join(sorted(available_fields()))
         system = prompt.read_text(encoding="utf-8") + (f'\n当前可用字段：{fields}。以下是字段参考资料，缺失或无法确认的数据不可视为已验证：\n{guidance}' if guidance else '')
         model_guide = Path(__file__).resolve().parents[4] / 'models' / 'README.md'
-        if model_guide.is_file(): system += '\n模型参考资料：\n' + model_guide.read_text(encoding='utf-8')
+        if model_guide.is_file():
+            system += '\n模型参考资料：\n' + model_guide.read_text(encoding='utf-8')
         request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name="hypothesis", model="deepseek-flash", system_prompt=system, user_prompt=json.dumps(input_data.model_dump(mode="json"), ensure_ascii=False), temperature=0.2)
         require_executable = True
         if require_executable:

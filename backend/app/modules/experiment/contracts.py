@@ -1,0 +1,26 @@
+"""Data contracts for the experiment stage."""
+
+from pydantic import Field
+from app.contracts.base import Contract, ArtifactReference
+from app.integrations.qlib.contracts import FactorSpecification, QlibDataConfig, QlibExperimentConfig
+from app.modules.preparation.contracts import PreparationOutput
+
+
+class ExperimentInput(Contract):
+    preparation: PreparationOutput
+    factor_specifications: list[FactorSpecification]
+    data_config: QlibDataConfig = Field(default_factory=QlibDataConfig)
+    experiment_config: QlibExperimentConfig = Field(default_factory=QlibExperimentConfig)
+    run_id: str
+    iteration_id: str
+
+class ExperimentOutput(Contract):
+    experiment_ref: ArtifactReference
+    recorder_ref: ArtifactReference
+    model_artifact: ArtifactReference
+    dataset_config_artifact: ArtifactReference
+    prediction_artifact: ArtifactReference
+    label_artifact: ArtifactReference
+    training_metadata: dict
+    execution_status: str
+    group_results: list[dict] = Field(default_factory=list)

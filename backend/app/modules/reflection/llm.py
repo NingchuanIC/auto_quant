@@ -3,7 +3,7 @@ import re
 from uuid import uuid4
 from pydantic import Field, ValidationError, model_validator
 from app.contracts.base import Contract, ExecutionContext
-from app.contracts.research import ReflectionInput, ReflectionOutput
+from app.modules.reflection.contracts import ReflectionInput, ReflectionOutput
 from app.modules.reflection import ReflectionModule
 from app.llm.gateway import LLMGateway, LLMRequest
 from app.llm.providers.deepseek import DeepSeekError
@@ -36,9 +36,17 @@ class ReflectionAnalysis(Contract):
     rationale: str = Field(min_length=1)
 
 class LLMReflection(ReflectionModule):
-    def __init__(self,gateway:LLMGateway): self.gateway=gateway
-    async def execute(self,input_data:ReflectionInput,context:ExecutionContext)->ReflectionOutput:
-        evidence={'hypothesis':input_data.hypothesis.model_dump(mode='json') if input_data.hypothesis else None,'groups':input_data.evaluation.groups,'metadata':input_data.evaluation.metadata,'warnings':input_data.evaluation.warnings,'current_experiment_settings':input_data.experiment_settings}
+    def __init__(self, gateway: LLMGateway):
+        self.gateway = gateway
+
+    async def execute(self, input_data: ReflectionInput, context: ExecutionContext) -> ReflectionOutput:
+        evidence = {
+            'hypothesis': input_data.hypothesis.model_dump(mode='json') if input_data.hypothesis else None,
+            'groups': input_data.evaluation.groups,
+            'metadata': input_data.evaluation.metadata,
+            'warnings': input_data.evaluation.warnings,
+            'current_experiment_settings': input_data.experiment_settings,
+        }
         system = ('你是量化研究助手。结合本轮结果思考下一轮方案，仅返回一个 JSON 对象。'
                   'proposed_next_hypothesis 只能包含 experiment_settings 和 factor_prompt 两项：'
                   'experiment_settings 写明下一轮实际使用的一个模型、参数、股票池和训练、验证、测试区间；'
@@ -56,10 +64,20 @@ class LLMReflection(ReflectionModule):
                   '格式：{"proposed_next_hypothesis":{"experiment_settings":"实验设置",'
                   '"factor_prompt":{"description":"新因子的详细要求","qlib_expression":"Qlib表达式","required_fields":["$close"]}},"rationale":"提出原因及其他说明"}。')
         for attempt in range(3):
-            response=await self.gateway.generate(LLMRequest(request_id=str(uuid4()),run_id=context.run_id,module_name='reflection',model='deepseek-flash',system_prompt=system,user_prompt=json.dumps(evidence,ensure_ascii=False),temperature=0.2))
+            request = LLMRequest(
+                request_id=str(uuid4()), run_id=context.run_id, module_name='reflection',
+                model='deepseek-flash', system_prompt=system,
+                user_prompt=json.dumps(evidence, ensure_ascii=False), temperature=0.2,
+            )
+            response = await self.gateway.generate(request)
             try:
-                result=ReflectionAnalysis.model_validate(response.response)
+                result = ReflectionAnalysis.model_validate(response.response)
                 break
             except ValidationError:
-                if attempt == 2: raise DeepSeekError('DeepSeek 多次返回的分析结果格式无效，请重试') from None
-        return ReflectionOutput(evidence_summary='', hypothesis_assessment='', limitations=[], proposed_improvements=[], proposed_next_hypothesis=result.proposed_next_hypothesis.as_research_request(), next_factor_specifications=[], decision='REVIEW', rationale=result.rationale)
+                if attempt == 2:
+                    raise DeepSeekError('DeepSeek 多次返回的分析结果格式无效，请重试') from None
+        return ReflectionOutput(
+            evidence_summary='', hypothesis_assessment='', limitations=[], proposed_improvements=[],
+            proposed_next_hypothesis=result.proposed_next_hypothesis.as_research_request(),
+            next_factor_specifications=[], decision='REVIEW', rationale=result.rationale,
+        )

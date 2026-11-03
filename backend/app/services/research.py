@@ -6,9 +6,8 @@ from uuid import UUID, uuid4
 from langgraph.types import Command
 from app.core.events import InMemoryEventBus, Event
 from app.orchestration.graph import build_graph
-from app.modules.hypothesis import MockHypothesis
-from app.modules.hypothesis.llm import LLMHypothesis
-from app.llm.gateway import LLMGateway
+from app.modules.hypothesis.router import HypothesisRouter
+from app.modules.reflection.router import ReflectionRouter
 from app.llm.providers.deepseek import DeepSeekProvider
 from app.modules.preparation import RealPreparation
 from app.integrations.qlib.preparation import QlibPreparationBackend
@@ -16,29 +15,24 @@ from app.integrations.qlib.experiment import QlibExperimentBackend
 from app.modules.experiment import RealExperiment
 from app.modules.evaluation import RealEvaluation
 from app.integrations.qlib.evaluation import QlibEvaluationBackend
-from app.modules.reflection.llm import LLMReflection
-from app.llm.providers.deepseek import DeepSeekError
-
-class ReflectionRouter:
-    def __init__(self,events,keys): self.events,self.keys=events,keys
-    async def execute(self,input_data,context):
-        key=self.keys.get(context.run_id)
-        if not key: raise DeepSeekError('缺少 DeepSeek API Key，无法生成研究分析')
-        return await LLMReflection(LLMGateway(DeepSeekProvider(key),self.events)).execute(input_data,context)
-
-class HypothesisRouter:
-    def __init__(self, events, keys): self.events, self.keys = events, keys
-    async def execute(self, input_data, context):
-        key = self.keys.get(context.run_id)
-        if not key: return await MockHypothesis().execute(input_data, context)
-        return await LLMHypothesis(LLMGateway(DeepSeekProvider(key), self.events)).execute(input_data, context)
 
 class ResearchService:
     def __init__(self, delay=0.12, real_preparation=False, real_experiment=False, real_evaluation=False, real_reflection=False, history_dir=None):
         self.events = InMemoryEventBus(limit=None)
         self.keys = {}
         self.experiment_backend = QlibExperimentBackend(self.events) if real_experiment else None
-        self.graph = build_graph(self.events, delay=delay, hypothesis_module=HypothesisRouter(self.events, self.keys), preparation_module=RealPreparation(QlibPreparationBackend(self.events)) if real_preparation else None, experiment_module=RealExperiment(self.experiment_backend) if self.experiment_backend else None, evaluation_module=RealEvaluation(QlibEvaluationBackend(self.events)) if real_evaluation else None, reflection_module=ReflectionRouter(self.events,self.keys) if real_reflection else None, save_snapshot=self.save_history)
+        # Keys stay in memory; the stage routers receive only a provider factory.
+        provider_factory = lambda key: DeepSeekProvider(key)
+        self.graph = build_graph(
+            self.events,
+            delay=delay,
+            hypothesis_module=HypothesisRouter(self.events, self.keys, provider_factory),
+            preparation_module=RealPreparation(QlibPreparationBackend(self.events)) if real_preparation else None,
+            experiment_module=RealExperiment(self.experiment_backend) if self.experiment_backend else None,
+            evaluation_module=RealEvaluation(QlibEvaluationBackend(self.events)) if real_evaluation else None,
+            reflection_module=ReflectionRouter(self.events, self.keys, provider_factory) if real_reflection else None,
+            save_snapshot=self.save_history,
+        )
         self.runs = {}
         self.tasks = set()
         self.locks = {}

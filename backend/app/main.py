@@ -14,6 +14,7 @@ from app.integrations.qlib.feature_catalog import list_available_features
 app = FastAPI(title="Quant Research Agent", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST"], allow_headers=["*"])
 service = ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True, history_dir=DATA_ROOT.parent / 'cache' / 'research')
+
 class StartRun(BaseModel):
     research_request: str = Field(min_length=1, max_length=4000)
     maximum_iterations: int = Field(default=3, ge=1, le=100)
@@ -21,9 +22,11 @@ class StartRun(BaseModel):
     approval_mode: Literal["auto", "manual"] = "manual"
     preparation_settings: PreparationSettings = Field(default_factory=PreparationSettings)
     require_preparation_confirmation: bool = False
+
 class Approval(BaseModel):
     decision: Literal["ACCEPT", "REVISE", "REJECT", "FINISH"]
     feedback: str | None = Field(default=None, max_length=2000)
+
 @app.exception_handler(ValueError)
 async def invalid(request: Request, exc: ValueError): return JSONResponse(status_code=400, content={"error": {"code": "invalid_request", "message": str(exc)}})
 @app.exception_handler(KeyError)

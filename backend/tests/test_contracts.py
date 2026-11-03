@@ -19,3 +19,16 @@ async def test_each_boundary_validates():
         assert model.model_validate_json(value.model_dump_json()) == value
     for model in [HypothesisInput,PreparationInput,ExperimentInput,EvaluationInput,ReflectionInput,HypothesisOutput,PreparationOutput,ExperimentOutput,EvaluationOutput,ReflectionOutput]:
         with pytest.raises(ValidationError): model.model_validate({'unexpected': True})
+
+
+def test_legacy_contract_imports_and_pickles_resolve_to_stage_contracts():
+    import pickle
+    from app.contracts.research import PreparationSettings as LegacySettings
+    from app.modules.preparation.contracts import PreparationSettings
+    from app.modules.hypothesis.contracts import HypothesisOutput
+    from app.contracts.research import HypothesisOutput as LegacyHypothesisOutput
+
+    assert LegacySettings is PreparationSettings
+    assert LegacyHypothesisOutput is HypothesisOutput
+    # Old pickle GLOBAL references must still resolve after moving the class.
+    assert pickle.loads(b'capp.contracts.research\nPreparationSettings\n.') is PreparationSettings
