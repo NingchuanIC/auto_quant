@@ -6,6 +6,7 @@ type Formula = {factor_id?: string | null; expression: string; variables: Record
 type Output = {factor_specifications?: Factor[]; formulas?: Formula[]};
 
 function MathFormula({ expression }: { expression: string }) {
+  if (expression.startsWith('Qlib: ')) return <div className="formula-fallback"><span>Qlib 表达式</span><code>{expression.slice(6)}</code></div>;
   const formula = expression.trim().replace(/^\$\$([\s\S]*)\$\$$/, '$1').replace(/^\$([^$]*)\$$/, '$1').replace(/^\\\[([\s\S]*)\\\]$/, '$1').trim();
   try {
     const html = katex.renderToString(formula, { displayMode: true, throwOnError: true, trust: false, maxExpand: 100 });

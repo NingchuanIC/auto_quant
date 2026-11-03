@@ -44,6 +44,34 @@ class LLMHypothesis(HypothesisModule):
 
     async def execute(self, input_data: HypothesisInput, context: ExecutionContext) -> HypothesisOutput:
         prompt = Path(__file__).parents[2] / "llm" / "prompts" / "hypothesis_factors_full_ops.txt"
+        constrained = input_data.context.get('factor_constraints') or []
+        if constrained:
+            factors = [FactorSpecification.model_validate(item) for item in constrained]
+            for factor in factors:
+                if factor.implementation_type != 'QLIB_EXPRESSION' or not factor.qlib_expression:
+                    raise DeepSeekError('下一轮因子缺少可执行的 Qlib 表达式')
+                try:
+                    validate_expression(factor.qlib_expression)
+                except (ValueError, UnsafeExpression):
+                    raise DeepSeekError('下一轮因子表达式不符合安全限制') from None
+                used = {field.lower() for field in re.findall(r'\$[A-Za-z_][A-Za-z0-9_]*', factor.qlib_expression)}
+                if not used or used != {canonical(field) for field in factor.required_fields}:
+                    raise DeepSeekError('下一轮因子字段与表达式不一致')
+            fields = sorted({field for factor in factors for field in factor.required_fields})
+            return HypothesisOutput(
+                hypothesis_id=context.iteration_id, hypothesis_description=input_data.research_request,
+                detailed_explanation='沿用反思阶段提出并校验的因子表达式；结果仍需实验验证。',
+                factor_specifications=factors, required_variables=fields,
+                data_requirements=[DataRequirement(name=field, description='因子所需的已注册数据字段', frequency='日', source='本地 Qlib 数据') for field in fields] + [
+                    DataRequirement(name='股票池列表', description='实验设置指定的股票池', frequency='日', source='本地 Qlib 数据'),
+                    DataRequirement(name='未来收益标签', description='t+1收盘至t+2收盘的单日收益标签', frequency='日', source='由收盘价派生'),
+                ],
+                formulas=[FormulaDescription(factor_id=factor.factor_id, expression='Qlib: ' + factor.qlib_expression,
+                                             variables={field: '因子使用的已注册数据字段' for field in factor.required_fields},
+                                             explanation='直接展示反思阶段提出的完整 Qlib 表达式。') for factor in factors],
+                expected_effect='待实验验证', assumptions=['沿用上一轮实验设置；因子表达式需通过数据与模型检查。'],
+                rationale='使用反思阶段基于已观察结果提出的局部改进。', source='DEEPSEEK',
+            )
         guidance = feature_guidance()
         fields = ', '.join(sorted(available_fields()))
         system = prompt.read_text(encoding="utf-8") + (f'\n当前可用字段：{fields}。以下是字段参考资料，缺失或无法确认的数据不可视为已验证：\n{guidance}' if guidance else '')

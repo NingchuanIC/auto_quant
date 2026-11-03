@@ -11,7 +11,7 @@ class DeepSeekProvider:
         self._transport = transport
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
-        body = {"model": request.model, "messages": [{"role": "system", "content": request.system_prompt}, {"role": "user", "content": request.user_prompt}], "response_format": {"type": "json_object"}, "thinking": {"type": "enabled"}, "reasoning_effort": "high", "max_tokens": 40000, "stream": False}
+        body = {"model": request.model, "messages": [{"role": "system", "content": request.system_prompt}, {"role": "user", "content": request.user_prompt}], "response_format": {"type": "json_object"}, "thinking": {"type": "enabled"}, "reasoning_effort": "high", "max_tokens": 60000, "stream": False}
         try:
             async with httpx.AsyncClient(timeout=360, transport=self._transport, trust_env=True) as client:
                 for attempt in range(3):

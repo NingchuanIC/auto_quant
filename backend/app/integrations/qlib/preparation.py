@@ -1,6 +1,7 @@
 """Qlib's official CN daily example data; never executes generated expressions or code."""
 import asyncio
 import re
+import unicodedata
 from pathlib import Path
 from app.contracts.base import ExecutionContext
 from app.contracts.research import PreparationInput, PreparationOutput, PreparedFactor, PreparedRequirement
@@ -39,13 +40,34 @@ def metadata_kind(value: str) -> str | None:
         if any(part in INSTRUMENT_ALIASES for part in parts) and any(part in CALENDAR_ALIASES for part in parts): return 'instruments_and_calendar'
     return None
 
+def label_base(name: str) -> str | None:
+    """Recognize an exact label name, optionally followed by a parenthesized qualifier."""
+    value = unicodedata.normalize('NFKC', name).strip().lower()
+    if value in LABEL_ALIASES: return value
+    match = re.fullmatch(r'([^()]+)\(([^()]+)\)', value)
+    if not match or match.group(1).strip() not in LABEL_ALIASES: return None
+    qualifier = re.sub(r'\s+', '', match.group(2))
+    if not re.fullmatch(r'(?:默认|默认标签|默认收益|(?:默认)?(?:单日|一日|1日|1个交易日|五日|5日)(?:收益(?:率)?(?:标签)?)?)', qualifier):
+        return None
+    return match.group(1).strip()
+
+
 def label_uses_default(name: str, description: str) -> bool:
-    if name not in LABEL_ALIASES: return False
-    text = description.lower().replace(' ', '')
-    if re.fullmatch(r'(?:以)?t\+1(?:日)?收盘(?:价)?(?:至|到|[-~—])t\+2(?:日)?收盘(?:价)?(?:的)?(?:单日|一日|1日|1个交易日)收益(?:率)?(?:标签)?[。.]?', text): return True
-    if any(term in text for term in ('持有期未指定', '持有期待确认', '周期未指定', '周期待确认', '期限未指定', '期限待确认')): return True
+    base = label_base(name)
+    if not base: return False
+    normalized_name = unicodedata.normalize('NFKC', name).strip().lower()
+    qualifier = normalized_name[len(base):].strip().strip('()')
+    if re.search(r'(?:五|5)日', qualifier): return False
+    text = unicodedata.normalize('NFKC', qualifier + ' ' + description).lower().replace(' ', '')
+    # A statement that an unsupported label is *not* supported is not a request for it.
+    text = re.sub(r'(?:不支持|不使用|不采用|不要求)(?:五|5)日收益(?:率)?(?:标签)?', '', text)
+    # The supported interval may appear inside a longer natural-language description.
+    text = re.sub(r't\+1(?:日)?收盘(?:价)?(?:至|到|[-~—])t\+2(?:日)?收盘(?:价)?(?:的)?(?:单日|一日|1日|1个交易日)收益(?:率)?(?:标签)?', '', text)
+    unspecified = any(term in text for term in ('持有期未指定', '持有期待确认', '周期未指定', '周期待确认', '期限未指定', '期限待确认'))
+    if unspecified:
+        text = re.sub(r'(?:例如|比如|举例).*?(?=但|却|仍|要求|必须|[;；。.!！？?]|$)', '', text)
     # Explicit horizon or execution timing requires a separately configured label.
-    if re.search(r'\d+\s*(?:个交易日|个?日|天|周|月)', text) or any(term in text for term in ('次日', '翌日', '隔日', '当日', '下周', '下月', '明日', '明天', '当天', '开盘', '收盘后', '一日', '一天', '五日', '五天', '二十日')):
+    if re.search(r't[+-]\d+|\d+\s*(?:个交易日|个?日|天|周|月)', text) or any(term in text for term in ('次日', '翌日', '隔日', '当日', '下周', '下月', '明日', '明天', '当天', '开盘', '收盘后', '一日', '一天', '五日', '五天', '二十日')):
         return False
     return True
 
@@ -95,7 +117,7 @@ class QlibPreparationBackend:
             fields = sorted({canonical(f) for f in factor.required_fields} | {f.lower() for f in re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", factor.qlib_expression or "")})
             if not fields: fields = ["未明确所需数据"]
             fieldsets.append((factor.factor_name, "新因子", fields, None))
-        requirements = [(item.name, canonical(item.name), item.description) for item in inp.hypothesis.data_requirements]
+        requirements = [(item.name, label_base(item.name) or canonical(item.name), item.description) for item in inp.hypothesis.data_requirements]
         global_fields = {field for name, field, _ in requirements if not metadata_kind(field) and field not in LABEL_ALIASES}
         if any(field in LABEL_ALIASES for _, field, _ in requirements): global_fields.add('$close')
         # Qlib Exchange uses $change to apply its price-limit approximation.
@@ -180,7 +202,7 @@ class QlibPreparationBackend:
                 if not is_ready: detail = '交易日历、股票池或交易所需行情未就绪'
                 checked_requirements.append(PreparedRequirement(name=name, kind='instruments_and_calendar' if both else 'calendar', status='READY' if is_ready else 'MISSING', detail=detail))
             elif field in LABEL_ALIASES:
-                compatible = label_uses_default(field, description)
+                compatible = label_uses_default(name, description)
                 is_ready = compatible and label_ok and field_ok.get('$close', False)
                 detail = '已抽样检查默认标签：以 t+1 收盘价至 t+2 收盘价计算 1 个交易日收益；持有期原未指定，使用默认值。'
                 if not compatible: detail = '当前仅支持 t+1 收盘至 t+2 收盘的一日收益标签，不支持五日收益及其他期限或执行时间的标签；请调整研究要求。'

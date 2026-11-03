@@ -24,6 +24,14 @@ def test_data_names_are_not_guessed():
     assert label_uses_default('未来收益标签', '例如未来 1 日、5 日或 20 日收益；持有期未指定，待确认')
     assert not label_uses_default('未来收益标签', '未来 5 日收益')
     assert not label_uses_default('未来收益标签', '次日开盘至收盘的收益')
+    assert label_uses_default('未来收益标签（默认单日收益）', '由$close派生的t+1收盘至t+2收盘单日收益，用作评估标签；本系统当前仅支持该单日标签，不支持五日收益标签')
+    assert not label_uses_default('未来收益标签（5日收益）', '由收盘价计算')
+    assert not label_uses_default('未来收益标签（5日收益）', '持有期未指定，待确认')
+    assert not label_uses_default('未来收益标签（默认单日收益）', '主标签为默认收益，但另外要求五日收益标签')
+    assert not label_uses_default('未来收益标签', '要求未来5日收益，持有期未指定')
+    assert not label_uses_default('未来收益标签', '持有期未指定，例如1日，但仍要求5日收益')
+    assert not label_uses_default('未来收益标签', 't+1收盘至t+5收盘的收益')
+    assert not label_uses_default('未来收益标签（财务数据）', '数据要求')
 
 @pytest.mark.asyncio
 async def test_unavailable_dependency_reports_incomplete(monkeypatch, tmp_path):
@@ -85,6 +93,14 @@ async def test_instrument_list_is_checked_as_global_requirement(monkeypatch, tmp
     out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
     assert out.status == 'READY' and out.requirements[0].kind == 'label'
     assert 't+1' in out.requirements[0].detail and '默认' in out.requirements[0].detail
+    h.data_requirements = [DataRequirement(name='未来收益标签（默认单日收益）', description='由$close派生的t+1收盘至t+2收盘单日收益，用作评估标签；本系统当前仅支持该单日标签，不支持五日收益标签', frequency='day', source='由收盘价派生')]
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'READY' and out.requirements[0].kind == 'label'
+    assert '$close' in out.required_data
+    h.data_requirements[0].name = '未来收益标签（5日收益）'
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'FAILED' and out.requirements[0].kind == 'label'
+    h.data_requirements[0].name = '未来收益标签'
     h.data_requirements[0].description = '未来 5 日收益'
     out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
     assert out.status == 'FAILED' and out.requirements[0].status == 'MISSING'

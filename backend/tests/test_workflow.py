@@ -218,7 +218,7 @@ async def test_empty_hypothesis_uses_example_and_settings_are_preserved():
     assert inp['experiment_settings_request'] == '使用中证500'
 
 @pytest.mark.asyncio
-async def test_next_iteration_keeps_reflection_settings_separate():
+async def test_next_iteration_ignores_reflection_experiment_settings():
     from app.modules.reflection import MockReflection
     class SeparateReflection(MockReflection):
         async def execute(self, input_data, context):
@@ -232,4 +232,4 @@ async def test_next_iteration_keeps_reflection_settings_separate():
     first = state['iteration_history'][0]['module_details']['hypothesis']['input']
     second = state['module_details']['hypothesis']['input']
     assert first['research_request'] == '原始假设' and first['experiment_settings_request'] == '模型 LightGBM'
-    assert second['research_request'] == '新因子要求' and second['experiment_settings_request'] == '模型 XGBoost'
+    assert second['research_request'] == '新因子要求' and second['experiment_settings_request'] == ''

@@ -24,7 +24,7 @@ async def test_real_provider_structure_and_secret_redaction():
         body = json.loads(request.content)
         assert body['response_format'] == {'type': 'json_object'}
         assert body['thinking'] == {'type': 'enabled'} and body['reasoning_effort'] == 'high'
-        assert body['max_tokens'] == 40000 and 'temperature' not in body
+        assert body['max_tokens'] == 60000 and 'temperature' not in body
         assert request.extensions['timeout']['read'] == 360
         assert '研究动量' in body['messages'][1]['content']
         return httpx.Response(200, json={'model':'deepseek-flash','choices':[{'finish_reason':'stop','message':{'content':json.dumps(EXAMPLE, ensure_ascii=False), 'reasoning_content': 'internal-thinking-test'}}], 'usage':{'prompt_tokens':10,'completion_tokens':20}})
@@ -124,6 +124,24 @@ async def test_later_hypothesis_retries_unregistered_fields():
     module = LLMHypothesis(LLMGateway(DeepSeekProvider('key', httpx.MockTransport(handler)), InMemoryEventBus()))
     out = await module.execute(HypothesisInput(research_request='研究动量', context={'require_executable_factors':True}, iteration_id='iteration-2'), ExecutionContext(run_id='r', iteration_id='iteration-2', correlation_id='c'))
     assert calls == 2 and out.factor_specifications[0].qlib_expression == '$close'
+
+
+@pytest.mark.asyncio
+async def test_next_hypothesis_keeps_only_proposed_factor_and_fields():
+    async def handler(request):
+        raise AssertionError('已确认的下一轮因子不应再次调用模型重写')
+    module = LLMHypothesis(LLMGateway(DeepSeekProvider('key', httpx.MockTransport(handler)), InMemoryEventBus()))
+    constraint = {**EXAMPLE['factor_specifications'][0], 'required_fields':['$close'],
+                  'qlib_expression':'$close / Ref($close, 12) - 1', 'expression_type':'qlib', 'implementation_type':'QLIB_EXPRESSION'}
+    inp = HypothesisInput(research_request='延长动量窗口', context={'factor_constraints':[constraint]}, iteration_id='iteration-2')
+    out = await module.execute(inp, ExecutionContext(run_id='r', iteration_id='iteration-2', correlation_id='c'))
+    assert out.factor_specifications[0].qlib_expression == constraint['qlib_expression']
+    assert out.formulas[0].expression == 'Qlib: ' + constraint['qlib_expression']
+    assert out.formulas[0].factor_id == constraint['factor_id']
+    assert out.required_variables == ['$close'] and out.experiment_settings == {}
+    constraint['required_fields'] = ['$volume']
+    with pytest.raises(DeepSeekError, match='字段'):
+        await module.execute(inp, ExecutionContext(run_id='r', iteration_id='iteration-2', correlation_id='c'))
 
 def test_expression_does_not_fallback_when_registry_empty(monkeypatch):
     from app.integrations.qlib.expressions import UnsafeExpression, validate_expression
