@@ -29,7 +29,7 @@ async def test_reflection_sends_structured_evidence_and_preserves_output():
             assert 'csi300' not in request.user_prompt
             assert '实验组收益为0.12' in request.user_prompt
             assert '不是当前参数与旧参数的对比' in request.system_prompt
-            return LLMResponse(request_id=request.request_id,model='test',response={'original_factor_id':'momentum10','factor_prompt':{'description':'计算12日收盘价动量','qlib_expression':'$close / Ref($close, 12) - 1','required_fields':['$close']},'rationale':'根据结果小幅调整窗口'})
+            return LLMResponse(request_id=request.request_id,model='test',response={'original_factor_id':'momentum10','factor_prompt':{'factor_name':'12日动量','description':'计算12日收盘价动量','qlib_expression':'$close / Ref($close, 12) - 1','required_fields':['$close']},'rationale':'根据结果小幅调整窗口'})
     eval=EvaluationOutput(signal_analysis_results={},portfolio_analysis_results={},benchmark_comparison={},evaluation_artifacts=[],metadata={},warnings=[],evaluation_status='COMPLETED',groups=[{'group':'experiment','metrics':{'cumulative_return':0.12}}])
     ctx=ExecutionContext(run_id='r',iteration_id='iteration-1',correlation_id='c')
     from app.integrations.qlib.contracts import FactorSpecification
@@ -41,6 +41,7 @@ async def test_reflection_sends_structured_evidence_and_preserves_output():
     assert '12日收盘价动量' in out.proposed_next_hypothesis
     assert out.proposed_next_experiment_settings == ''
     assert out.next_factor_specifications[0].qlib_expression == '$close / Ref($close, 12) - 1'
+    assert out.next_factor_specifications[0].factor_name == '12日动量'
 
 
 def test_local_change_rejects_large_or_structural_changes():
@@ -67,13 +68,47 @@ async def test_reflection_retries_unchanged_factor_then_accepts_one_edit():
             else:
                 assert '必须' in request.system_prompt and '不能保持原表达式不变' in request.system_prompt
                 expr=factor.qlib_expression if self.calls==2 else '$close / Ref($close, 12) - 1'
-                response={'original_factor_id':'f','factor_prompt':{'description':'动量','qlib_expression':expr,'required_fields':['$close']},'rationale':'小幅调整窗口，效果待验证'}
+                response={'original_factor_id':'f','factor_prompt':{'factor_name':'12日动量','description':'动量','qlib_expression':expr,'required_fields':['$close']},'rationale':'小幅调整窗口，效果待验证'}
             return LLMResponse(request_id=request.request_id,model='test',response=response)
     evaluation=EvaluationOutput(signal_analysis_results={},portfolio_analysis_results={},benchmark_comparison={},evaluation_artifacts=[],metadata={},warnings=[],evaluation_status='COMPLETED',groups=[])
     provider=Provider()
     out=await LLMReflection(LLMGateway(provider,InMemoryEventBus())).execute(ReflectionInput(evaluation=evaluation,factors=[factor]),ExecutionContext(run_id='r',iteration_id='i',correlation_id='c'))
     assert provider.calls==3
     assert out.next_factor_specifications[0].qlib_expression == '$close / Ref($close, 12) - 1'
+
+
+@pytest.mark.asyncio
+async def test_iteration_name_is_updated_and_stale_period_is_retried():
+    from app.integrations.qlib.contracts import FactorSpecification
+    from app.modules.hypothesis.contracts import HypothesisInput
+    from app.modules.hypothesis.llm import LLMHypothesis
+    factor = FactorSpecification(factor_id='f', factor_name='10日动量', description='动量', hypothesis='趋势',
+        qlib_expression='$close / Ref($close, 10) - 1', required_fields=['$close'], lookback_window=10, implementation_type='QLIB_EXPRESSION')
+    class Provider:
+        def __init__(self): self.calls = 0
+        async def generate(self, request):
+            self.calls += 1
+            if self.calls == 1:
+                response = {'hypothesis_assessment': '证据有限'}
+            else:
+                response = {'original_factor_id':'f', 'factor_prompt': {
+                    'factor_name': '10日动量' if self.calls == 2 else '12日动量',
+                    'description': '12日动量', 'qlib_expression': '$close / Ref($close, 12) - 1',
+                    'required_fields': ['$close']}, 'rationale':'调整窗口，效果待验证'}
+            return LLMResponse(request_id=request.request_id, model='test', response=response)
+    evaluation = EvaluationOutput(signal_analysis_results={}, portfolio_analysis_results={}, benchmark_comparison={}, evaluation_artifacts=[], metadata={}, warnings=[], evaluation_status='COMPLETED', groups=[])
+    ctx = ExecutionContext(run_id='r', iteration_id='iteration-1', correlation_id='c')
+    provider = Provider()
+    gateway = LLMGateway(provider, InMemoryEventBus())
+    reflection = await LLMReflection(gateway).execute(ReflectionInput(evaluation=evaluation, factors=[factor]), ctx)
+    assert provider.calls == 3
+    updated = reflection.next_factor_specifications[0]
+    assert updated.factor_name == '12日动量' and updated.factor_id == factor.factor_id
+    assert '新因子名称：12日动量' in reflection.proposed_next_hypothesis
+    second = await LLMHypothesis(gateway).execute(HypothesisInput(research_request='下一轮', iteration_id='iteration-2', context={'factor_constraints': [updated.model_dump()]}), ctx)
+    assert second.factor_specifications[0].factor_name == '12日动量'
+    assert second.factor_specifications[0].qlib_expression == '$close / Ref($close, 12) - 1'
+    assert provider.calls == 3
 
 
 @pytest.mark.asyncio
@@ -85,7 +120,7 @@ async def test_reflection_fails_after_repeated_unchanged_factors():
         def __init__(self): self.calls=0
         async def generate(self, request):
             self.calls+=1
-            response={'hypothesis_assessment':'证据有限'} if self.calls==1 else {'original_factor_id':'f','factor_prompt':{'description':'原因子','qlib_expression':factor.qlib_expression,'required_fields':['$close']},'rationale':'保持原方案'}
+            response={'hypothesis_assessment':'证据有限'} if self.calls==1 else {'original_factor_id':'f','factor_prompt':{'factor_name':'12日动量','description':'原因子','qlib_expression':factor.qlib_expression,'required_fields':['$close']},'rationale':'保持原方案'}
             return LLMResponse(request_id=request.request_id,model='test',response=response)
     evaluation=EvaluationOutput(signal_analysis_results={},portfolio_analysis_results={},benchmark_comparison={},evaluation_artifacts=[],metadata={},warnings=[],evaluation_status='COMPLETED',groups=[])
     provider=Provider()
@@ -104,13 +139,13 @@ def test_reflection_rejects_unregistered_or_unsafe_fields(expression, fields):
     from pydantic import ValidationError
     from app.modules.reflection.llm import FactorPrompt
     with pytest.raises(ValidationError):
-        FactorPrompt(description='test', qlib_expression=expression, required_fields=fields)
+        FactorPrompt(factor_name='test', description='test', qlib_expression=expression, required_fields=fields)
 
 
 def test_reflection_validates_future_fields_with_market_context():
     from pydantic import ValidationError
     from app.modules.reflection.llm import FactorPrompt
-    payload = {'description': '持仓量', 'qlib_expression': '$oi / Ref($oi, 12)', 'required_fields': ['$oi']}
+    payload = {'factor_name': '持仓量', 'description': '持仓量', 'qlib_expression': '$oi / Ref($oi, 12)', 'required_fields': ['$oi']}
     assert FactorPrompt.model_validate(payload, context={'asset_type': 'future'}).required_fields == ['$oi']
     with pytest.raises(ValidationError):
         FactorPrompt.model_validate(payload, context={'asset_type': 'stock'})

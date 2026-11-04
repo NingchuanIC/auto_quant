@@ -3,7 +3,7 @@ import json
 import re
 from uuid import uuid4
 
-from pydantic import Field, ValidationError, ValidationInfo, model_validator
+from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 from app.contracts.base import Contract, ExecutionContext
 from app.modules.reflection.contracts import ReflectionInput, ReflectionOutput
 from app.modules.reflection import ReflectionModule
@@ -56,10 +56,26 @@ def is_small_change(original, candidate):
     return len(changes) == 1 and all(changes)
 
 
+def name_retains_removed_number(name, original, candidate):
+    """Reject a displayed old parameter when it disappeared from the new expression."""
+    def numbers(expression):
+        return {node.value for node in ast.walk(expression_tree(expression))
+                if isinstance(node, ast.Constant) and type(node.value) is int}
+    removed = numbers(original) - numbers(candidate)
+    return any(re.search(rf'(?<!\d){re.escape(str(value))}(?!\d)', name) for value in removed)
+
+
 class FactorPrompt(Contract):
+    factor_name: str = Field(min_length=1, max_length=120)
     description: str = Field(min_length=1)
     qlib_expression: str = Field(min_length=1)
     required_fields: list[str] = Field(min_length=1)
+
+    @field_validator('factor_name')
+    @classmethod
+    def nonblank_name(cls, value):
+        if not value.strip(): raise ValueError('因子名称不能为空')
+        return value.strip()
 
     @model_validator(mode='after')
     def check_expression(self, info: ValidationInfo):
@@ -136,26 +152,28 @@ class LLMReflection(ReflectionModule):
                   '禁止提出模型、股票池、训练日期或实验设置。使用原因子中已有的字段，不能引用未来数据；'
                   '可用 Qlib 算子：' + ', '.join(sorted(SUPPORTED_OPERATORS)) + '。'
                   'Qlib Greater/Less 是数值极值而非比较；TResample 不可用。'
+                  '为改进后的表达式提供准确简洁的因子名称，名称中的周期、数值和运算含义必须与新表达式一致；不要保留已被修改的旧参数。'
                   '根据实际结果说明改动位置与原因，不能编造因子单独贡献或结果。仅返回 JSON：'
-                  '{"original_factor_id":"原因子ID","factor_prompt":{"description":"改进后的因子含义",'
+                  '{"original_factor_id":"原因子ID","factor_prompt":{"factor_name":"符合新表达式的因子名称","description":"改进后的因子含义",'
                   '"qlib_expression":"完整Qlib表达式","required_fields":["表达式字段"]},"rationale":"依据及原因"}。')
         for attempt in range(3):
             proposal = await ask(system, payload, Proposal)
             base = factors.get(proposal.original_factor_id)
             candidate = proposal.factor_prompt
             if (base and set(candidate.required_fields) == {x.lower() for x in FIELD.findall(base.qlib_expression)}
-                    and is_small_change(base.qlib_expression, candidate.qlib_expression)):
+                    and is_small_change(base.qlib_expression, candidate.qlib_expression)
+                    and not name_retains_removed_number(candidate.factor_name, base.qlib_expression, candidate.qlib_expression)):
                 break
-            system += '\n上次方案未实际修改或超出原字段、局部改动范围；必须且只能调整一个常数或运算符。'
+            system += '\n上次方案未实际修改、超出局部改动范围或名称保留了已修改的旧数字；必须且只能调整一个常数或运算符，名称应与新表达式一致。'
         else:
             raise DeepSeekError('DeepSeek 未能生成使用原字段且恰好修改一处的局部因子方案')
-        next_factor = base.model_copy(update={'description': candidate.description,
+        next_factor = base.model_copy(update={'factor_name': candidate.factor_name, 'description': candidate.description,
                                                'qlib_expression': candidate.qlib_expression,
                                                'required_fields': candidate.required_fields})
         return ReflectionOutput(
             evidence_summary='', hypothesis_assessment=observation.hypothesis_assessment,
             limitations=[], proposed_improvements=[],
-            proposed_next_hypothesis=f'新因子详细要求：{candidate.description}\nQlib表达式：{candidate.qlib_expression}\n所需注册Feature：{", ".join(candidate.required_fields)}',
+            proposed_next_hypothesis=f'新因子名称：{candidate.factor_name}\n新因子详细要求：{candidate.description}\nQlib表达式：{candidate.qlib_expression}\n所需注册Feature：{", ".join(candidate.required_fields)}',
             proposed_next_experiment_settings='', next_factor_specifications=[next_factor],
             decision='REVIEW', rationale=proposal.rationale,
         )
