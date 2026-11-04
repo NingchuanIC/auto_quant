@@ -18,11 +18,13 @@ class ParsedExperimentSettings(Contract):
     unsupported_requirements: list[str] = Field(default_factory=list)
 
 
-async def parse_experiment_settings(gateway: LLMGateway, text: str, context: ExecutionContext) -> dict:
+async def parse_experiment_settings(gateway: LLMGateway, text: str, context: ExecutionContext, asset_type='stock') -> dict:
     if not text.strip():
         return {"experiment_settings": {}, "model_interpretation": "", "data_interpretation": ""}
     prompt = Path(__file__).parents[2] / "llm" / "prompts" / "experiment_settings.txt"
     system = prompt.read_text(encoding="utf-8")
+    if asset_type == 'future':
+        system += '\n本次为期货研究，可用期货池仅 main_dev（普通合约动态主力开发池），不支持股票池或固定合约数量上限；对于不支持的设置填入 unsupported_requirements。其他模型和时间设置规则不变。'
     guide = Path(__file__).resolve().parents[4] / 'models' / 'README.md'
     if guide.is_file():
         system += "\n模型参考资料：\n" + guide.read_text(encoding='utf-8')
@@ -37,6 +39,8 @@ async def parse_experiment_settings(gateway: LLMGateway, text: str, context: Exe
             result = ParsedExperimentSettings.model_validate(response.response)
             if result.unsupported_requirements:
                 raise DeepSeekError("实验设置包含暂不支持的要求：" + "；".join(result.unsupported_requirements))
+            if asset_type == 'future' and (result.experiment_settings.get('market', 'main_dev') != 'main_dev' or result.experiment_settings.get('instrument_limit') is not None):
+                raise DeepSeekError('期货研究仅支持动态主力开发池，不支持股票池或固定标的上限')
             return result.model_dump(exclude={"unsupported_requirements"})
         except ValidationError:
             if attempt == 2:

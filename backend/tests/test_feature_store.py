@@ -37,3 +37,38 @@ def test_feature_catalog_only_lists_available_fields(tmp_path, monkeypatch):
     monkeypatch.setattr(feature_catalog, 'CATALOG', catalog)
     monkeypatch.setattr(feature_catalog, 'FEATURE_ROOT', tmp_path)
     assert feature_catalog.list_available_features() == [{'name':'close','label':'收盘价','description':'收盘数据','source':'Qlib'}]
+
+
+def test_stock_and_future_catalogs_are_independent(tmp_path, monkeypatch):
+    stock = tmp_path / 'stock'
+    future = tmp_path / 'future'
+    for root, name in ((stock, 'stock_only'), (future, 'future_only')):
+        root.mkdir()
+        (root / 'catalog.json').write_text('[{"name":"' + name + '"}]', encoding='utf-8')
+        (root / (name + '.day')).mkdir()
+        (root / (name + '.day') / 'sample.bin').write_bytes(b'data')
+    monkeypatch.setattr(feature_catalog, 'FEATURE_ROOT', stock)
+    monkeypatch.setattr(feature_catalog, 'CATALOG', stock / 'catalog.json')
+    monkeypatch.setattr(feature_catalog, 'FUTURE_FEATURE_ROOT', future)
+    assert feature_catalog.available_fields('stock') == {'$stock_only'}
+    assert feature_catalog.available_fields('future') == {'$future_only'}
+    assert [item['name'] for item in feature_catalog.list_available_features('future')] == ['future_only']
+    assert validate_expression('$future_only', 'future') == '$future_only'
+    with pytest.raises(UnsafeExpression):
+        validate_expression('$future_only', 'stock')
+    with pytest.raises(UnsafeExpression):
+        validate_expression('$stock_only', 'future')
+    with pytest.raises(ValueError):
+        feature_catalog.load_catalog('other')
+
+
+def test_future_settings_cannot_mix_stock_universe_or_fixed_list():
+    from pydantic import ValidationError
+    from app.modules.preparation.contracts import PreparationSettings
+    assert PreparationSettings(asset_type='future', market='main_dev').asset_type == 'future'
+    with pytest.raises(ValidationError):
+        PreparationSettings(asset_type='future', market='csi300')
+    with pytest.raises(ValidationError):
+        PreparationSettings(asset_type='stock', market='main_dev')
+    with pytest.raises(ValidationError):
+        PreparationSettings(asset_type='future', market='main_dev', instrument_limit=5)

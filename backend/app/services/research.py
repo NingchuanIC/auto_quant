@@ -66,7 +66,7 @@ class ResearchService:
     def history(self):
         records = list(self.archived.values())
         records += [{'created_at': state.get('created_at'), 'state': state} for state in self.runs.values()]
-        return sorted([{'id': r['state']['run_id'], 'request': r['state']['user_request'], 'createdAt': r.get('created_at') or ''} for r in records], key=lambda item: item['createdAt'], reverse=True)
+        return sorted([{'id': r['state']['run_id'], 'request': r['state']['user_request'], 'createdAt': r.get('created_at') or '', 'asset_type': r['state'].get('asset_type', 'stock')} for r in records], key=lambda item: item['createdAt'], reverse=True)
     def require(self, run_id):
         try: UUID(run_id)
         except (ValueError, TypeError): raise ValueError("Invalid run ID")
@@ -77,10 +77,10 @@ class ResearchService:
         task = asyncio.create_task(coro)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
-    async def start(self, request, maximum_iterations, api_key=None, approval_mode="manual", preparation_settings=None, require_preparation_confirmation=False, experiment_settings_request=""):
+    async def start(self, request, maximum_iterations, api_key=None, approval_mode="manual", preparation_settings=None, require_preparation_confirmation=False, experiment_settings_request="", asset_type='stock'):
         request = request.strip() or "研究10日价格动量作为预测因子的效果"
         run_id = str(uuid4())
-        state = {"run_id": run_id, "thread_id": run_id, "user_request": request, "current_stage": "created", "run_status": "CREATED", "iteration_number": 1, "maximum_iterations": maximum_iterations, "approval_mode": approval_mode, "pending_approval": False, "outcome": None, "error": None, "artifact_refs": [], "module_details": {}}
+        state = {"asset_type": asset_type, "run_id": run_id, "thread_id": run_id, "user_request": request, "current_stage": "created", "run_status": "CREATED", "iteration_number": 1, "maximum_iterations": maximum_iterations, "approval_mode": approval_mode, "pending_approval": False, "outcome": None, "error": None, "artifact_refs": [], "module_details": {}}
         self.runs[run_id] = state
         if preparation_settings is not None: state["preparation_settings"] = preparation_settings.model_dump(mode="json")
         state["require_preparation_confirmation"] = require_preparation_confirmation
@@ -132,6 +132,7 @@ class ResearchService:
         if run_id in self.archived: raise RuntimeError('历史研究无法修改设置')
         async with self.locks[run_id]:
             state = await self.state(run_id)
+            if settings.asset_type != state.get('asset_type', 'stock'): raise ValueError('不可更改研究类型')
             if state.get("run_status") != "WAITING_FOR_SETTINGS" or self.runs[run_id].get("resuming"):
                 raise RuntimeError("当前不能修改实验设置")
             self.runs[run_id]["resuming"] = True

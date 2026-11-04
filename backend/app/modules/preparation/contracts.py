@@ -8,8 +8,9 @@ from app.modules.hypothesis.contracts import HypothesisOutput
 
 
 class PreparationSettings(Contract):
+    asset_type: Literal['stock', 'future'] = 'stock'
     model: Literal["LightGBM", "XGBoost", "LinearModel", "MLP"] = "LightGBM"
-    market: Literal["csi300", "csi500", "all"] = "csi300"
+    market: Literal["csi300", "csi500", "all", "main_dev"] = "csi300"
     instrument_limit: int | None = Field(default=None, ge=1, le=3000)
     max_depth: int = Field(default=8, ge=1, le=32)
     num_leaves: int = Field(default=210, ge=2, le=2048)
@@ -35,6 +36,10 @@ class PreparationSettings(Contract):
     test_end: date = date(2020, 8, 1)
     @model_validator(mode="after")
     def chronological(self):
+        if (self.asset_type == 'future') != (self.market == 'main_dev'):
+            raise ValueError('研究类型与股票池或期货池不匹配')
+        if self.asset_type == 'future' and self.instrument_limit is not None:
+            raise ValueError('期货动态主力池不支持固定标的数量上限')
         if self.linear_estimator in ('ols', 'nnls') and self.linear_alpha != 0:
             raise ValueError('OLS 和 NNLS 不支持非零正则强度')
         if not self.train_start <= self.train_end < self.valid_start <= self.valid_end < self.test_start <= self.test_end:

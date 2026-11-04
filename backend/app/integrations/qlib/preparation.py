@@ -5,21 +5,21 @@ import unicodedata
 from pathlib import Path
 from app.contracts.base import ExecutionContext
 from app.contracts.research import PreparationInput, PreparationOutput, PreparedFactor, PreparedRequirement
-from app.integrations.qlib.feature_catalog import FEATURE_ROOT, available_fields, load_catalog
+from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT, available_fields, load_catalog
 from app.integrations.qlib.feature_store import feature_provider_config
 
 DATA_ROOT = Path(__file__).resolve().parents[4] / "data"
 DATA_DIR = DATA_ROOT / "qlib_cn"
 SUPPORTED = {"$open", "$high", "$low", "$close", "$volume", "$change", "$factor"}
 ALIASES = {"open":"$open", "high":"$high", "low":"$low", "close":"$close", "volume":"$volume", "vwap":"$vwap", "开盘价":"$open", "最高价":"$high", "最低价":"$low", "收盘价":"$close", "成交量":"$volume"}
-INSTRUMENT_ALIASES = {"股票池列表", "股票池", "标的列表", "股票列表", "证券列表", "股票池成分", "股票池成分列表", "instruments", "instrument list", "stock universe", "universe"}
+INSTRUMENT_ALIASES = {"期货池列表", "期货池", "期货合约池", "期货合约池列表", "期货合约池成分", "期货合约池成分列表", "期货合约列表", "合约列表", "股票池列表", "股票池", "标的列表", "股票列表", "证券列表", "股票池成分", "股票池成分列表", "instruments", "instrument list", "stock universe", "universe"}
 CALENDAR_ALIASES = {"交易日历", "交易日", "交易日期", "trading calendar", "trading days", "calendar"}
 INSTRUMENT_CALENDAR_ALIASES = {"股票池与交易日历", "股票池和交易日历", "股票池及交易日历", "标的列表与交易日历", "标的和交易日历", "股票池与交易日", "股票池和交易日", "universe and trading calendar"}
 LABEL_ALIASES = {"未来收益标签", "未来收益率标签", "前瞻收益标签", "未来收益", "预测目标", "收益标签", "future return label", "forward return label"}
 LABEL_EXPRESSION = "Ref($close, -2)/Ref($close, -1)-1"
-def canonical(field: str) -> str:
+def canonical(field: str, asset_type: str = 'stock') -> str:
     value = field.strip().lower()
-    for item in load_catalog():
+    for item in load_catalog(asset_type):
         if value == item['name'] or value in (alias.lower() for alias in item.get('aliases', [])):
             return '$' + item['name']
     return ALIASES.get(value, value)
@@ -81,6 +81,9 @@ class QlibPreparationBackend:
 
     def _prepare(self, inp: PreparationInput, context: ExecutionContext) -> PreparationOutput:
         settings = inp.settings
+        asset_type = settings.asset_type
+        data_dir = DATA_ROOT.parent / 'data_future' / 'qlib_cn' if asset_type == 'future' else self.data_dir
+        feature_root = FUTURE_FEATURE_ROOT if asset_type == 'future' else FEATURE_ROOT
         model_status, model_detail = "READY", f"{settings.model} 模型库已安装；模型尚未训练，也没有预训练权重。"
         names = ["KMID", "KLEN", "KMID2", "KUP", "KUP2", "KLOW", "KLOW2", "KSFT", "KSFT2", "OPEN0", "HIGH0", "LOW0"] + [f"{operator}{window}" for operator in ("ROC", "MA") for window in (5, 10, 20, 60)]
         expressions = ["($close-$open)/$open", "($high-$low)/$open", "($close-$open)/($high-$low+1e-12)", "($high-Greater($open, $close))/$open", "($high-Greater($open, $close))/($high-$low+1e-12)", "(Less($open, $close)-$low)/$open", "(Less($open, $close)-$low)/($high-$low+1e-12)", "(2*$close-$high-$low)/$open", "(2*$close-$high-$low)/($high-$low+1e-12)", "$open/$close", "$high/$close", "$low/$close"]
@@ -114,17 +117,17 @@ class QlibPreparationBackend:
             fieldsets.append((name, "基础因子", sorted(set(re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", expr))), expr))
         for factor in inp.hypothesis.factor_specifications:
             # Only factor-specific declarations and fields in its expression belong to this factor.
-            fields = sorted({canonical(f) for f in factor.required_fields} | {f.lower() for f in re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", factor.qlib_expression or "")})
+            fields = sorted({canonical(f, asset_type) for f in factor.required_fields} | {f.lower() for f in re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", factor.qlib_expression or "")})
             if not fields: fields = ["未明确所需数据"]
             fieldsets.append((factor.factor_name, "新因子", fields, None))
-        requirements = [(item.name, label_base(item.name) or canonical(item.name), item.description) for item in inp.hypothesis.data_requirements]
+        requirements = [(item.name, label_base(item.name) or canonical(item.name, asset_type), item.description) for item in inp.hypothesis.data_requirements]
         global_fields = {field for name, field, _ in requirements if not metadata_kind(field) and field not in LABEL_ALIASES}
         if any(field in LABEL_ALIASES for _, field, _ in requirements): global_fields.add('$close')
         # Qlib Exchange uses $change to apply its price-limit approximation.
         needs_trading_rules = any(metadata_kind(field) and any(term in desc for term in ('涨跌停', '停牌', '可交易')) for _, field, desc in requirements)
         if needs_trading_rules: global_fields.update({'$close', '$change', '$volume', '$factor'})
         all_fields = {f for _, _, fields, _ in fieldsets for f in fields} | global_fields
-        supported = available_fields()
+        supported = available_fields(asset_type)
         supported_fields = sorted(all_fields & supported)
         field_ok = {field: False for field in all_fields}
         instruments_ok = False
@@ -137,16 +140,20 @@ class QlibPreparationBackend:
             from qlib.data import D
             from qlib.tests.data import GetData
             from qlib.utils import exists_qlib_data
-            self.data_dir.mkdir(parents=True, exist_ok=True)
-            if self.data_dir == DATA_DIR and FEATURE_ROOT.is_dir():
-                if not (self.data_dir / 'calendars' / 'day.txt').is_file() or not (self.data_dir / 'instruments' / 'all.txt').is_file():
+            if asset_type == 'future':
+                if not (data_dir / 'calendars' / 'day.txt').is_file() or not (data_dir / 'instruments' / 'main_dev.txt').is_file():
+                    raise RuntimeError('期货日历或开发池文件缺失，请生成期货开发池')
+            else:
+                data_dir.mkdir(parents=True, exist_ok=True)
+            if asset_type == 'future' or (data_dir == DATA_DIR and feature_root.is_dir()):
+                if not (data_dir / 'calendars' / 'day.txt').is_file() or not (data_dir / 'instruments' / 'all.txt').is_file():
                     raise RuntimeError('交易日历或股票池文件缺失')
-                if not all(any((FEATURE_ROOT / (field + '.day')).glob('*.bin')) for field in ('open', 'high', 'low', 'close', 'volume', 'change', 'factor')):
+                if not all(any((feature_root / (field + '.day')).glob('*.bin')) for field in ('open', 'high', 'low', 'close', 'volume', 'change', 'factor')):
                     raise RuntimeError('字段数据目录不完整')
-            elif not exists_qlib_data(self.data_dir):
-                GetData(delete_zip_file=True).qlib_data(target_dir=str(self.data_dir), region="cn", interval="1d", delete_old=False, exists_skip=True)
-            options = {'feature_provider': feature_provider_config(FEATURE_ROOT)} if self.data_dir == DATA_DIR and FEATURE_ROOT.is_dir() else {}
-            qlib.init(provider_uri=str(self.data_dir), region="cn", kernels=1, **options)
+            elif not exists_qlib_data(data_dir):
+                GetData(delete_zip_file=True).qlib_data(target_dir=str(data_dir), region="cn", interval="1d", delete_old=False, exists_skip=True)
+            options = {'feature_provider': feature_provider_config(feature_root)} if (asset_type == 'future' or data_dir == DATA_DIR) and feature_root.is_dir() else {}
+            qlib.init(provider_uri=str(data_dir), region="cn", kernels=1, **options)
             calendar = D.calendar(freq="day")
             if not len(calendar): raise RuntimeError("交易日历为空")
             from datetime import timedelta
@@ -161,6 +168,9 @@ class QlibPreparationBackend:
             checked = {f: True for f in supported_fields}
             label_ok = True
             for start, end in segments:
+                if asset_type == 'future':
+                    sample = D.list_instruments(D.instruments(settings.market), start_time=str(start), end_time=str(end), freq='day', as_list=True)[:5]
+                    if not sample: raise RuntimeError('期货池在某个数据区间没有合约')
                 data = D.features(sample, supported_fields, start_time=str(start), end_time=str(end), freq="day") if supported_fields else None
                 for field in supported_fields:
                     checked[field] = checked[field] and data is not None and field in data and bool(data[field].notna().any())
@@ -172,7 +182,7 @@ class QlibPreparationBackend:
                         label = D.features(sample, [LABEL_EXPRESSION], start_time=str(start), end_time=str(dates[-3].date()), freq='day')
                         label_ok = label_ok and not label.empty and bool(label.iloc[:, 0].notna().any())
             field_ok.update(checked)
-            data_detail = f"Qlib 官方 A 股日频示例数据；日历覆盖设置区间，并对 {len(sample)} 个 {settings.market} 标的在各区间抽样检查。非全量数据质量保证。"
+            data_detail = (f"期货普通合约开发池；各区间分别抽样，按上一交易日持仓量选择主力。缺失行情不代表可交易，非全量质量保证。" if asset_type == 'future' else f"Qlib 官方 A 股日频示例数据；日历覆盖设置区间，并对 {len(sample)} 个 {settings.market} 标的在各区间抽样检查。非全量数据质量保证。")
         except Exception as exc:
             detail = str(exc) if isinstance(exc, RuntimeError) else "下载或读取失败，请检查网络、数据源及本地依赖。"
             data_detail = f"数据未准备完成：{detail}"
@@ -188,7 +198,8 @@ class QlibPreparationBackend:
                 require_rules = any(term in description for term in ('涨跌停', '停牌', '可交易'))
                 rules_ready = not require_rules or all(field_ok.get(key, False) for key in ('$close', '$change', '$volume', '$factor'))
                 is_ready = instruments_ok and rules_ready and (market is None or market == settings.market)
-                detail = '已检查所选股票池在各区间的标的列表' if is_ready else '股票池标的或交易所需行情未就绪'
+                pool_name = '期货池' if asset_type == 'future' else '股票池'
+                detail = f'已检查所选{pool_name}在各区间的标的列表' if is_ready else f'{pool_name}标的或交易所需行情未就绪'
                 if market and market != settings.market: detail = '所需股票池与实验设置不一致'
                 if require_rules and is_ready: detail += '；已抽查交易所需行情，停牌与涨跌停由 Qlib 规则近似处理，未核验独立标记'
                 checked_requirements.append(PreparedRequirement(name=name, kind="instruments", status="READY" if is_ready else "MISSING", detail=detail))

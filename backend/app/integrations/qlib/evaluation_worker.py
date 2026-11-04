@@ -14,6 +14,54 @@ def safe(value):
         return v if math.isfinite(v) else None
     except (TypeError, ValueError): return None
 
+
+def future_simulation(payload, tracking, charts):
+    """Research-only equal-weight forward-return study, not a futures backtest."""
+    import numpy as np
+    import pandas as pd
+    from qlib.workflow import R
+    groups, series, common = [], {}, None
+    for group in payload['groups']:
+        name = group['group']
+        emit('progress', group=name, message='正在计算期货信号和研究性收益模拟')
+        with R.start(experiment_id=group['experiment_id'], recorder_id=group['recorder_id'], resume=True):
+            recorder = R.get_recorder()
+            pred = recorder.load_object('pred.pkl').iloc[:, 0].rename('pred')
+            label = recorder.load_object('label.pkl').iloc[:, 0].rename('label')
+            if pred.empty or pred.isna().any(): raise ValueError(f'{name} 的预测为空或包含缺失值')
+            index = pred.index.sort_values()
+            if common is None: common = index
+            elif not common.equals(index): raise ValueError('实验组与对照组的预测日期或标的不一致，无法公平比较')
+            frame = pd.concat([pred, label], axis=1).replace([np.inf, -np.inf], np.nan)
+            daily, ic, rank_ic = [], [], []
+            for date, part in frame.groupby(level='datetime', sort=True):
+                valid = part.dropna(subset=['pred', 'label'])
+                if len(valid) >= 2:
+                    ic.append(valid.pred.corr(valid.label))
+                    rank_ic.append(valid.pred.corr(valid.label, method='spearman'))
+                top = part.sort_values('pred', ascending=False).head(max(1, int(np.ceil(len(part) * .2))))
+                daily.append((date, top.label.mean()))
+            returns = pd.Series({date: value for date, value in daily}, dtype=float).dropna()
+            if returns.empty: raise ValueError('期货测试区间没有可计算的前瞻收益')
+            nav = (1 + returns).cumprod()
+            dd = nav / nav.cummax().clip(lower=1.0) - 1
+            sd = returns.std()
+            def ratio(values):
+                values = pd.Series(values, dtype=float).dropna()
+                return safe(values.mean() / values.std()) if len(values) > 1 and values.std() else None
+            metrics = {'cumulative_return': safe(nav.iloc[-1] - 1), 'annualized_return': safe(nav.iloc[-1] ** (252 / len(returns)) - 1) if nav.iloc[-1] > 0 else None,
+                       'max_drawdown': safe(dd.min()), 'risk_adjusted_return': safe(returns.mean() / sd * np.sqrt(252)) if sd else None,
+                       'excess_information_ratio': None, 'ic': safe(pd.Series(ic, dtype=float).mean()), 'icir': ratio(ic),
+                       'rank_ic': safe(pd.Series(rank_ic, dtype=float).mean()), 'rank_icir': ratio(rank_ic),
+                       'average_turnover': None, 'total_cost': None, 'days': len(returns)}
+            series[name] = [{'date': str(date.date()), 'cumulative_return': safe(nav.loc[date]-1), 'benchmark_return': None,
+                             'relative_return': None, 'drawdown': safe(dd.loc[date]), 'daily_return': safe(returns.loc[date]), 'turnover': None}
+                            for date in returns.index]
+            groups.append({'group': name, 'metrics': metrics, 'recorder_id': group['recorder_id'], 'experiment_id': group['experiment_id'], 'artifacts': []})
+    path = charts / f"{payload['iteration_id']}.json"
+    path.write_text(json.dumps(series, ensure_ascii=False, allow_nan=False), encoding='utf-8')
+    emit('result', groups=groups, benchmark='无', config={'type': 'future_signal_research', 'top_fraction': .2}, series_file=str(path))
+
 def main():
     payload=json.loads(sys.stdin.readline())
     run_id = str(UUID(payload['run_id']))
@@ -25,13 +73,18 @@ def main():
     from qlib.workflow.record_temp import SigAnaRecord, PortAnaRecord
     from qlib.contrib.evaluate import risk_analysis
     from app.integrations.qlib.preparation import DATA_DIR, DATA_ROOT
-    from app.integrations.qlib.feature_catalog import FEATURE_ROOT
+    from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT
     from app.integrations.qlib.feature_store import feature_provider_config
     tracking = DATA_ROOT / 'mlruns'
     charts = DATA_ROOT / 'charts' / run_id
     charts.mkdir(parents=True, exist_ok=True)
-    qlib.init(provider_uri=str(DATA_DIR), region='cn', kernels=1, feature_provider=feature_provider_config(FEATURE_ROOT), exp_manager={'class':'MLflowExpManager','module_path':'qlib.workflow.expm','kwargs':{'uri':tracking.as_uri(),'default_exp_name':'research'}})
     settings=payload['settings']
+    is_future = settings.get('asset_type', 'stock') == 'future'
+    data_dir = DATA_ROOT.parent / 'data_future' / 'qlib_cn' if is_future else DATA_DIR
+    qlib.init(provider_uri=str(data_dir), region='cn', kernels=1, feature_provider=feature_provider_config(FUTURE_FEATURE_ROOT if is_future else FEATURE_ROOT), exp_manager={'class':'MLflowExpManager','module_path':'qlib.workflow.expm','kwargs':{'uri':tracking.as_uri(),'default_exp_name':'research'}})
+    if is_future:
+        future_simulation(payload, tracking, charts)
+        return
     benchmark='SH000905' if settings['market']=='csi500' else 'SH000300'
     config={'strategy':{'class':'TopkDropoutStrategy','module_path':'qlib.contrib.strategy.signal_strategy','kwargs':{'signal':'<PRED>','topk':50,'n_drop':5}},'executor':{'class':'SimulatorExecutor','module_path':'qlib.backtest.executor','kwargs':{'time_per_step':'day','generate_portfolio_metrics':True}},'backtest':{'start_time':settings['test_start'],'end_time':settings['test_end'],'account':100000000,'benchmark':benchmark,'exchange_kwargs':{'freq':'day','limit_threshold':0.095,'deal_price':'close','open_cost':0.0005,'close_cost':0.0015,'min_cost':5}}}
     groups=[]; series={}; common_codes=None; common_index=None

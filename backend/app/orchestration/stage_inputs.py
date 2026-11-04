@@ -19,7 +19,7 @@ def build_stage_input(stage: str, state: ResearchState, context: ExecutionContex
         return HypothesisInput(
             research_request=state.get("iteration_request") or state["user_request"],
             experiment_settings_request=("" if state["iteration_number"] > 1 else state.get("experiment_settings_request", "")),
-            context={**feedback, "require_executable_factors": state["iteration_number"] > 1},
+            context={**feedback, "asset_type": state.get('asset_type', 'stock'), "require_executable_factors": state["iteration_number"] > 1},
             iteration_id=context.iteration_id,
         )
     if stage == "preparation":

@@ -24,13 +24,13 @@ _FIELD_PATTERN = re.compile(r'\$[A-Za-z_][A-Za-z0-9_]*')
 _INSTRUMENT_PATTERN = re.compile(r'[A-Za-z0-9_^.\-]{1,32}\Z')
 
 
-def validate_expression(expression: str) -> str:
+def validate_expression(expression: str, asset_type: str = 'stock') -> str:
     """Allow only registered fields, bounded past windows and recognized operators.
 
     Qlib evaluates expressions internally, so reject Python syntax and strings
     except the literal operator parameters checked below.
     """
-    supported = available_fields()
+    supported = available_fields(asset_type)
     if not expression or len(expression) > 1000:
         raise UnsafeExpression('因子表达式为空或过长')
     fields = _FIELD_PATTERN.findall(expression)

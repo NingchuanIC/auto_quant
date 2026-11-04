@@ -5,12 +5,15 @@ from pathlib import Path
 
 FEATURE_ROOT = Path(__file__).resolve().parents[4] / 'data' / 'features'
 CATALOG = FEATURE_ROOT / 'catalog.json'
+FUTURE_FEATURE_ROOT = Path(__file__).resolve().parents[4] / 'data_future' / 'features'
 
 
-def load_catalog():
-    if not CATALOG.is_file():
+def load_catalog(asset_type='stock'):
+    catalog = CATALOG if asset_type == 'stock' else FUTURE_FEATURE_ROOT / 'catalog.json'
+    if asset_type not in ('stock', 'future'): raise ValueError('不支持的研究类型')
+    if not catalog.is_file():
         return []
-    entries = json.loads(CATALOG.read_text(encoding='utf-8'))
+    entries = json.loads(catalog.read_text(encoding='utf-8'))
     if not isinstance(entries, list): raise ValueError('特征目录配置无效')
     result = []
     names = set()
@@ -25,14 +28,15 @@ def load_catalog():
     return result
 
 
-def available_fields():
-    return {'$' + item['name'] for item in load_catalog()}
+def available_fields(asset_type='stock'):
+    return {'$' + item['name'] for item in load_catalog(asset_type)}
 
 
-def list_available_features():
+def list_available_features(asset_type='stock'):
     result = []
-    for item in load_catalog():
-        if not any((FEATURE_ROOT / (item['name'] + '.day')).glob('*.bin')):
+    root = FEATURE_ROOT if asset_type == 'stock' else FUTURE_FEATURE_ROOT
+    for item in load_catalog(asset_type):
+        if not any((root / (item['name'] + '.day')).glob('*.bin')):
             continue
         aliases = item.get('aliases', [])
         result.append({'name': item['name'], 'label': aliases[0] if aliases else item['name'],
@@ -41,6 +45,6 @@ def list_available_features():
     return result
 
 
-def feature_guidance():
-    path = FEATURE_ROOT / 'FEATURES.md'
+def feature_guidance(asset_type='stock'):
+    path = (FEATURE_ROOT if asset_type == 'stock' else FUTURE_FEATURE_ROOT) / 'FEATURES.md'
     return path.read_text(encoding='utf-8') if path.is_file() else ''

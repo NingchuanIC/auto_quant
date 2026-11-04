@@ -14,6 +14,9 @@ def test_data_names_are_not_guessed():
     assert canonical('财务数据') == '财务数据'
     assert metadata_kind('股票池与交易日历') == 'instruments_and_calendar'
     assert metadata_kind('交易日历和股票池') == 'instruments_and_calendar'
+    assert metadata_kind('期货合约池列表') == 'instruments'
+    assert metadata_kind('期货合约池列表与交易日历') == 'instruments_and_calendar'
+    assert metadata_kind('期货合约池列表与财务数据') is None
     assert metadata_kind('股票池与财务数据') is None
     assert metadata_kind('csi300成分股列表') == 'instruments'
     assert metadata_kind('csi500成分股名单') == 'instruments'
@@ -105,3 +108,29 @@ async def test_instrument_list_is_checked_as_global_requirement(monkeypatch, tmp
     out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
     assert out.status == 'FAILED' and out.requirements[0].status == 'MISSING'
     assert '不支持五日' in out.requirements[0].detail
+
+    # A future contract-universe requirement must be checked as a pool, not a feature.
+    import json
+    from app.integrations.qlib import preparation, feature_catalog
+    future = tmp_path / 'data_future'
+    feature_root = future / 'features'
+    feature_root.mkdir(parents=True)
+    fields = ['open', 'high', 'low', 'close', 'volume', 'change', 'factor']
+    (feature_root / 'catalog.json').write_text(json.dumps([{'name': name} for name in fields]), encoding='utf-8')
+    for name in fields:
+        directory = feature_root / (name + '.day')
+        directory.mkdir()
+        (directory / 'sample.bin').write_bytes(b'data')
+    for file in ('calendars/day.txt', 'instruments/all.txt', 'instruments/main_dev.txt'):
+        path = future / 'qlib_cn' / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('sample', encoding='utf-8')
+    monkeypatch.setattr(preparation, 'DATA_ROOT', tmp_path / 'data')
+    monkeypatch.setattr(preparation, 'FUTURE_FEATURE_ROOT', feature_root)
+    monkeypatch.setattr(feature_catalog, 'FUTURE_FEATURE_ROOT', feature_root)
+    h.data_requirements = [DataRequirement(name=n, description='data', frequency='day', source='test') for n in ['$close', '期货合约池列表']]
+    settings = PreparationSettings(asset_type='future', market='main_dev')
+    out = await QlibPreparationBackend().prepare(PreparationInput(hypothesis=h, settings=settings), ctx)
+    assert out.status == 'READY'
+    assert [(r.name, r.kind, r.status) for r in out.requirements] == [('$close', 'field', 'READY'), ('期货合约池列表', 'instruments', 'READY')]
+    assert '期货池' in out.requirements[1].detail

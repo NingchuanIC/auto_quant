@@ -143,9 +143,30 @@ async def test_next_hypothesis_keeps_only_proposed_factor_and_fields():
     with pytest.raises(DeepSeekError, match='字段'):
         await module.execute(inp, ExecutionContext(run_id='r', iteration_id='iteration-2', correlation_id='c'))
 
+
+@pytest.mark.asyncio
+async def test_future_hypothesis_uses_only_future_catalog():
+    import copy
+    content = copy.deepcopy(EXAMPLE)
+    factor = content['factor_specifications'][0]
+    factor.update(required_fields=['$oi'], qlib_expression='$oi / Ref($oi, 10) - 1', expression_type='qlib', implementation_type='QLIB_EXPRESSION')
+    calls = 0
+    async def handler(request):
+        nonlocal calls
+        calls += 1
+        body = json.loads(request.content)
+        if calls == 1: assert '$oi' in body['messages'][0]['content']
+        return httpx.Response(200, json={'choices':[{'finish_reason':'stop','message':{'content':json.dumps(content)}}]})
+    module = LLMHypothesis(LLMGateway(DeepSeekProvider('key', httpx.MockTransport(handler)), InMemoryEventBus()))
+    context = ExecutionContext(run_id='r', iteration_id='i', correlation_id='c')
+    result = await module.execute(HypothesisInput(research_request='持仓量', context={'asset_type':'future'}, iteration_id='i'), context)
+    assert result.factor_specifications[0].required_fields == ['$oi']
+    with pytest.raises(DeepSeekError):
+        await module.execute(HypothesisInput(research_request='持仓量', context={'asset_type':'stock'}, iteration_id='i'), context)
+
 def test_expression_does_not_fallback_when_registry_empty(monkeypatch):
     from app.integrations.qlib.expressions import UnsafeExpression, validate_expression
-    monkeypatch.setattr('app.integrations.qlib.expressions.available_fields', lambda: set())
+    monkeypatch.setattr('app.integrations.qlib.expressions.available_fields', lambda asset_type='stock': set())
     with pytest.raises(UnsafeExpression): validate_expression('$close')
 
 @pytest.mark.asyncio

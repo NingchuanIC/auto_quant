@@ -15,7 +15,7 @@ def main():
     from app.contracts.research import ExperimentInput
     from app.integrations.qlib.expressions import validate_expression
     from app.integrations.qlib.preparation import DATA_DIR, DATA_ROOT
-    from app.integrations.qlib.feature_catalog import FEATURE_ROOT
+    from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT
     from app.integrations.qlib.feature_store import feature_provider_config
     inp = ExperimentInput.model_validate(data)
     factors = inp.factor_specifications
@@ -24,7 +24,7 @@ def main():
     for factor in factors:
         if factor.implementation_type != "QLIB_EXPRESSION" or not factor.qlib_expression:
             raise ValueError(f"因子 {factor.factor_name} 没有可安全执行的 Qlib 表达式")
-        new_expr.append(validate_expression(factor.qlib_expression))
+        new_expr.append(validate_expression(factor.qlib_expression, inp.preparation.settings.asset_type))
 
     import qlib
     from qlib.data import D
@@ -38,9 +38,11 @@ def main():
     from qlib.workflow.record_temp import SignalRecord
 
     settings = inp.preparation.settings
+    data_dir = DATA_ROOT.parent / 'data_future' / 'qlib_cn' if settings.asset_type == 'future' else DATA_DIR
+    feature_root = FUTURE_FEATURE_ROOT if settings.asset_type == 'future' else FEATURE_ROOT
     tracking = DATA_ROOT / "mlruns"
     tracking.mkdir(parents=True, exist_ok=True)
-    qlib.init(provider_uri=str(DATA_DIR), region="cn", kernels=1, feature_provider=feature_provider_config(FEATURE_ROOT), exp_manager={"class":"MLflowExpManager", "module_path":"qlib.workflow.expm", "kwargs":{"uri":tracking.as_uri(),"default_exp_name":"research"}})
+    qlib.init(provider_uri=str(data_dir), region="cn", kernels=1, feature_provider=feature_provider_config(feature_root), exp_manager={"class":"MLflowExpManager", "module_path":"qlib.workflow.expm", "kwargs":{"uri":tracking.as_uri(),"default_exp_name":"research"}})
     base_expr, base_names = Alpha158DL.get_feature_config({"kbar":{}, "price":{"windows":[0],"feature":["OPEN","HIGH","LOW"]}, "rolling":{"windows":[5,10,20,60],"include":["ROC","MA"]}})
     # Label uses prices t+1 and t+2. Purge the last two trading days of every split.
     def purged_end(start, end):

@@ -43,6 +43,7 @@ class LLMHypothesis(HypothesisModule):
         self.gateway = gateway
 
     async def execute(self, input_data: HypothesisInput, context: ExecutionContext) -> HypothesisOutput:
+        asset_type = input_data.context.get('asset_type', 'stock')
         prompt = Path(__file__).parents[2] / "llm" / "prompts" / "hypothesis_factors_full_ops.txt"
         constrained = input_data.context.get('factor_constraints') or []
         if constrained:
@@ -51,11 +52,11 @@ class LLMHypothesis(HypothesisModule):
                 if factor.implementation_type != 'QLIB_EXPRESSION' or not factor.qlib_expression:
                     raise DeepSeekError('下一轮因子缺少可执行的 Qlib 表达式')
                 try:
-                    validate_expression(factor.qlib_expression)
+                    validate_expression(factor.qlib_expression, asset_type)
                 except (ValueError, UnsafeExpression):
                     raise DeepSeekError('下一轮因子表达式不符合安全限制') from None
                 used = {field.lower() for field in re.findall(r'\$[A-Za-z_][A-Za-z0-9_]*', factor.qlib_expression)}
-                if not used or used != {canonical(field) for field in factor.required_fields}:
+                if not used or used != {canonical(field, asset_type) for field in factor.required_fields}:
                     raise DeepSeekError('下一轮因子字段与表达式不一致')
             fields = sorted({field for factor in factors for field in factor.required_fields})
             return HypothesisOutput(
@@ -63,7 +64,7 @@ class LLMHypothesis(HypothesisModule):
                 detailed_explanation='沿用反思阶段提出并校验的因子表达式；结果仍需实验验证。',
                 factor_specifications=factors, required_variables=fields,
                 data_requirements=[DataRequirement(name=field, description='因子所需的已注册数据字段', frequency='日', source='本地 Qlib 数据') for field in fields] + [
-                    DataRequirement(name='股票池列表', description='实验设置指定的股票池', frequency='日', source='本地 Qlib 数据'),
+                    DataRequirement(name='期货池列表' if asset_type == 'future' else '股票池列表', description='实验设置指定的期货池' if asset_type == 'future' else '实验设置指定的股票池', frequency='日', source='本地 Qlib 数据'),
                     DataRequirement(name='未来收益标签', description='t+1收盘至t+2收盘的单日收益标签', frequency='日', source='由收盘价派生'),
                 ],
                 formulas=[FormulaDescription(factor_id=factor.factor_id, expression='Qlib: ' + factor.qlib_expression,
@@ -72,9 +73,10 @@ class LLMHypothesis(HypothesisModule):
                 expected_effect='待实验验证', assumptions=['沿用上一轮实验设置；因子表达式需通过数据与模型检查。'],
                 rationale='使用反思阶段基于已观察结果提出的局部改进。', source='DEEPSEEK',
             )
-        guidance = feature_guidance()
-        fields = ', '.join(sorted(available_fields()))
+        guidance = feature_guidance(asset_type)
+        fields = ', '.join(sorted(available_fields(asset_type)))
         system = prompt.read_text(encoding="utf-8") + (f'\n当前可用字段：{fields}。以下是字段参考资料，缺失或无法确认的数据不可视为已验证：\n{guidance}' if guidance else '')
+        system += '\n本次研究类型：' + ('期货普通合约，使用期货池与期货交易日历，不应要求股票指数成分或股票专用交易规则' if asset_type == 'future' else '股票') + '；仅可使用本次列出的字段。'
         # The hypothesis request must never contain the separate settings text.
         hypothesis_input = input_data.model_dump(mode="json", exclude={"experiment_settings_request"})
         system += "\n允许的 Qlib 算子：" + ", ".join(sorted(SUPPORTED_OPERATORS)) + "。"
@@ -100,17 +102,17 @@ class LLMHypothesis(HypothesisModule):
                                 parsed.assumptions.append("根据明确的收盘价动量公式映射为 Qlib 表达式，训练前仍需验证：" + factor.factor_name)
                         if factor.implementation_type != "QLIB_EXPRESSION" or not factor.qlib_expression:
                             raise ValueError("因子缺少可执行表达式")
-                        validate_expression(factor.qlib_expression)
-                        declared = {canonical(field) for field in factor.required_fields}
+                        validate_expression(factor.qlib_expression, asset_type)
+                        declared = {canonical(field, asset_type) for field in factor.required_fields}
                         used = {field.lower() for field in re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", factor.qlib_expression)}
-                        if not declared or not declared.issubset(available_fields()) or declared != used:
+                        if not declared or not declared.issubset(available_fields(asset_type)) or declared != used:
                             raise ValueError("因子字段必须是注册 Feature 且与表达式一致")
                 break
             except (ValidationError, ValueError, UnsafeExpression):
                 if attempt == 2:
                     raise DeepSeekError("研究方案格式或内容不符合限制：因子必须仅使用已注册 Feature，并提供与声明字段一致的受支持 Qlib 表达式；无法实现的需求不能执行。") from None
                 request.system_prompt += "\n上次输出不符合约束，请重新生成全部因子，每个因子提供有效 Qlib 表达式。"
-        settings = await parse_experiment_settings(self.gateway, input_data.experiment_settings_request, context)
+        settings = await parse_experiment_settings(self.gateway, input_data.experiment_settings_request, context, asset_type=asset_type)
         # Ignore any settings accidentally returned by the hypothesis-only request.
         data = parsed.model_dump(exclude={"experiment_settings", "model_interpretation", "data_interpretation"})
         return HypothesisOutput(hypothesis_id=context.iteration_id, **data, **settings, source="DEEPSEEK")

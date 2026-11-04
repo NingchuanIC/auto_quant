@@ -8,7 +8,7 @@ def merge_experiment_settings(current: dict | None, proposed: dict | None) -> di
     proposed = proposed or {}
     # The estimator must be applied before its alpha, which it constrains.
     for key, value in sorted(proposed.items(), key=lambda item: item[0] != "linear_estimator"):
-        if key not in PreparationSettings.model_fields or value is None or key.endswith(("_start", "_end")):
+        if key not in PreparationSettings.model_fields or key == 'asset_type' or (key == 'market' and settings.get('asset_type') == 'future') or value is None or key.endswith(("_start", "_end")):
             continue
         try:
             settings = PreparationSettings.model_validate({**settings, key: value}).model_dump(mode="json")

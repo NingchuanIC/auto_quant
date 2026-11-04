@@ -3,7 +3,7 @@ import json
 import re
 from uuid import uuid4
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, ValidationError, ValidationInfo, model_validator
 from app.contracts.base import Contract, ExecutionContext
 from app.modules.reflection.contracts import ReflectionInput, ReflectionOutput
 from app.modules.reflection import ReflectionModule
@@ -62,10 +62,11 @@ class FactorPrompt(Contract):
     required_fields: list[str] = Field(min_length=1)
 
     @model_validator(mode='after')
-    def check_expression(self):
-        validate_expression(self.qlib_expression)
+    def check_expression(self, info: ValidationInfo):
+        asset_type = (info.context or {}).get('asset_type', 'stock')
+        validate_expression(self.qlib_expression, asset_type)
         used = {field.lower() for field in FIELD.findall(self.qlib_expression)}
-        if set(self.required_fields) != used or not used.issubset(available_fields()):
+        if set(self.required_fields) != used or not used.issubset(available_fields(asset_type)):
             raise ValueError('新因子声明字段必须与表达式中的已注册 Feature 一致')
         return self
 
@@ -97,6 +98,8 @@ class LLMReflection(ReflectionModule):
                               '比较实际提供的指标，说明支持或不支持假设的观察及数据局限。'
                               '不要推断未提供的结果、因果或提出新方案。仅返回 JSON：'
                               '{"hypothesis_assessment":"基于结果的观察与验证结论"}。')
+        if input_data.experiment_settings.get('asset_type') == 'future':
+            observation_system += '这是期货信号收益研究性模拟，不是实际交易回测；不得声称已考虑成本、换月、保证金或实盘可交易性。'
         async def ask(system, payload, schema):
             for attempt in range(3):
                 request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name='reflection',
@@ -104,7 +107,7 @@ class LLMReflection(ReflectionModule):
                                      user_prompt=json.dumps(payload, ensure_ascii=False), temperature=0.2)
                 response = await self.gateway.generate(request)
                 try:
-                    result = schema.model_validate(response.response)
+                    result = schema.model_validate(response.response, context={'asset_type': input_data.experiment_settings.get('asset_type', 'stock')})
                     explanation = getattr(result, 'hypothesis_assessment', None) or getattr(result, 'rationale', '')
                     if CROSS_ROUND_COMPARISON.search(explanation):
                         raise ValueError('未提供跨轮对照结果')

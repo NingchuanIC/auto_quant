@@ -16,3 +16,29 @@
 .iteration-options{border:0;padding:0;margin:18px 0 0;display:flex;align-items:center;gap:20px;flex-wrap:wrap}.iteration-options legend{font-size:12px;font-weight:650;color:#566b5e;margin-bottom:10px}.start-card .iteration-options label{display:flex;align-items:center;gap:7px;margin:0;font-weight:400}.iteration-options input[type=radio]{accent-color:#245e4f}.iteration-options input[type=number]{width:85px;padding:7px;border:1px solid #dbe6de;border-radius:6px;color:#40564a}.iteration-switch{margin:0 10px 16px}.iteration-switch label{display:block;font-size:11px;color:#8a9a90;margin-bottom:7px}.iteration-switch select{width:100%;border:1px solid #dfe9e1;border-radius:7px;background:#fff;padding:9px;color:#456451;font-size:12px}
 
 .start-card .settings-hint{margin:8px 0 0;color:#84938a;font-size:11px;line-height:1.6}
+
+/* Research and feature selectors share the same market identity. */
+.asset-selector{min-width:0;border:0;padding:0;margin:0 0 24px}
+.asset-selector legend{padding:0;margin:0 0 10px;color:#566b5e;font-size:12px;font-weight:650}
+.asset-selector-options{display:flex;gap:10px}
+.asset-option,.start-card .asset-option{position:relative;display:flex;align-items:center;gap:11px;min-width:0;flex:1;margin:0;padding:13px 14px;border:1px solid #e1eae3;border-radius:9px;background:#fff;color:#536a5c;cursor:pointer;transition:border-color .16s,background .16s,box-shadow .16s}
+.asset-option:hover{border-color:#b3cebd;background:#fafdfb}
+.asset-option.is-selected{border-color:#77a891;background:#f1f8f3;box-shadow:0 0 0 1px #77a891}
+.asset-option:focus-within{outline:2px solid #77a891;outline-offset:3px}
+.asset-option input{position:absolute;width:1px;height:1px;opacity:0}
+.asset-option-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:8px;color:#708d7b;background:#f0f5f1}
+.asset-option.is-selected .asset-option-icon{color:#245e4f;background:#dfefe4}
+.asset-option-icon svg{width:20px;height:20px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.asset-option-copy{display:grid;gap:4px;min-width:0}
+.asset-option-copy strong{font-size:12px;font-weight:650;color:#405b4b}
+.asset-option-copy small{font-size:11px;font-weight:400;color:#8b9d91;line-height:1.4}
+.asset-option-check{display:grid;place-items:center;flex:none;margin-left:auto;width:19px;height:19px;border:1px solid #dce8df;border-radius:50%;font-size:11px;color:transparent;background:#fff}
+.asset-option.is-selected .asset-option-check{color:#fff;background:#39785d;border-color:#39785d}
+.asset-selector--features{margin:0 0 22px}
+.asset-selector--features .asset-selector-options{display:inline-flex;padding:4px;gap:3px;border:1px solid #e2ebe4;border-radius:10px;background:#f3f7f4}
+.asset-selector--features .asset-option{flex:none;gap:7px;padding:7px 12px;border-color:transparent;border-radius:7px;background:transparent;box-shadow:none}
+.asset-selector--features .asset-option:hover{background:#e8f1eb}
+.asset-selector--features .asset-option.is-selected{background:#fff;border-color:#e0ebe3;box-shadow:0 1px 4px #315b4012}
+.asset-selector--features .asset-option-icon{width:22px;height:22px;background:transparent}
+.asset-selector--features .asset-option-icon svg{width:17px;height:17px}
+@media(max-width:480px){.asset-selector--research .asset-selector-options{flex-direction:column}.asset-selector--features .asset-selector-options{display:flex}.asset-selector--features .asset-option{flex:1;justify-content:center}}

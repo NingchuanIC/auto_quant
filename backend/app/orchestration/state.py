@@ -4,6 +4,7 @@ from typing import Any, TypedDict
 
 
 class ResearchState(TypedDict, total=False):
+    asset_type: str
     run_id: str
     created_at: str
     thread_id: str

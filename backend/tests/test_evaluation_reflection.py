@@ -105,3 +105,12 @@ def test_reflection_rejects_unregistered_or_unsafe_fields(expression, fields):
     from app.modules.reflection.llm import FactorPrompt
     with pytest.raises(ValidationError):
         FactorPrompt(description='test', qlib_expression=expression, required_fields=fields)
+
+
+def test_reflection_validates_future_fields_with_market_context():
+    from pydantic import ValidationError
+    from app.modules.reflection.llm import FactorPrompt
+    payload = {'description': '持仓量', 'qlib_expression': '$oi / Ref($oi, 12)', 'required_fields': ['$oi']}
+    assert FactorPrompt.model_validate(payload, context={'asset_type': 'future'}).required_fields == ['$oi']
+    with pytest.raises(ValidationError):
+        FactorPrompt.model_validate(payload, context={'asset_type': 'stock'})

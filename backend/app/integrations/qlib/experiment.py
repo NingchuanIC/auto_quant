@@ -29,7 +29,7 @@ class QlibExperimentBackend:
             for factor in inp.factor_specifications:
                 if factor.implementation_type != "QLIB_EXPRESSION" or not factor.qlib_expression:
                     raise ExperimentError(f"因子 {factor.factor_name} 缺少受支持的 Qlib 表达式，无法安全训练")
-                validate_expression(factor.qlib_expression)
+                validate_expression(factor.qlib_expression, inp.preparation.settings.asset_type)
                 prepared = next((f for f in inp.preparation.factors if f.category == "新因子" and f.name == factor.factor_name), None)
                 actual = {f.lower() for f in re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", factor.qlib_expression)}
                 if not prepared or prepared.status != "READY" or not actual.issubset(set(prepared.required_fields)):
