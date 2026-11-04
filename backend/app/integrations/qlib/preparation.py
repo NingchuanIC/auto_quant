@@ -7,6 +7,7 @@ from app.contracts.base import ExecutionContext
 from app.contracts.research import PreparationInput, PreparationOutput, PreparedFactor, PreparedRequirement
 from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT, available_fields, load_catalog
 from app.integrations.qlib.feature_store import feature_provider_config
+from app.services.factor_library import builtins, validate_factor
 
 DATA_ROOT = Path(__file__).resolve().parents[4] / "data"
 DATA_DIR = DATA_ROOT / "qlib_cn"
@@ -43,11 +44,12 @@ def metadata_kind(value: str) -> str | None:
 def label_base(name: str) -> str | None:
     """Recognize an exact label name, optionally followed by a parenthesized qualifier."""
     value = unicodedata.normalize('NFKC', name).strip().lower()
+    if re.fullmatch(r'future_return_\d+d', value): return 'future return label'
     if value in LABEL_ALIASES: return value
     match = re.fullmatch(r'([^()]+)\(([^()]+)\)', value)
     if not match or match.group(1).strip() not in LABEL_ALIASES: return None
     qualifier = re.sub(r'\s+', '', match.group(2))
-    if not re.fullmatch(r'(?:默认|默认标签|默认收益|(?:默认)?(?:单日|一日|1日|1个交易日|五日|5日)(?:收益(?:率)?(?:标签)?)?)', qualifier):
+    if not re.fullmatch(r'(?:默认|默认标签|默认收益|(?:默认)?(?:单日|一日|1日|1个交易日|五日|5日)(?:收益(?:率)?(?:标签)?)?|t\+\d+(?:日)?收盘(?:价)?(?:至|到|[-~—])t\+\d+(?:日)?收盘(?:价)?)', qualifier):
         return None
     return match.group(1).strip()
 
@@ -56,13 +58,18 @@ def label_uses_default(name: str, description: str) -> bool:
     base = label_base(name)
     if not base: return False
     normalized_name = unicodedata.normalize('NFKC', name).strip().lower()
+    named_horizon = re.fullmatch(r'future_return_(\d+)d', normalized_name)
+    if named_horizon:
+        if int(named_horizon.group(1)) != 1: return False
+        normalized_name = base
     qualifier = normalized_name[len(base):].strip().strip('()')
     if re.search(r'(?:五|5)日', qualifier): return False
     text = unicodedata.normalize('NFKC', qualifier + ' ' + description).lower().replace(' ', '')
     # A statement that an unsupported label is *not* supported is not a request for it.
-    text = re.sub(r'(?:不支持|不使用|不采用|不要求)(?:五|5)日收益(?:率)?(?:标签)?', '', text)
+    text = re.sub(r'(?:不支持|不使用|不采用|不要求)(?:五|5)日(?:收益(?:率)?(?:标签)?|标签)', '', text)
     # The supported interval may appear inside a longer natural-language description.
-    text = re.sub(r't\+1(?:日)?收盘(?:价)?(?:至|到|[-~—])t\+2(?:日)?收盘(?:价)?(?:的)?(?:单日|一日|1日|1个交易日)收益(?:率)?(?:标签)?', '', text)
+    text = re.sub(r't\+1(?:日)?收盘(?:价)?(?:至|到|[-~—])t\+2(?:日)?收盘(?:价)?(?:(?:的)?(?:单日|一日|1日|1个交易日)收益(?:率)?(?:标签)?)?', '', text)
+    text = re.sub(r'\$?close_\{?t\+2\}?/\$?close_\{?t\+1\}?-1(?![\d.])', '', text)
     unspecified = any(term in text for term in ('持有期未指定', '持有期待确认', '周期未指定', '周期待确认', '期限未指定', '期限待确认'))
     if unspecified:
         text = re.sub(r'(?:例如|比如|举例).*?(?=但|却|仍|要求|必须|[;；。.!！？?]|$)', '', text)
@@ -108,13 +115,18 @@ class QlibPreparationBackend:
             del model
             from qlib.contrib.data.loader import Alpha158DL
             expressions, names = Alpha158DL.get_feature_config({"kbar":{}, "price":{"windows":[0],"feature":["OPEN","HIGH","LOW"]}, "rolling":{"windows":[5,10,20,60],"include":["ROC","MA"]}})
-            if len(names) != 20: raise RuntimeError("Alpha158 feature count mismatch")
         except Exception:
             model_status, model_detail = "FAILED", "模型库或 Qlib 不可用，请检查后端依赖。"
 
+        baseline = settings.baseline_factors if settings.baseline_factors is not None else builtins()
+        if not baseline: raise ValueError('对照组至少需要一个因子')
+        for factor in baseline:
+            validate_factor(factor['name'], factor['expression'], factor['required_fields'], asset_type)
+        names = [f['name'] for f in baseline]
+        expressions = [f['expression'] for f in baseline]
         fieldsets = []
         for name, expr in zip(names, expressions):
-            fieldsets.append((name, "基础因子", sorted(set(re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", expr))), expr))
+            fieldsets.append((name, "对照因子", sorted(set(re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", expr))), expr))
         for factor in inp.hypothesis.factor_specifications:
             # Only factor-specific declarations and fields in its expression belong to this factor.
             fields = sorted({canonical(f, asset_type) for f in factor.required_fields} | {f.lower() for f in re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", factor.qlib_expression or "")})
@@ -224,5 +236,5 @@ class QlibPreparationBackend:
                 checked_requirements.append(PreparedRequirement(name=name, kind="field" if field in supported else "unknown", status="READY" if is_ready else "MISSING", detail="字段已通过抽样检查" if is_ready else "该数据未提供或无法确认"))
         missing_global = [item.name for item in checked_requirements if item.status != "READY"]
         if missing_global: data_detail += " 未就绪的共同数据需求：" + "、".join(missing_global) + "。"
-        ready = model_status == "READY" and len(names) == 20 and bool(factors) and all(f.status == "READY" for f in factors) and bool(field_ok) and all(field_ok.values()) and not missing_global
+        ready = model_status == "READY" and bool(names) and bool(factors) and all(f.status == "READY" for f in factors) and bool(field_ok) and all(field_ok.values()) and not missing_global
         return PreparationOutput(factor_names=[f.name for f in factors], required_data=sorted(all_fields), notes=["新因子及其数据需求由模型提出，仍需人工确认。", "未执行模型训练、因子计算或回测。"], status="READY" if ready else "FAILED", model_status=model_status, model_detail=model_detail, data_status="READY" if all(field_ok.values()) and bool(field_ok) and not missing_global else "MISSING", data_detail=data_detail, factors=factors, requirements=checked_requirements, settings=settings)

@@ -28,7 +28,6 @@ def main():
 
     import qlib
     from qlib.data import D
-    from qlib.contrib.data.loader import Alpha158DL
     from qlib.data.dataset import DatasetH
     from qlib.data.dataset.handler import DataHandlerLP
     from qlib.data.dataset.loader import QlibDataLoader
@@ -43,7 +42,12 @@ def main():
     tracking = DATA_ROOT / "mlruns"
     tracking.mkdir(parents=True, exist_ok=True)
     qlib.init(provider_uri=str(data_dir), region="cn", kernels=1, feature_provider=feature_provider_config(feature_root), exp_manager={"class":"MLflowExpManager", "module_path":"qlib.workflow.expm", "kwargs":{"uri":tracking.as_uri(),"default_exp_name":"research"}})
-    base_expr, base_names = Alpha158DL.get_feature_config({"kbar":{}, "price":{"windows":[0],"feature":["OPEN","HIGH","LOW"]}, "rolling":{"windows":[5,10,20,60],"include":["ROC","MA"]}})
+    from app.services.factor_library import builtins, validate_factor
+    baseline = settings.baseline_factors if settings.baseline_factors is not None else builtins()
+    if not baseline: raise ValueError('对照组至少需要一个因子')
+    for factor in baseline: validate_factor(factor['name'], factor['expression'], factor['required_fields'], settings.asset_type)
+    base_expr = [factor['expression'] for factor in baseline]
+    base_names = [f'BASE_{i+1}' for i in range(len(baseline))]
     # Label uses prices t+1 and t+2. Purge the last two trading days of every split.
     def purged_end(start, end):
         dates = D.calendar(start_time=str(start), end_time=str(end), freq="day")

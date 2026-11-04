@@ -9,6 +9,8 @@ from app.modules.hypothesis.contracts import HypothesisOutput
 
 class PreparationSettings(Contract):
     asset_type: Literal['stock', 'future'] = 'stock'
+    baseline_factor_ids: list[str] | None = None
+    baseline_factors: list[dict] | None = None
     model: Literal["LightGBM", "XGBoost", "LinearModel", "MLP"] = "LightGBM"
     market: Literal["csi300", "csi500", "all", "main_dev"] = "csi300"
     instrument_limit: int | None = Field(default=None, ge=1, le=3000)

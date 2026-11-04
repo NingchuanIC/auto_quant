@@ -102,14 +102,17 @@ class LLMReflection(ReflectionModule):
         self.gateway = gateway
 
     async def execute(self, input_data: ReflectionInput, context: ExecutionContext) -> ReflectionOutput:
+        baseline = input_data.experiment_settings.get('baseline_factors')
+        baseline_names = [f['name'] for f in baseline] if baseline is not None else None
         evidence = {'hypothesis_description': input_data.hypothesis.hypothesis_description if input_data.hypothesis else None,
-                    'group_definitions': {'control': '只使用20个基础因子，不包含本轮或上一轮新因子',
-                                          'experiment': '20个基础因子加本轮新因子'},
+                    'group_definitions': {'control': '使用本轮选择的对照因子，不包含本轮实验新增因子',
+                                          'experiment': '相同对照因子加本轮新因子'},
+                    'control_factors': baseline_names,
                     'groups': input_data.evaluation.groups,
                     'metadata': input_data.evaluation.metadata,
                     'warnings': input_data.evaluation.warnings}
         observation_system = ('你是量化研究助手。只观察给出的本轮实验组与对照组信号分析和回测结果，'
-                              'control 对照组仅有20个基础因子，不包含任何新因子；experiment 实验组是在基础因子上加入本轮新因子。'
+                              'control 对照组使用本轮选择的对照因子，不包含本轮实验新增因子；experiment 实验组是在相同对照因子上加入本轮新因子。'
                               '对照组不是上一轮、不是旧参数因子，也不是之前某个版本的因子；这里未提供跨轮比较数据，禁止声称跨轮结果。'
                               '比较实际提供的指标，说明支持或不支持假设的观察及数据局限。'
                               '不要推断未提供的结果、因果或提出新方案。仅返回 JSON：'
@@ -135,8 +138,8 @@ class LLMReflection(ReflectionModule):
         factors = {f.factor_id: f for f in input_data.factors if f.qlib_expression}
         if not factors: raise DeepSeekError('缺少本轮可执行的新因子，无法提出局部改进')
         # Only the actual factor fields are included. No feature catalog or experiment settings.
-        payload = {'group_definitions': {'control': '仅20个基础因子；不是上一轮的因子或旧参数版本',
-                                         'experiment': '20个基础因子加本轮所列新因子'},
+        payload = {'group_definitions': {'control': '本轮选择的对照因子；不是上一轮实验组或旧参数版本',
+                                         'experiment': '相同对照因子加本轮所列新因子'},
                    'factors': [{'factor_id': f.factor_id, 'factor_name': f.factor_name,
                                 'qlib_expression': f.qlib_expression,
                                 'required_fields': sorted({x.lower() for x in FIELD.findall(f.qlib_expression)})}
@@ -144,7 +147,7 @@ class LLMReflection(ReflectionModule):
                    'hypothesis_assessment': observation.hypothesis_assessment,
                    'groups': input_data.evaluation.groups}
         system = ('你是量化因子研究助手。结合本轮验证观察与实验结果，在所给新因子中选择一个做局部改进，'
-                  'control 是不含新因子的基础对照组，experiment 是加入当前新因子的实验组；两组不是当前参数与旧参数的对比。'
+                  'control 是不含本轮新增因子的对照组，experiment 是在相同对照因子上加入当前新因子的实验组；两组不是当前参数与旧参数的对比。'
                   '没有给出上一轮结果，不得声称不同轮次、不同窗口或不同版本之间已有表现差异，也不能把对照组标为旧因子。'
                   '必须改变原表达式中的恰好一处数值常数或一处算术/比较运算符，不能保持原表达式不变；'
                   '其他结构、字段和表达式写法保持不变，数值变化应小幅，不得新增字段、函数或大幅改变逻辑。'

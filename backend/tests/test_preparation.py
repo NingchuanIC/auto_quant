@@ -3,7 +3,7 @@ from pydantic import ValidationError
 from app.contracts.research import PreparationSettings, PreparationInput, DataRequirement
 from app.contracts.base import ExecutionContext
 from app.modules.hypothesis import HypothesisInput, MockHypothesis
-from app.integrations.qlib.preparation import QlibPreparationBackend, canonical, metadata_kind, label_uses_default
+from app.integrations.qlib.preparation import QlibPreparationBackend, canonical, metadata_kind, label_base, label_uses_default
 
 def test_dates_must_not_overlap():
     with pytest.raises(ValidationError):
@@ -35,6 +35,15 @@ def test_data_names_are_not_guessed():
     assert not label_uses_default('未来收益标签', '持有期未指定，例如1日，但仍要求5日收益')
     assert not label_uses_default('未来收益标签', 't+1收盘至t+5收盘的收益')
     assert not label_uses_default('未来收益标签（财务数据）', '数据要求')
+    assert label_uses_default('future_return_1d', '默认未来收益标签：t+1收盘至t+2收盘的单日收益，仅用于标签而非t时点特征；其他持有期未指定，当前系统不支持五日标签。')
+    assert not label_uses_default('future_return_1d', 't日收盘至t+1收盘的一日收益')
+    assert not label_uses_default('future_return_1d', 't+1收盘至t+2收盘的单日收益，并要求5日收益')
+    assert not label_uses_default('future_return_5d', '默认收益')
+    assert label_base('future_return_5d') == 'future return label'
+    assert label_uses_default('未来收益标签（t+1收盘至t+2收盘）', '用于评估因子预测能力的标签，按 close_{t+2}/close_{t+1}-1 构造；只作为评估标签，不得作为当前特征输入。当前系统默认仅支持该单日收益标签。')
+    assert not label_uses_default('未来收益标签（t+1收盘至t+5收盘）', '由收盘价计算')
+    assert not label_uses_default('未来收益标签（t+1收盘至t+2收盘）', '同时要求 t+1 收盘至 t+5 收盘的收益')
+    assert not label_uses_default('未来收益标签（t+1收盘至t+2收盘）', '按 close_{t+5}/close_{t+1}-1 构造')
 
 @pytest.mark.asyncio
 async def test_unavailable_dependency_reports_incomplete(monkeypatch, tmp_path):
@@ -108,6 +117,20 @@ async def test_instrument_list_is_checked_as_global_requirement(monkeypatch, tmp
     out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
     assert out.status == 'FAILED' and out.requirements[0].status == 'MISSING'
     assert '不支持五日' in out.requirements[0].detail
+
+    h.data_requirements = [DataRequirement(name='future_return_1d', description='默认未来收益标签：t+1收盘至t+2收盘的单日收益，仅用于标签而非t时点特征；其他持有期未指定，当前系统不支持五日标签。', frequency='day', source='由$close派生')]
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'READY' and out.requirements[0].kind == 'label'
+    h.data_requirements[0].name = 'future_return_5d'
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'FAILED' and out.requirements[0].kind == 'label' and out.requirements[0].status == 'MISSING'
+
+    h.data_requirements = [DataRequirement(name='未来收益标签（t+1收盘至t+2收盘）', description='用于评估因子预测能力的标签，按 close_{t+2}/close_{t+1}-1 构造；只作为评估标签，不得作为当前特征输入。当前系统默认仅支持该单日收益标签。', frequency='day', source='由$close派生')]
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'READY' and out.requirements[0].kind == 'label'
+    h.data_requirements[0].name = '未来收益标签（t+1收盘至t+5收盘）'
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    assert out.status == 'FAILED' and out.requirements[0].kind == 'label' and out.requirements[0].status == 'MISSING'
 
     # A future contract-universe requirement must be checked as a pool, not a feature.
     import json

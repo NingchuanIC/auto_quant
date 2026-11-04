@@ -74,6 +74,18 @@ async def test_api(monkeypatch):
         assert (await client.post(f'/api/runs/{run_id}/approval', json={'decision': 'ACCEPT'})).status_code == 409
         assert (await client.get('/api/runs/not-a-uuid')).status_code == 400
 
+
+@pytest.mark.asyncio
+async def test_built_frontend_is_served_without_shadowing_api():
+    from app.main import frontend_dist
+    if not (frontend_dist / 'index.html').is_file():
+        pytest.skip('frontend build is not present')
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+        page = await client.get('/')
+        assert page.status_code == 200 and '<div id="root">' in page.text
+        health = await client.get('/api/health')
+        assert health.status_code == 200 and health.json()['status'] == 'ok'
+
 @pytest.mark.asyncio
 async def test_automatic_runs_all_stages_without_interrupt():
     service = ResearchService(delay=0)

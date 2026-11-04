@@ -17,8 +17,9 @@ from app.modules.evaluation import RealEvaluation
 from app.integrations.qlib.evaluation import QlibEvaluationBackend
 
 class ResearchService:
-    def __init__(self, delay=0.12, real_preparation=False, real_experiment=False, real_evaluation=False, real_reflection=False, history_dir=None):
+    def __init__(self, delay=0.12, real_preparation=False, real_experiment=False, real_evaluation=False, real_reflection=False, history_dir=None, factor_library=None):
         self.events = InMemoryEventBus(limit=None)
+        self.factor_library = factor_library
         self.keys = {}
         self.experiment_backend = QlibExperimentBackend(self.events) if real_experiment else None
         # Keys stay in memory; the stage routers receive only a provider factory.
@@ -81,8 +82,13 @@ class ResearchService:
         request = request.strip() or "研究10日价格动量作为预测因子的效果"
         run_id = str(uuid4())
         state = {"asset_type": asset_type, "run_id": run_id, "thread_id": run_id, "user_request": request, "current_stage": "created", "run_status": "CREATED", "iteration_number": 1, "maximum_iterations": maximum_iterations, "approval_mode": approval_mode, "pending_approval": False, "outcome": None, "error": None, "artifact_refs": [], "module_details": {}}
+        if preparation_settings is not None:
+            data = preparation_settings.model_dump(mode="json")
+            if self.factor_library:
+                data['baseline_factors'] = self.factor_library.resolve(asset_type, data['baseline_factor_ids'])
+                data['baseline_factor_ids'] = [f['id'] for f in data['baseline_factors']]
+            state["preparation_settings"] = data
         self.runs[run_id] = state
-        if preparation_settings is not None: state["preparation_settings"] = preparation_settings.model_dump(mode="json")
         state["require_preparation_confirmation"] = require_preparation_confirmation
         state["experiment_settings_request"] = experiment_settings_request.strip()
         state['created_at'] = datetime.now(timezone.utc).isoformat()
@@ -135,14 +141,44 @@ class ResearchService:
             if settings.asset_type != state.get('asset_type', 'stock'): raise ValueError('不可更改研究类型')
             if state.get("run_status") != "WAITING_FOR_SETTINGS" or self.runs[run_id].get("resuming"):
                 raise RuntimeError("当前不能修改实验设置")
+            resolved = settings.model_dump(mode="json")
+            if self.factor_library:
+                previous = (state.get('preparation_settings') or {}).get('baseline_factors')
+                resolved['baseline_factors'] = self.factor_library.resolve(settings.asset_type, settings.baseline_factor_ids, previous=previous)
+                resolved['baseline_factor_ids'] = [f['id'] for f in resolved['baseline_factors']]
             self.runs[run_id]["resuming"] = True
             async def resume():
                 try:
-                    await self._invoke(run_id, Command(resume=settings.model_dump(mode="json")))
+                    await self._invoke(run_id, Command(resume=resolved))
                 finally:
                     self.runs[run_id]["resuming"] = False
             self.schedule(resume())
-            return {**state, "run_status": "RUNNING", "preparation_settings": settings.model_dump(mode="json")}
+            return {**state, "run_status": "RUNNING", "preparation_settings": resolved}
+    async def save_iteration_factor(self, run_id, iteration, factor_id):
+        if not self.factor_library: raise RuntimeError('因子库不可用')
+        initial = self.require(run_id)
+        if run_id in self.archived or initial.get('run_status') == 'FAILED':
+            state = initial
+        else:
+            snapshot = await self.graph.aget_state({'configurable': {'thread_id': run_id}})
+            state = snapshot.values or initial
+        if iteration == state.get('iteration_number'):
+            details = state.get('module_details', {})
+        else:
+            entry = next ( (entry for entry in state.get('iteration_history', []) if entry.get('iteration_number') == iteration), None)
+            if not entry: raise KeyError('迭代不存在')
+            details = entry.get('module_details', {})
+        if not details.get('evaluation') or not details.get('reflection'):
+            raise RuntimeError('本轮尚未完成评估与反思')
+        factors = details.get('hypothesis', {}).get('output', {}).get('factor_specifications', [])
+        factor = next((f for f in factors if f.get('factor_id') == factor_id), None)
+        if not factor or factor.get('implementation_type') != 'QLIB_EXPRESSION' or not factor.get('qlib_expression'):
+            raise ValueError('未找到本轮可执行因子')
+        from app.integrations.qlib.preparation import canonical
+        asset_type = state.get('asset_type', 'stock')
+        return self.factor_library.add(asset_type=asset_type, category='research', name=factor['factor_name'],
+            expression=factor['qlib_expression'], required_fields=[canonical(f, asset_type) for f in factor['required_fields']], description=factor.get('description', ''),
+            source=f'研究 {run_id} · 第 {iteration} 轮 · 因子 {factor_id}', research_key=f'{run_id}:{iteration}:{factor_id}', specification=factor)
     def stop_training(self, run_id):
         self.require(run_id)
         if not self.experiment_backend: raise RuntimeError("当前没有可停止的训练")

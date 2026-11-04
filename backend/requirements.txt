@@ -8,5 +8,6 @@ pytest-asyncio>=0.23,<2
 pyqlib==0.9.7
 lightgbm>=4,<5
 xgboost>=2,<4
+torch>=2,<3
 numpy<2
 pandas<3

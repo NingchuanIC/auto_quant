@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { api, type ApprovalMode, type AssetType, type Decision, type Event, type Run } from './api';
-import { FactorCards } from './FactorCards';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { api, type ApprovalMode, type AssetType, type Decision, type Event, type PreparationSettings, type Run } from './api';
 import { Experiment } from './Experiment';
-import { Evaluation } from './Evaluation';
 import { Reflection } from './Reflection';
 import { PreparationCards, PreparationSettingsForm, defaultSettings, pendingPreparation } from './Preparation';
 import { AvailableFeatures } from './AvailableFeatures';
 import { AssetSelector } from './AssetSelector';
+import { FactorSandbox } from './FactorSandbox';
+import { BaselinePicker } from './BaselinePicker';
+import { SaveIterationFactors } from './SaveIterationFactors';
+
+const FactorCards = lazy(() => import('./FactorCards').then(module => ({default: module.FactorCards})));
+const Evaluation = lazy(() => import('./Evaluation').then(module => ({default: module.Evaluation})));
 
 const stages = [
   { id: 'hypothesis', name: '研究假设', description: '将研究想法整理为结构化假设。' },
@@ -51,7 +55,7 @@ export default function App() {
   const [iterationChoice, setIterationChoice] = useState<'3' | '5' | 'custom'>('3');
   const [events, setEvents] = useState<Event[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [featuresPage, setFeaturesPage] = useState(() => window.location.hash === '#features');
+  const [page, setPage] = useState(() => window.location.hash);
   const [assetType, setAssetType] = useState<AssetType>('stock');
   const [text, setText] = useState('');
   const [settingsText, setSettingsText] = useState('');
@@ -63,16 +67,20 @@ export default function App() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const manuallySelected = useRef(false);
+  const settingsDrafts = useRef<Record<string, PreparationSettings>>({});
   const archivedIteration = liveRun?.iteration_history?.find(item => item.iteration_number === viewIteration);
   const run: Run | null = liveRun && archivedIteration ? {...liveRun, iteration_number:archivedIteration.iteration_number, user_request:archivedIteration.request, iteration_request:archivedIteration.request, module_details:archivedIteration.module_details, preparation_settings:archivedIteration.preparation_settings, pending_approval:false, run_status:'COMPLETED'} : liveRun;
   const runId = liveRun?.run_id;
 
   useEffect(() => {
-    if (run?.run_status === 'WAITING_FOR_SETTINGS' && run.preparation_settings) setSettings(run.preparation_settings);
+    if (run?.run_status === 'WAITING_FOR_SETTINGS' && run.preparation_settings) {
+      const key = `${run.run_id}:${run.iteration_number}`;
+      setSettings(settingsDrafts.current[key] ?? {...run.preparation_settings, baseline_factor_ids: []});
+    }
   }, [runId, run?.iteration_number, run?.run_status]);
 
   useEffect(() => {
-    const update = () => setFeaturesPage(window.location.hash === '#features');
+    const update = () => setPage(window.location.hash);
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
@@ -108,6 +116,7 @@ export default function App() {
       if (!health.preparation_settings_confirmation) throw new Error('后端尚未更新，请在当前研究结束后重启后端。');
       if (!health.iteration_workflow) throw new Error('迭代功能尚未加载，请在当前研究结束后重启后端。');
       if (!health.separate_hypothesis_settings) throw new Error('新输入方式尚未加载，请在当前研究结束后重启后端。');
+      if (!health.factor_sandbox) throw new Error('因子沙盒尚未加载，请在当前研究结束后重启后端。');
       if (assetType === 'future' && !health.asset_types?.includes('future')) throw new Error('后端尚未加载期货适配，请在当前研究结束后重启后端。');
       const next = await api.start(text.trim(), settingsText.trim(), apiKey.trim(), approvalMode, assetType === 'future' ? {...defaultSettings, asset_type:'future', market:'main_dev'} : defaultSettings, approvalMode === 'auto' ? iterationCount : 1, assetType);
       const updated = [{ id: next.run_id, request: next.user_request, asset_type: next.asset_type, createdAt: new Date().toISOString() }, ...history];
@@ -131,7 +140,7 @@ export default function App() {
   async function confirmSettings() {
     if (!run || busy) return;
     setBusy(true); setError('');
-    try { setRun(await api.configure(run.run_id, settings)); }
+    try { const next = await api.configure(run.run_id, settings); delete settingsDrafts.current[`${run.run_id}:${run.iteration_number}`]; setRun(next); }
     catch (e) { setError(e instanceof Error ? `实验设置无法提交：${e.message}` : '实验设置无法提交，请重试。'); }
     finally { setBusy(false); }
   }
@@ -150,14 +159,18 @@ export default function App() {
   const detail = run?.module_details?.[selected];
   const state = stageStatus(selected);
   const stateLabel = { success:'处理成功', running:'处理中', failed:'处理失败', pending:'等待处理', cancelled:'已停止' };
+  function updateSettings(value: PreparationSettings) {
+    if (run?.run_status === 'WAITING_FOR_SETTINGS') settingsDrafts.current[`${run.run_id}:${run.iteration_number}`] = value;
+    setSettings(value);
+  }
 
   return <div className="app">
     <header><div className="brand"><span className="brand-icon">◈</span><strong>量化研究工作台</strong></div><span className="mock-pill">假设解析 · DeepSeek</span></header>
-    {!run ? featuresPage ? <AvailableFeatures /> : <main className="home"><div className="home-content">
+    {!run ? page === '#features' ? <AvailableFeatures /> : page === '#factors' ? <FactorSandbox /> : <main className="home"><div className="home-content">
       <div className="intro-icon">✳</div><h1>开始一项新研究</h1><p className="subtitle">输入你的研究想法，系统将按步骤处理并展示每个阶段的结果。</p>
       <div className="start-card"><AssetSelector value={assetType} onChange={setAssetType} /><label htmlFor="request">研究假设（可选）</label><textarea id="request" value={text} onChange={e => setText(e.target.value)} placeholder="例如：研究10日价格动量作为预测因子的效果；留空使用此示例。" /><label htmlFor="settings-request" className="key-label">实验设置（可选）</label><textarea id="settings-request" value={settingsText} onChange={e => setSettingsText(e.target.value)} placeholder="例如：使用 XGBoost，股票池选择中证500。" /><p className="settings-hint">{assetType === 'future' ? '留空时使用 LightGBM、期货主力开发池及默认日期。' : '留空时使用默认设置：LightGBM、沪深300及默认训练、验证和测试区间。'}</p><label htmlFor="api-key" className="key-label">DeepSeek API Key</label><input id="api-key" className="key-input" type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="输入 DeepSeek API Key" /><fieldset className="approval-options"><legend>审批方式</legend><label><input type="radio" name="approval-mode" checked={approvalMode === 'auto'} onChange={() => setApprovalMode('auto')} /> 自动审批</label><label><input type="radio" name="approval-mode" checked={approvalMode === 'manual'} onChange={() => setApprovalMode('manual')} /> 人工审批</label></fieldset>{approvalMode === 'auto' && <fieldset className="iteration-options"><legend>自动迭代次数</legend>{[3,5].map(n=><label key={n}><input type="radio" checked={iterationChoice===String(n)} onChange={()=>{setIterationChoice(n===3?'3':'5');setIterationCount(n)}}/>{n} 次</label>)}<label><input type="radio" checked={iterationChoice==='custom'} onChange={()=>{setIterationChoice('custom');setIterationCount(2)}}/>自定义</label>{iterationChoice==='custom' && <input aria-label="自定义迭代次数" type="number" min="1" max="100" value={iterationCount} onChange={e=>setIterationCount(Number(e.target.value))}/>}</fieldset>}<div className="start-footer"><span>假设和结果摘要会发送至 DeepSeek；{assetType === 'future' ? '期货结果为研究性模拟。' : '实验使用 Qlib 股票数据。'}</span><button className="primary" disabled={busy || !apiKey.trim() || (approvalMode === 'auto' && (!Number.isInteger(iterationCount) || iterationCount<1 || iterationCount>100))} onClick={start}>开始新研究 <span>→</span></button></div></div>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="available-features"><a className="features-toggle" href="#features"><span>◫</span> 查看可用 Feature <span className="features-toggle-arrow">查看 →</span></a></div>
+      <div className="available-features"><a className="features-toggle" href="#factors"><span>◇</span> 因子沙盒 <span className="features-toggle-arrow">查看 →</span></a><a className="features-toggle" href="#features"><span>◫</span> 查看可用 Feature <span className="features-toggle-arrow">查看 →</span></a></div>
       <section className="history"><div className="section-heading"><div><h2>历史研究</h2><p>查看已保存的研究过程。</p></div><span>{history.length} 项</span></div>
         {history.length === 0 ? <div className="history-empty">还没有研究记录</div> : <div className="history-list">{history.map(item => <button className="history-item" key={item.id} onClick={() => openHistory(item)} disabled={busy}><span className="history-icon" aria-hidden="true">{item.asset_type === 'future' ? '◆' : '▥'}</span><span className="history-info"><strong>{item.request}</strong><small>{item.asset_type === 'future' ? '期货因子研究' : '股票因子研究'} · </small><small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small></span><span className="arrow">→</span></button>)}</div>}
       </section>
@@ -167,16 +180,16 @@ export default function App() {
         {run.run_status === 'FAILED' && <div className="failure-notice" role="alert"><strong>研究处理失败</strong><p>{run.error || '未收到详细错误信息，请重试。'}</p></div>}
         {selected === 'preparation' && <section className="preparation-settings-card">
           <div className="factor-heading"><div><h2>实验设置</h2><p>{run.run_status === 'WAITING_FOR_SETTINGS' ? '选择实验模型与参数，确认后开始准备。' : '本轮实验使用的模型与参数。'}</p></div></div>
-          <fieldset disabled={run.run_status !== 'WAITING_FOR_SETTINGS' || busy}><PreparationSettingsForm value={run.run_status === 'WAITING_FOR_SETTINGS' ? settings : (run.preparation_settings ?? settings)} onChange={setSettings} /></fieldset>
+          <BaselinePicker value={run.run_status === 'WAITING_FOR_SETTINGS' ? settings : (run.preparation_settings ?? settings)} onChange={updateSettings} disabled={run.run_status !== 'WAITING_FOR_SETTINGS' || busy} /><fieldset disabled={run.run_status !== 'WAITING_FOR_SETTINGS' || busy}><PreparationSettingsForm value={run.run_status === 'WAITING_FOR_SETTINGS' ? settings : (run.preparation_settings ?? settings)} onChange={updateSettings} /></fieldset>
           {detail && <p className="model-readiness">{(detail.output as {model_detail?:string}).model_detail}</p>}
-          {run.run_status === 'WAITING_FOR_SETTINGS' && <div className="actions"><button className="primary" disabled={busy} onClick={confirmSettings}>确认设置并开始准备</button></div>}
+          {run.run_status === 'WAITING_FOR_SETTINGS' && <div className="actions"><button className="primary" disabled={busy || !settings.baseline_factor_ids?.length} onClick={confirmSettings}>确认设置并开始准备</button></div>}
         </section>}
         {selected === 'experiment' && <Experiment run={run} events={events} />}
-        {selected === 'evaluation' && <Evaluation run={run} running={state === 'running'} />}
-        {selected === 'reflection' && <Reflection run={run} />}
+        {selected === 'evaluation' && <Suspense fallback={<div className="waiting-card">正在加载评估页面…</div>}><Evaluation run={run} running={state === 'running'} /></Suspense>}
+        {selected === 'reflection' && <><Reflection run={run} /><SaveIterationFactors run={run} /></>}
         {!detail && selected === 'preparation' && state === 'running' && <PreparationCards value={pendingPreparation(run.module_details?.hypothesis?.output, run.preparation_settings ?? settings)} />}
         {!['experiment','evaluation','reflection'].includes(selected) && (detail ? <>
-          {selected === 'hypothesis' && <FactorCards value={detail.output} />}
+          {selected === 'hypothesis' && <Suspense fallback={<div className="waiting-card">正在加载因子详情…</div>}><FactorCards value={detail.output} /></Suspense>}
           {selected === 'preparation' && <PreparationCards value={detail.output} />}
           <details className="detail-card detail-collapsible"><summary><span><strong>详细信息</strong><small>查看输入、输出和执行信息</small></span><span className="details-toggle">展开 <b>⌄</b></span></summary><div className="detail-content"><section className="detail-section"><h3>研究内容</h3><p>{run.iteration_request || run.user_request}</p></section><div className="detail-source"><span className="mock-badge">{selected === 'hypothesis' && (detail.metadata as {mode?: string}).mode === 'DEEPSEEK' ? 'DeepSeek 生成' : selected === 'preparation' && (detail.metadata as {mode?: string}).mode === 'REAL' ? '实际准备' : '模拟结果'}</span></div>{(['input','output','metadata'] as const).map(key => <section className="detail-section" key={key}><h3>{{input:'输入',output:'输出',metadata:'执行信息'}[key]}</h3>{displayValue(detail[key])}</section>)}</div></details>
         </> : selected === 'preparation' && run.run_status === 'WAITING_FOR_SETTINGS' ? null : <div className="waiting-card"><span>{state === 'failed' ? '!' : '◷'}</span><h3>{state === 'failed' ? '此阶段未能完成' : state === 'running' ? '正在处理这个阶段' : '等待前面的阶段完成'}</h3><p>{state === 'failed' ? '请根据上方错误信息调整后，返回开始页面重试。' : '完成后，处理结果会自动显示在这里。'}</p></div>)}
