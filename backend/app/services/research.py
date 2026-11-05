@@ -15,22 +15,26 @@ from app.integrations.qlib.experiment import QlibExperimentBackend
 from app.modules.experiment import RealExperiment
 from app.modules.evaluation import RealEvaluation
 from app.integrations.qlib.evaluation import QlibEvaluationBackend
+from app.services.compute_queue import QueuedModule
 
 class ResearchService:
-    def __init__(self, delay=0.12, real_preparation=False, real_experiment=False, real_evaluation=False, real_reflection=False, history_dir=None, factor_library=None):
+    def __init__(self, delay=0.12, real_preparation=False, real_experiment=False, real_evaluation=False, real_reflection=False, history_dir=None, factor_library=None, compute_queue=None):
         self.events = InMemoryEventBus(limit=None)
         self.factor_library = factor_library
         self.keys = {}
         self.experiment_backend = QlibExperimentBackend(self.events) if real_experiment else None
+        self.evaluation_backend = QlibEvaluationBackend(self.events) if real_evaluation else None
+        self.compute_queue = compute_queue
+        def queued(module): return QueuedModule(module, compute_queue) if compute_queue and module else module
         # Keys stay in memory; the stage routers receive only a provider factory.
         provider_factory = lambda key: DeepSeekProvider(key)
         self.graph = build_graph(
             self.events,
             delay=delay,
             hypothesis_module=HypothesisRouter(self.events, self.keys, provider_factory),
-            preparation_module=RealPreparation(QlibPreparationBackend(self.events)) if real_preparation else None,
-            experiment_module=RealExperiment(self.experiment_backend) if self.experiment_backend else None,
-            evaluation_module=RealEvaluation(QlibEvaluationBackend(self.events)) if real_evaluation else None,
+            preparation_module=queued(RealPreparation(QlibPreparationBackend(self.events))) if real_preparation else None,
+            experiment_module=queued(RealExperiment(self.experiment_backend)) if self.experiment_backend else None,
+            evaluation_module=queued(RealEvaluation(self.evaluation_backend)) if self.evaluation_backend else None,
             reflection_module=ReflectionRouter(self.events, self.keys, provider_factory) if real_reflection else None,
             save_snapshot=self.save_history,
         )
@@ -116,7 +120,8 @@ class ResearchService:
         snapshot = await self.graph.aget_state({"configurable": {"thread_id": run_id}})
         result = snapshot.values or initial
         self.save_history(result)
-        return result
+        position = self.compute_queue.position(run_id) if self.compute_queue else None
+        return {**result, 'run_status': 'QUEUED', 'queue_position': position} if position else result
     async def approve(self, run_id, decision, feedback=None):
         self.require(run_id)
         if run_id in self.archived: raise RuntimeError('历史研究无法继续审批')
@@ -181,5 +186,7 @@ class ResearchService:
             source=f'研究 {run_id} · 第 {iteration} 轮 · 因子 {factor_id}', research_key=f'{run_id}:{iteration}:{factor_id}', specification=factor)
     def stop_training(self, run_id):
         self.require(run_id)
+        if self.compute_queue and self.compute_queue.cancel_waiting(run_id): return
+        if self.evaluation_backend and self.evaluation_backend.stop(run_id): return
         if not self.experiment_backend: raise RuntimeError("当前没有可停止的训练")
         self.experiment_backend.stop(run_id)

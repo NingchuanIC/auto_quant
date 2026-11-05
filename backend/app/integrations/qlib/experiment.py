@@ -6,6 +6,7 @@ from pathlib import Path
 from app.contracts.base import ArtifactReference
 from app.contracts.research import ExperimentInput, ExperimentOutput
 from app.integrations.qlib.expressions import UnsafeExpression, validate_expression
+from app.services.worker_job import protect
 
 class ExperimentError(Exception): pass
 class ExperimentCancelled(Exception): pass
@@ -36,6 +37,7 @@ class QlibExperimentBackend:
                     raise ExperimentError(f"因子 {factor.factor_name} 的表达式字段未全部通过实验准备检查")
         except UnsafeExpression as exc: raise ExperimentError(str(exc)) from None
         process = await asyncio.create_subprocess_exec(sys.executable, "-u", "-m", "app.integrations.qlib.train_worker", cwd=str(Path(__file__).resolve().parents[3]), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        await protect(process)
         self.processes[context.run_id] = process
         try:
             process.stdin.write((inp.model_dump_json() + "\n").encode("utf-8"))
@@ -66,5 +68,9 @@ class QlibExperimentBackend:
             primary = groups[-1]
             return ExperimentOutput(experiment_ref=ref(primary,"experiment", ""), recorder_ref=ref(primary,"recorder", ""), model_artifact=ref(primary,"model","model.pkl"), dataset_config_artifact=ref(primary,"dataset_config","dataset_config.pkl"), prediction_artifact=ref(primary,"predictions","pred.pkl"), label_artifact=ref(primary,"labels","label.pkl"), training_metadata={"model":inp.preparation.settings.model, "tracking_uri":result["tracking_uri"], "segments":result["segments"], "settings":inp.preparation.settings.model_dump(mode="json"), "trained":True}, execution_status="COMPLETED", group_results=groups)
         finally:
+            if process.returncode is None:
+                try: process.kill()
+                except ProcessLookupError: pass
+                await process.wait()
             self.processes.pop(context.run_id, None)
             self.cancelled.discard(context.run_id)

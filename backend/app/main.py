@@ -1,10 +1,13 @@
 import asyncio
 import json
+import os
+import ipaddress
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse, JSONResponse
+from fastapi.responses import StreamingResponse, JSONResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, SecretStr
 from app.services.research import ResearchService
@@ -13,10 +16,108 @@ from app.contracts.research import PreparationSettings
 from app.integrations.qlib.preparation import DATA_ROOT
 from app.integrations.qlib.feature_catalog import list_available_features
 
-app = FastAPI(title="Quant Research Agent", version="0.1.0")
+TRIAL_MODE = os.environ.get('QUANT_TRIAL_MODE') == '1'
+app = FastAPI(title="Quant Research Agent", version="0.1.0", docs_url=None if TRIAL_MODE else '/docs', redoc_url=None if TRIAL_MODE else '/redoc', openapi_url=None if TRIAL_MODE else '/openapi.json')
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST", "DELETE"], allow_headers=["*"])
 factor_library = FactorLibrary()
 service = ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True, history_dir=DATA_ROOT.parent / 'cache' / 'research', factor_library=factor_library)
+
+if TRIAL_MODE:
+    from app.services.trial_auth import TrialAuth
+    from app.services.compute_queue import ComputeQueue
+    trial_root = DATA_ROOT.parent / 'cache' / 'trial'
+    trial_auth = TrialAuth(trial_root / 'users.json')
+    compute_queue = ComputeQueue()
+    trial_services = {}
+    current_service = ContextVar('trial_service')
+    current_library = ContextVar('trial_library')
+    instance_lock = None
+
+    @app.on_event('startup')
+    async def lock_trial_instance():
+        global instance_lock
+        if os.name != 'nt': raise RuntimeError('试用版仅支持 Windows 本机运行')
+        import msvcrt
+        trial_root.mkdir(parents=True, exist_ok=True)
+        instance_lock = open(trial_root / 'server.lock', 'a+b')
+        instance_lock.seek(0)
+        try: msvcrt.locking(instance_lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            instance_lock.close()
+            instance_lock = None
+            raise RuntimeError('已有试用服务运行，不能启动第二个计算队列') from None
+
+    @app.on_event('shutdown')
+    async def unlock_trial_instance():
+        global instance_lock
+        if instance_lock:
+            instance_lock.close()
+            instance_lock = None
+
+    class ContextProxy:
+        def __init__(self, context): self.context = context
+        def __getattr__(self, name): return getattr(self.context.get(), name)
+
+    def get_trial_service(username):
+        if username not in trial_services:
+            root = trial_root / 'accounts' / username
+            library = FactorLibrary(root / 'factors.sqlite3')
+            trial_services[username] = (ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True, history_dir=root / 'research', factor_library=library, compute_queue=compute_queue), library)
+        return trial_services[username]
+
+    service, factor_library = ContextProxy(current_service), ContextProxy(current_library)
+
+    LOGIN_PAGE = (Path(__file__).resolve().parent / 'templates' / 'trial_login.html').read_text(encoding='utf-8')
+
+    @app.middleware('http')
+    async def trial_guard(request: Request, call_next):
+        if request.method not in ('GET', 'HEAD', 'OPTIONS'):
+            length = request.headers.get('content-length', '0' if request.method == 'DELETE' else '')
+            if request.headers.get('transfer-encoding') or not length.isdigit() or int(length) > 32768:
+                return JSONResponse({'error': {'message': '请求长度无效或过大'}}, status_code=413)
+            origin = request.headers.get('origin', '')
+            host = request.headers.get('host', '')
+            try:
+                loopback_client = bool(request.client and ipaddress.ip_address(request.client.host).is_loopback)
+            except ValueError:
+                loopback_client = False
+            local_http = (request.url.scheme == 'http' and loopback_client
+                          and request.url.hostname in ('localhost', '127.0.0.1', '::1')
+                          and origin == 'http://' + host)
+            if origin != 'https://' + host and not local_http:
+                return JSONResponse({'error': {'message': '请求来源无效'}}, status_code=403)
+        if request.url.path == '/api/session' and request.method == 'POST':
+            try:
+                body = await request.json()
+                token = trial_auth.login(body.get('username'), body.get('password'))
+            except (ValueError, TypeError, AttributeError): token = None
+            if not token: return JSONResponse({'error': {'message': '登录失败'}}, status_code=401)
+            response = JSONResponse({'ok': True})
+            response.set_cookie('__Host-quant_session', token, secure=True, httponly=True, samesite='strict', path='/', max_age=43200)
+            response.headers['Cache-Control'] = 'no-store'
+            return response
+        username = trial_auth.identify(request.cookies.get('__Host-quant_session', ''))
+        if not username:
+            if request.url.path == '/' and request.method == 'GET': return HTMLResponse(LOGIN_PAGE, headers={'Cache-Control':'no-store'})
+            return JSONResponse({'error': {'message': '请先登录'}}, status_code=401, headers={'Cache-Control':'no-store'})
+        if request.url.path == '/api/session' and request.method == 'GET':
+            return JSONResponse({'username': username}, headers={'Cache-Control':'no-store'})
+        if request.url.path == '/api/session' and request.method == 'DELETE':
+            trial_auth.sessions.pop(request.cookies.get('__Host-quant_session', ''), None)
+            response = JSONResponse({'ok': True})
+            response.delete_cookie('__Host-quant_session', path='/', secure=True, httponly=True, samesite='strict')
+            return response
+        selected_service, selected_library = get_trial_service(username)
+        service_token = current_service.set(selected_service)
+        library_token = current_library.set(selected_library)
+        try:
+            response = await call_next(request)
+            response.headers['Cache-Control'] = 'no-store'
+            response.headers['X-Content-Type-Options'] = 'nosniff'
+            return response
+        finally:
+            current_library.reset(library_token)
+            current_service.reset(service_token)
 
 class StartRun(BaseModel):
     asset_type: Literal['stock', 'future'] = 'stock'
@@ -76,6 +177,12 @@ async def save_iteration_factor(run_id: str, iteration: int, body: SaveIteration
     return {'id': await service.save_iteration_factor(run_id, iteration, body.factor_id)}
 @app.post("/api/runs", status_code=201)
 async def create_run(body: StartRun):
+    if TRIAL_MODE:
+        if body.maximum_iterations > 5: raise ValueError('试用版最多进行 5 轮迭代')
+        for existing_id in list(service.runs):
+            existing = await service.state(existing_id)
+            if existing.get('run_status') not in ('COMPLETED', 'FAILED', 'CANCELLED'):
+                raise RuntimeError('每个账号同时只能有一项未完成研究')
     key = body.deepseek_api_key.get_secret_value().strip() if body.deepseek_api_key else None
     if body.deepseek_api_key and not key: raise ValueError("API Key 不能为空")
     if body.preparation_settings.asset_type != body.asset_type: raise ValueError('研究类型与实验设置不一致')
@@ -123,18 +230,22 @@ async def stop_training(run_id: str):
 @app.get("/api/runs/{run_id}/stream")
 async def stream(run_id: str, request: Request, after: int = 0):
     service.require(run_id)
+    stream_service = current_service.get() if TRIAL_MODE else service
+    stream_token = request.cookies.get('__Host-quant_session', '') if TRIAL_MODE else None
+    stream_user = trial_auth.identify(stream_token) if TRIAL_MODE else None
     try: cursor = max(after, int(request.headers.get("last-event-id", "0")))
     except ValueError: raise ValueError("Invalid Last-Event-ID")
     async def generate():
         nonlocal cursor
         while not await request.is_disconnected():
-            condition = service.events.conditions[run_id]
+            if TRIAL_MODE and trial_auth.identify(stream_token) != stream_user: break
+            condition = stream_service.events.conditions[run_id]
             condition.clear()
-            retained = service.events.replay(run_id)
+            retained = stream_service.events.replay(run_id)
             if retained and cursor and cursor < retained[0].sequence - 1:
                 yield f"event: replay_gap\ndata: {json.dumps({'oldest_sequence': retained[0].sequence})}\n\n"
                 cursor = retained[0].sequence - 1
-            for event in service.events.replay(run_id, cursor):
+            for event in stream_service.events.replay(run_id, cursor):
                 cursor = event.sequence
                 yield f"id: {cursor}\ndata: {event.model_dump_json()}\n\n"
             try: await asyncio.wait_for(condition.wait(), timeout=15)
