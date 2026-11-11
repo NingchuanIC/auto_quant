@@ -1,4 +1,17 @@
 export type ApprovalMode = 'auto' | 'manual';
+export type ChatMessage = {id:string;role:'user'|'assistant';content:string;created_at:string;reasoning?:string|null;tools?:{name:string;status:string}[];references?:string[]};
+export type Conversation = {id:string;run_id:string|null;messages:ChatMessage[];pending_turns?:string[]};
+export type ChatInteraction = {type:'none'|'decision'|'experiment_settings'|'stop';run_id?:string;iteration?:number;revision?:string;stage?:string;decisions?:Decision[];settings?:PreparationSettings;factors?:LibraryFactor[];label?:string;label_description?:string;blocked_reason?:string;schema?:{properties:Record<string,{type?:string;enum?:string[];minimum?:number;maximum?:number;exclusiveMinimum?:number;format?:string}>};market_options?:string[];model_options?:string[];queue_position?:number};
+export const chatApi = {
+  create:(run_id?:string)=>request<{id:string;run_id:string|null}>('/api/chat/conversations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run_id})}),
+  get:(id:string)=>request<Conversation>(`/api/chat/conversations/${id}`),
+  interaction:(id:string)=>request<ChatInteraction>(`/api/chat/conversations/${id}/interaction`),
+  saveDraft:(id:string,run_id:string,revision:string,settings:PreparationSettings)=>request<{revision:string}>(`/api/chat/conversations/${id}/draft`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({run_id,revision,settings})}),
+  action:(id:string,body:{action_id:string;run_id:string;revision:string;kind:'decision'|'experiment_settings'|'stop';decision?:Decision;feedback?:string;settings?:PreparationSettings})=>request<{run_id:string;status:string}>(`/api/chat/conversations/${id}/actions`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),
+  startTurn:(id:string,request_id:string,message:string,deepseek_api_key:string)=>request<{request_id:string;completed:boolean}>(`/api/chat/conversations/${id}/turns/start`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id,message,deepseek_api_key})}),
+  cancelTurn:(id:string,requestId:string)=>request<{status:string}>(`/api/chat/conversations/${id}/turns/${requestId}/cancel`,{method:'POST'}),
+  eventsUrl:(id:string,requestId:string)=>`/api/chat/conversations/${id}/turns/${requestId}/events`
+};
 export type AssetType = 'stock' | 'future';
 export type LibraryFactor = {id:string;name:string;expression:string;required_fields:string[];category:'base'|'research'|'manual';asset_type:'shared'|AssetType;description:string;source:string;specification?:{hypothesis?:string;lookback_window?:number;frequency?:string;expected_direction?:string;implementation_type?:string}|null};
 export type Feature = {name:string; label:string; description:string; source:string};

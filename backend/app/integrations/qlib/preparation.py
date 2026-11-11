@@ -61,6 +61,7 @@ def metadata_kind(value: str) -> str | None:
 def label_base(name: str) -> str | None:
     """Recognize an exact label name, optionally followed by a parenthesized qualifier."""
     value = unicodedata.normalize('NFKC', name).strip().lower()
+    if value == 'forward_return_t1_t2': return 'forward return label'
     if re.fullmatch(r'future_return_\d+d', value): return 'future return label'
     if value in LABEL_ALIASES: return value
     match = re.fullmatch(r'([^()]+)\(([^()]+)\)', value)
@@ -79,6 +80,7 @@ def label_uses_default(name: str, description: str) -> bool:
     if named_horizon:
         if int(named_horizon.group(1)) != 1: return False
         normalized_name = base
+    if normalized_name == 'forward_return_t1_t2': normalized_name = base
     qualifier = normalized_name[len(base):].strip().strip('()')
     if re.search(r'(?:五|5)日', qualifier): return False
     text = unicodedata.normalize('NFKC', qualifier + ' ' + description).lower().replace(' ', '')

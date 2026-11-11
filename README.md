@@ -1,10 +1,10 @@
 # 量化研究工作台
 
-本地 Web 应用：输入研究假设和实验设置，经 DeepSeek 解析后，用 Microsoft Qlib 训练对照组和实验组，展示信号分析与评估，再进行研究反思。支持股票与期货研究、因子沙盒、人工审批和自动迭代。
+本地 Web 应用：通过 Deep Agents 驱动的 AI Research Assistant 讨论假设、设置实验、审批、查询历史和控制训练；底层仍由原研究服务、LangGraph 阶段模块和 Microsoft Qlib 执行量化研究。支持股票与期货研究、因子沙盒和人工审批。架构及恢复边界见 [对话研究架构](docs/conversation-architecture.md)。
 
 ## 本地运行
 
-项目当前使用 Python 3.11、Node.js 20 或更新版本。本机已有 `.conda-env`；从项目根目录启动后端：
+当前本机 `.conda-env` 使用 Python 3.12；前端使用 Node.js 22.12 或更新版本（测试使用 Vitest 5）。从项目根目录启动后端：
 
 ```powershell
 cd backend
@@ -27,7 +27,11 @@ npm run dev -- --port 5173 --strictPort
 
 本项目尚未提供独立安装程序或自动打包脚本。发布时需另行确定 Python/Node 环境和数据交付方式；不要把 `.conda-env`、密钥、用户数据库、模型、历史快照、日志或原始行情数据直接打进公开发行包。仅复制源码和前端构建产物不能提供完整行情数据。
 
-如需新建 Python 环境，可先运行 `python -m pip install -r backend/requirements.txt`。MLP 使用 PyTorch CPU，安装包体积较大；新环境的安装、Qlib 与各模型仍需在目标机器验证。项目当前开发环境并非完整依赖锁定文件。
+如需新建 Python 环境，可先运行 `python -m pip install -r backend/requirements.txt`，新增依赖包括 Deep Agents 与 LangChain Anthropic 适配器。MLP 使用 PyTorch CPU，安装包体积较大；新环境的安装、Qlib 与各模型仍需在目标机器验证。项目当前开发环境并非完整依赖锁定文件。
+
+## 对话研究模式
+
+开始页保留新建研究、选择历史研究、查看 Feature 和因子库入口；打开研究后才显示左侧研究工作区与右侧聊天。DeepSeek API Key 在弹窗中设置，可更改或清除，仅缓存在当前浏览器标签页的 `sessionStorage`，切换页面及刷新时无需重复输入。方案审批与实验配置在聊天内完成；实验参数和对照因子先显示摘要，再按需打开编辑弹窗。聊天中“停止 Agent 回复”只停止当前回复；“停止实际计算”作用于原计算队列或 Qlib 子进程。
 
 ## 研究与数据
 
@@ -37,7 +41,7 @@ npm run dev -- --port 5173 --strictPort
 - 股票使用 Qlib 的 TopkDropoutStrategy 评估。期货当前只提供明确标注的研究性收益模拟，尚未实现保证金、合约乘数、到期和真实换月交易等期货回测规则。抽样数据检查不保证全部合约和日期完整。
 - 因子表达式仅允许使用当前市场注册的字段和受限 Qlib 算子；不会执行模型生成的任意 Python。实验组与对照组的预测日期和标的范围必须一致。
 - 模型和实验记录保存在 `data/mlruns/`，曲线在 `data/charts/`，因子库在 `data/factor_sandbox.sqlite3`，历史快照在 `cache/research/`。这些都是本地用户数据，应按需备份。LangGraph 检查点在内存中，重启后历史可查看但未完成研究不能继续。
-- DeepSeek API Key 由用户在页面输入，保存在服务进程内存中用于该研究，不写入研究快照。请勿将密钥、Token 或包含密钥的文件提交、打包或打印。
+- DeepSeek API Key 在当前浏览器标签页临时缓存，后端仅在服务进程内存中用于该研究，不写入研究快照。请勿将密钥、Token 或包含密钥的文件提交、打包或打印。
 
 ## 验证
 
@@ -48,6 +52,7 @@ cd backend
 
 ```powershell
 cd frontend
+npm test
 npm run build
 ```
 

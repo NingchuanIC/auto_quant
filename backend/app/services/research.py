@@ -82,6 +82,7 @@ class ResearchService:
         task = asyncio.create_task(coro)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
+        return task
     async def start(self, request, maximum_iterations, api_key=None, approval_mode="manual", preparation_settings=None, require_preparation_confirmation=False, experiment_settings_request="", asset_type='stock'):
         request = request.strip() or "研究10日价格动量作为预测因子的效果"
         run_id = str(uuid4())
@@ -120,9 +121,11 @@ class ResearchService:
         snapshot = await self.graph.aget_state({"configurable": {"thread_id": run_id}})
         result = snapshot.values or initial
         self.save_history(result)
+        if self.runs[run_id].get('resuming') and result.get('run_status') in ('WAITING_FOR_APPROVAL', 'WAITING_FOR_SETTINGS'):
+            return {**result, 'run_status': 'RUNNING', 'pending_approval': False}
         position = self.compute_queue.position(run_id) if self.compute_queue else None
         return {**result, 'run_status': 'QUEUED', 'queue_position': position} if position else result
-    async def approve(self, run_id, decision, feedback=None):
+    async def approve(self, run_id, decision, feedback=None, wait=True):
         self.require(run_id)
         if run_id in self.archived: raise RuntimeError('历史研究无法继续审批')
         if decision not in ("ACCEPT", "REVISE", "REJECT", "FINISH"): raise ValueError("无效的审批决定")
@@ -133,11 +136,16 @@ class ResearchService:
                 raise RuntimeError("Run is not waiting for approval")
             if decision == 'FINISH' and state.get('approval_stage') != 'reflection': raise ValueError('只能在研究反思后结束')
             self.runs[run_id]["resuming"] = True
-            try:
-                await self._invoke(run_id, Command(resume={"decision": decision, "feedback": feedback}))
-            finally:
-                self.runs[run_id]["resuming"] = False
-            return await self.state(run_id)
+            async def resume():
+                try:
+                    await self._invoke(run_id, Command(resume={"decision": decision, "feedback": feedback}))
+                finally:
+                    self.runs[run_id]["resuming"] = False
+            if wait:
+                await resume()
+                return await self.state(run_id)
+            self.schedule(resume())
+            return {**state, 'run_status': 'RUNNING', 'pending_approval': False}
     async def configure_preparation(self, run_id, settings):
         self.require(run_id)
         if run_id in self.archived: raise RuntimeError('历史研究无法修改设置')

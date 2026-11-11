@@ -96,6 +96,12 @@ async def test_trial_auth_and_user_isolation(tmp_path, monkeypatch):
         main.trial_services['alice'][0].runs[run_id] = {'run_id':run_id, 'user_request':'private research', 'run_status':'FAILED', 'asset_type':'stock'}
         assert any(item['id'] == run_id for item in (await alice.get('/api/runs')).json())
         assert all(item['id'] != run_id for item in (await bob.get('/api/runs')).json())
+        conversation = await alice.post('/api/chat/conversations', headers=headers, json={'run_id': run_id})
+        assert conversation.status_code == 201
+        conversation_id = conversation.json()['id']
+        assert (await bob.get('/api/chat/conversations/' + conversation_id)).status_code == 404
+        assert (await bob.post('/api/chat/conversations', headers=headers, json={'run_id': run_id})).status_code == 404
+        assert all(item['id'] != conversation_id for item in (await bob.get('/api/chat/conversations')).json())
         for suffix in ('', '/events', '/modules', '/llm-interactions', '/evaluation/series', '/stream'):
             assert (await bob.get('/api/runs/' + run_id + suffix)).status_code == 404
         assert (await bob.post('/api/runs/' + run_id + '/stop', headers=headers)).status_code == 404

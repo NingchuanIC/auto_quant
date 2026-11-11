@@ -93,6 +93,10 @@ def test_data_names_are_not_guessed():
     assert not label_uses_default('future_return_1d', 't+1收盘至t+2收盘的单日收益，并要求5日收益')
     assert not label_uses_default('future_return_5d', '默认收益')
     assert label_base('future_return_5d') == 'future return label'
+    assert label_base('forward_return_t1_t2') == 'forward return label'
+    assert label_uses_default('forward_return_t1_t2', '默认标签，t+1 收盘至 t+2 收盘的一日收益')
+    assert not label_uses_default('forward_return_t1_t2', '另需未来五日收益标签')
+    assert label_base('forward_return_t1_t5') is None
     assert label_uses_default('未来收益标签（t+1收盘至t+2收盘）', '用于评估因子预测能力的标签，按 close_{t+2}/close_{t+1}-1 构造；只作为评估标签，不得作为当前特征输入。当前系统默认仅支持该单日收益标签。')
     assert not label_uses_default('未来收益标签（t+1收盘至t+5收盘）', '由收盘价计算')
     assert not label_uses_default('未来收益标签（t+1收盘至t+2收盘）', '同时要求 t+1 收盘至 t+5 收盘的收益')
@@ -175,6 +179,10 @@ async def test_instrument_list_is_checked_as_global_requirement(monkeypatch, tmp
     h.data_requirements = [DataRequirement(name='future_return_1d', description='默认未来收益标签：t+1收盘至t+2收盘的单日收益，仅用于标签而非t时点特征；其他持有期未指定，当前系统不支持五日标签。', frequency='day', source='由$close派生')]
     out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'READY' and out.requirements[0].kind == 'label'
+    h.data_requirements[0].name = 'forward_return_t1_t2'
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
+    assert out.status == 'READY' and out.requirements[0].kind == 'label'
+    assert '$close' in out.required_data and 'forward_return_t1_t2' not in out.required_data
     h.data_requirements[0].name = 'future_return_5d'
     out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'FAILED' and out.requirements[0].kind == 'label' and out.requirements[0].status == 'MISSING'

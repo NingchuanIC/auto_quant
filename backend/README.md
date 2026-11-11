@@ -5,6 +5,7 @@
 ```text
 app/
   main.py                    HTTP API、事件流和服务入口
+  agent/                     Deep Agents Runtime、受限 Skills、Typed Tools、对话存储与结构化交互
   modules/
     hypothesis/              研究请求解析、因子和实验设置
     preparation/             实验设置、数据和模型准备
@@ -21,7 +22,7 @@ app/
   core/                      事件总线等共享能力
 ```
 
-阶段目录中的 `contracts.py` 定义输入与输出，`module.py` 定义阶段接口及模拟或真实实现；假设和反思还包含 LLM 实现与路由。`preparation/settings.py` 负责合并解析出的实验设置。`orchestration/stage_inputs.py` 是工作流状态到阶段输入的转换边界，`graph.py` 管理执行顺序和审批。
+阶段目录中的 `contracts.py` 定义输入与输出，`module.py` 定义阶段接口及模拟或真实实现；假设和反思还包含 LLM 实现与路由。`preparation/settings.py` 负责合并解析出的实验设置。`orchestration/stage_inputs.py` 是工作流状态到阶段输入的转换边界，`graph.py` 管理执行顺序和审批。Deep Agents 用这些现有业务能力作为工具，自主处理聊天，不把五阶段 Graph 当作每条消息的总控制器。
 
 Qlib 训练和回测仍通过原有子进程入口运行；路径、研究快照格式、API 和旧的 `app.contracts.research` 导入保持兼容。历史研究使用内存工作流检查点，服务重启后不能恢复未完成研究；调试时先检查是否有运行中或等待审批的研究。API 密钥只存于运行中的服务内存，不放入快照或日志。
 

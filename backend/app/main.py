@@ -16,10 +16,13 @@ from app.services.factor_library import FactorLibrary
 from app.contracts.research import PreparationSettings
 from app.integrations.qlib.preparation import DATA_ROOT
 from app.integrations.qlib.feature_catalog import list_available_features
+from app.agent.conversation import ConversationStore
 
 TRIAL_MODE = os.environ.get('QUANT_TRIAL_MODE') == '1'
 app = FastAPI(title="Quant Research Agent", version="0.1.0", docs_url=None if TRIAL_MODE else '/docs', redoc_url=None if TRIAL_MODE else '/redoc', openapi_url=None if TRIAL_MODE else '/openapi.json')
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["GET", "POST", "DELETE"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173",
+                                                   "http://localhost:5174", "http://127.0.0.1:5174"],
+                   allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["*"])
 factor_library = FactorLibrary()
 service = ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True, history_dir=DATA_ROOT.parent / 'cache' / 'research', factor_library=factor_library)
 
@@ -147,6 +150,200 @@ class ManualFactor(BaseModel):
 
 class SaveIterationFactor(BaseModel):
     factor_id: str = Field(min_length=1, max_length=200)
+
+class ConversationCreate(BaseModel):
+    run_id: str | None = None
+
+class ChatTurn(BaseModel):
+    request_id: str = Field(min_length=8, max_length=100)
+    message: str = Field(min_length=1, max_length=4000)
+    deepseek_api_key: SecretStr | None = None
+
+class ChatAction(BaseModel):
+    action_id: str = Field(min_length=8, max_length=100)
+    run_id: str
+    revision: str = Field(min_length=24, max_length=24)
+    kind: Literal['decision', 'experiment_settings', 'stop']
+    decision: Literal['ACCEPT', 'REVISE', 'REJECT', 'FINISH'] | None = None
+    feedback: str | None = Field(default=None, max_length=2000)
+    settings: dict | None = None
+
+class ChatDraft(BaseModel):
+    run_id: str
+    revision: str
+    settings: PreparationSettings
+
+active_chat_tasks = {}
+
+def chat_context(request: Request):
+    """Trial middleware has already authenticated and selected an account service."""
+    if TRIAL_MODE:
+        username = trial_auth.identify(request.cookies.get('__Host-quant_session', ''))
+        if not username: raise HTTPException(401, '请先登录')
+        root = trial_root / 'accounts' / username
+        return ConversationStore(root / 'conversations.sqlite3'), current_service.get(), current_library.get()
+    return ConversationStore(DATA_ROOT.parent / 'cache' / 'conversations.sqlite3'), service, factor_library
+
+@app.get('/api/chat/conversations')
+async def chat_conversations(request: Request):
+    store, _, _ = chat_context(request)
+    return store.list()
+
+@app.post('/api/chat/conversations', status_code=201)
+async def create_conversation(request: Request, body: ConversationCreate):
+    store, selected_service, _ = chat_context(request)
+    if body.run_id: selected_service.require(body.run_id)
+    return store.create(body.run_id)
+
+@app.get('/api/chat/conversations/{conversation_id}')
+async def get_conversation(request: Request, conversation_id: str):
+    store, _, _ = chat_context(request)
+    return store.get(conversation_id)
+
+@app.get('/api/chat/conversations/{conversation_id}/interaction')
+async def chat_interaction(request: Request, conversation_id: str):
+    from app.agent.interactions import interaction_for
+    store, selected_service, selected_library = chat_context(request)
+    bound = store.get(conversation_id)['run_id']
+    if not bound: return {'type': 'none'}
+    interaction = interaction_for(await selected_service.state(bound), selected_library, recoverable=bound not in selected_service.archived)
+    if interaction['type'] == 'experiment_settings':
+        interaction['settings'] = store.get_draft(conversation_id, bound, interaction['revision']) or interaction['settings']
+    return interaction
+
+@app.put('/api/chat/conversations/{conversation_id}/draft')
+async def save_chat_draft(request: Request, conversation_id: str, body: ChatDraft):
+    from app.agent.interactions import interaction_for
+    store, selected_service, selected_library = chat_context(request)
+    if store.get(conversation_id)['run_id'] != body.run_id: raise RuntimeError('草稿不属于当前对话研究')
+    current = interaction_for(await selected_service.state(body.run_id), selected_library, recoverable=body.run_id not in selected_service.archived)
+    if current['type'] != 'experiment_settings' or current['revision'] != body.revision:
+        raise RuntimeError('研究状态已变化，请重新读取设置')
+    if body.settings.asset_type != current['settings']['asset_type']:
+        raise ValueError('不可更改研究类型')
+    store.save_draft(conversation_id, body.run_id, body.revision, body.settings.model_dump(mode='json'))
+    return {'revision': body.revision, 'settings': body.settings}
+
+@app.post('/api/chat/conversations/{conversation_id}/actions')
+async def chat_action(request: Request, conversation_id: str, body: ChatAction):
+    from app.agent.interactions import interaction_for
+    store, selected_service, selected_library = chat_context(request)
+    bound = store.get(conversation_id)['run_id']
+    if body.run_id != bound: raise RuntimeError('操作不属于当前对话研究')
+    previous = store.lookup_turn(conversation_id, body.action_id)
+    if previous is not None:
+        if 'action_error' in previous: raise RuntimeError(previous['action_error'])
+        return previous
+    current = interaction_for(await selected_service.state(body.run_id), selected_library, recoverable=body.run_id not in selected_service.archived)
+    if current['revision'] != body.revision or current['type'] != body.kind:
+        raise RuntimeError('研究状态已变化，请刷新待办操作')
+    if body.kind == 'decision':
+        if body.decision not in current['decisions']: raise ValueError('当前阶段不支持此决定')
+        if body.decision == 'REVISE' and not (body.feedback or '').strip(): raise ValueError('请输入修改意见')
+    elif body.kind == 'experiment_settings':
+        if body.settings is None: raise ValueError('缺少实验设置')
+        settings = PreparationSettings.model_validate(body.settings)
+        if settings.asset_type != (await selected_service.state(body.run_id)).get('asset_type', 'stock'):
+            raise ValueError('不可更改研究类型')
+    store.reserve_turn(conversation_id, body.action_id)
+    try:
+        if body.kind == 'decision':
+            result = await selected_service.approve(body.run_id, body.decision, body.feedback, wait=False)
+        elif body.kind == 'experiment_settings':
+            result = await selected_service.configure_preparation(body.run_id, settings)
+        else:
+            selected_service.stop_training(body.run_id)
+            result = {'run_status': 'STOP_REQUESTED', 'current_stage': current.get('stage')}
+    except (ValueError, RuntimeError, KeyError) as exc:
+        store.complete_turn(body.action_id, {'action_error': str(exc)})
+        store.append(conversation_id, 'user', f'请求执行{body.kind}操作')
+        store.append(conversation_id, 'assistant', f'研究操作失败：{exc}')
+        from langchain_core.messages import AIMessage, HumanMessage
+        context = store.load_agent_context(conversation_id)
+        if context is not None:
+            store.save_agent_context(conversation_id, [*context, HumanMessage(content=f'请求执行{body.kind}操作'),
+                                                     AIMessage(content=f'研究操作失败：{exc}')])
+        raise
+    if body.kind == 'experiment_settings': store.clear_draft(conversation_id)
+    response = {'run_id': body.run_id, 'status': result.get('run_status'), 'stage': result.get('current_stage'),
+                'iteration': result.get('iteration_number')}
+    store.complete_turn(body.action_id, response)
+    label = ({'ACCEPT': '接受并继续', 'REVISE': '要求修改', 'REJECT': '拒绝研究方案',
+              'FINISH': '结束研究'}[body.decision] if body.kind == 'decision' else
+             '确认实验设置' if body.kind == 'experiment_settings' else '停止实际计算')
+    outcome = ('已向实际计算任务发出停止请求；最终结果请查看研究状态和训练事件。'
+               if body.kind == 'stop' else f'已执行{label}；研究状态：{response["status"]}。')
+    store.append(conversation_id, 'user', label + (f'：{body.feedback}' if body.feedback else ''))
+    store.append(conversation_id, 'assistant', outcome)
+    from langchain_core.messages import AIMessage, HumanMessage
+    context = store.load_agent_context(conversation_id)
+    if context is not None:
+        store.save_agent_context(conversation_id, [*context, HumanMessage(content=label), AIMessage(content=outcome)])
+    return response
+
+@app.post('/api/chat/conversations/{conversation_id}/turns/start', status_code=202)
+async def start_chat_turn(request: Request, conversation_id: str, body: ChatTurn):
+    from app.agent.chat_service import run_turn
+    store, selected_service, selected_library = chat_context(request)
+    conversation = store.get(conversation_id)
+    run_id = conversation['run_id']
+    if run_id: selected_service.require(run_id)
+    key = body.deepseek_api_key.get_secret_value().strip() if body.deepseek_api_key else selected_service.keys.get(run_id or '', '')
+    if not key: raise ValueError('请提供 DeepSeek API Key')
+    previous = store.lookup_turn(conversation_id, body.request_id)
+    if previous is not None: return {'request_id': body.request_id, 'completed': True}
+    prior = [{'role': m['role'], 'content': m['content']} for m in conversation['messages'][-20:]]
+    store.reserve_turn(conversation_id, body.request_id)
+    store.append(conversation_id, 'user', body.message)
+    task = selected_service.schedule(run_turn(store, conversation_id, body.request_id, body.message, key,
+                                              selected_service, selected_library, run_id, prior))
+    task_key = (str(store.path), body.request_id)
+    active_chat_tasks[task_key] = task
+    task.add_done_callback(lambda _: active_chat_tasks.pop(task_key, None))
+    return {'request_id': body.request_id, 'completed': False}
+
+@app.post('/api/chat/conversations/{conversation_id}/turns/{request_id}/cancel')
+async def cancel_chat_turn(request: Request, conversation_id: str, request_id: str):
+    store, _, _ = chat_context(request)
+    status = store.events(conversation_id, request_id)
+    if status['completed']: return {'status': 'ALREADY_COMPLETED'}
+    task = active_chat_tasks.get((str(store.path), request_id))
+    if not task: raise RuntimeError('Agent 任务不在当前进程；请刷新对话核对状态')
+    task.cancel()
+    return {'status': 'CANCEL_REQUESTED'}
+
+@app.get('/api/chat/conversations/{conversation_id}/turns/{request_id}/events')
+async def chat_turn_events(request: Request, conversation_id: str, request_id: str, after: int = 0):
+    if after < 0: raise ValueError('无效事件位置')
+    try: after = max(after, int(request.headers.get('last-event-id', '0')))
+    except ValueError: raise ValueError('无效 Last-Event-ID')
+    store, _, _ = chat_context(request)
+    status = store.events(conversation_id, request_id, after)
+    if not status['completed'] and (str(store.path), request_id) not in active_chat_tasks:
+        message = '服务已重启或 Agent 任务已中断；聊天记录可查看，研究执行状态需单独核对。'
+        if store.complete_turn(request_id, {'conversation_id': conversation_id, 'message': message, 'interrupted': True}):
+            store.append(conversation_id, 'assistant', message)
+            store.append_event(request_id, 'error', {'message': message})
+            store.append_event(request_id, 'completed', {'run_id': store.get(conversation_id)['run_id']})
+    stream_token = request.cookies.get('__Host-quant_session', '') if TRIAL_MODE else None
+    stream_user = trial_auth.identify(stream_token) if TRIAL_MODE else None
+    async def generate():
+        cursor = after
+        idle = 0
+        while not await request.is_disconnected():
+            if TRIAL_MODE and trial_auth.identify(stream_token) != stream_user: break
+            batch = store.events(conversation_id, request_id, cursor)
+            for event in batch['events']:
+                cursor = event['sequence']
+                yield f"id: {cursor}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+            if batch['completed']: break
+            await asyncio.sleep(.3)
+            idle += 1
+            if idle >= 50:
+                yield ': heartbeat\n\n'
+                idle = 0
+    return StreamingResponse(generate(), media_type='text/event-stream',
+                             headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 @app.exception_handler(ValueError)
 async def invalid(request: Request, exc: ValueError): return JSONResponse(status_code=400, content={"error": {"code": "invalid_request", "message": str(exc)}})

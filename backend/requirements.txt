@@ -11,3 +11,5 @@ xgboost>=2,<4
 torch>=2,<3
 numpy<2
 pandas<3
+deepagents>=0.7.35,<0.8
+langchain-anthropic>=1.7.10,<2
