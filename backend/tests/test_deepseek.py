@@ -17,6 +17,23 @@ EXAMPLE = {
 }
 
 @pytest.mark.asyncio
+async def test_connectivity_diagnostic_does_not_send_credentials_or_expose_error(monkeypatch):
+    import app.main as main
+    seen = {}
+    class ProbeClient:
+        def __init__(self, **kwargs): seen['options'] = kwargs
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def post(self, url, **kwargs):
+            seen.update(url=url, arguments=kwargs)
+            raise httpx.ConnectError('sensitive network detail')
+    monkeypatch.setattr(main.httpx, 'AsyncClient', ProbeClient)
+    result = await main.deepseek_connectivity()
+    assert seen['url'] == 'https://api.deepseek.com/chat/completions'
+    assert seen['arguments'] == {'json': {}}
+    assert result == {'http_status': None, 'reachable': False, 'error_type': 'ConnectError'}
+
+@pytest.mark.asyncio
 async def test_real_provider_structure_and_secret_redaction():
     async def handler(request):
         assert request.url == 'https://api.deepseek.com/chat/completions'

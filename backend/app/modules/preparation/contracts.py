@@ -12,7 +12,7 @@ class PreparationSettings(Contract):
     baseline_factor_ids: list[str] | None = None
     baseline_factors: list[dict] | None = None
     model: Literal["LightGBM", "XGBoost", "LinearModel", "MLP"] = "LightGBM"
-    market: Literal["csi300", "csi500", "all", "main_dev"] = "csi300"
+    market: Literal["test250", "csi300", "csi500", "all", "main_dev"] = "test250"
     instrument_limit: int | None = Field(default=None, ge=1, le=3000)
     max_depth: int = Field(default=8, ge=1, le=32)
     num_leaves: int = Field(default=210, ge=2, le=2048)
@@ -30,12 +30,20 @@ class PreparationSettings(Contract):
     mlp_eval_steps: int = Field(default=20, ge=1, le=10000)
     mlp_optimizer: Literal['gd', 'adam'] = 'gd'
     mlp_weight_decay: float = Field(default=0.0, ge=0)
-    train_start: date = date(2008, 1, 1)
-    train_end: date = date(2014, 12, 31)
-    valid_start: date = date(2015, 1, 1)
-    valid_end: date = date(2016, 12, 31)
-    test_start: date = date(2017, 1, 1)
-    test_end: date = date(2020, 8, 1)
+    train_start: date = date(2017, 9, 25)
+    train_end: date = date(2018, 6, 29)
+    valid_start: date = date(2018, 7, 2)
+    valid_end: date = date(2018, 9, 28)
+    test_start: date = date(2018, 10, 8)
+    test_end: date = date(2019, 4, 26)
+    @model_validator(mode="before")
+    @classmethod
+    def future_date_defaults(cls, values):
+        if isinstance(values, dict) and values.get('asset_type') == 'future':
+            original = {'train_start':date(2008,1,1), 'train_end':date(2014,12,31), 'valid_start':date(2015,1,1),
+                        'valid_end':date(2016,12,31), 'test_start':date(2017,1,1), 'test_end':date(2020,8,1)}
+            return {**original, **values}
+        return values
     @model_validator(mode="after")
     def chronological(self):
         if (self.asset_type == 'future') != (self.market == 'main_dev'):

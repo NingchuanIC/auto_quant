@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import ipaddress
+import httpx
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
@@ -155,6 +156,16 @@ async def missing(request: Request, exc: KeyError): return JSONResponse(status_c
 async def conflict(request: Request, exc: RuntimeError): return JSONResponse(status_code=409, content={"error": {"code": "conflict", "message": str(exc)}})
 @app.get("/api/health")
 async def health(): return {"status": "ok", "mode": "QLIB_BACKTEST_AND_DEEPSEEK", "preparation_settings_confirmation": True, "iteration_workflow": True, "separate_hypothesis_settings": True, 'asset_types': ['stock', 'future'], 'factor_sandbox': True}
+
+@app.get('/api/diagnostics/deepseek')
+async def deepseek_connectivity():
+    """Probe connectivity without credentials, prompts, or model execution."""
+    try:
+        async with httpx.AsyncClient(timeout=12, trust_env=True) as client:
+            response = await client.post('https://api.deepseek.com/chat/completions', json={})
+        return {'http_status': response.status_code, 'reachable': True}
+    except httpx.HTTPError as exc:
+        return {'http_status': None, 'reachable': False, 'error_type': type(exc).__name__}
 @app.get('/api/features')
 async def features(asset_type: Literal['stock', 'future'] = 'stock'): return list_available_features(asset_type)
 @app.get('/api/factors')

@@ -5,6 +5,59 @@ from app.contracts.base import ExecutionContext
 from app.modules.hypothesis import HypothesisInput, MockHypothesis
 from app.integrations.qlib.preparation import QlibPreparationBackend, canonical, metadata_kind, label_base, label_uses_default
 
+def test_stock_demo_defaults_and_future_defaults_are_separate():
+    stock = PreparationSettings()
+    assert stock.market == 'test250' and stock.instrument_limit is None
+    assert (str(stock.train_start), str(stock.train_end), str(stock.valid_start), str(stock.valid_end), str(stock.test_start), str(stock.test_end)) == (
+        '2017-09-25', '2018-06-29', '2018-07-02', '2018-09-28', '2018-10-08', '2019-04-26')
+    future = PreparationSettings(asset_type='future', market='main_dev')
+    assert str(future.train_start) == '2008-01-01' and str(future.test_end) == '2020-08-01'
+    assert metadata_kind('测试250股票池') == 'instruments'
+
+def test_missing_stock_feature_files_reports_each_instrument(tmp_path):
+    from app.integrations.qlib.preparation import missing_stock_feature_files
+    (tmp_path / 'close.day').mkdir()
+    (tmp_path / 'total_share.day').mkdir()
+    for code in ('sh600000', 'sh600004'):
+        (tmp_path / 'close.day' / (code + '.bin')).touch()
+    (tmp_path / 'total_share.day' / 'sh600004.bin').touch()
+    missing = missing_stock_feature_files(tmp_path, ['SH600000', 'SH600004', 'SH600005'], ['$close', '$total_share'])
+    assert missing == {'$total_share': ['SH600000']}
+
+@pytest.mark.asyncio
+async def test_preparation_rejects_missing_stock_field_files_even_if_sample_has_values(monkeypatch, tmp_path):
+    import pandas as pd
+    import qlib
+    import qlib.data
+    from types import SimpleNamespace
+    from app.integrations.qlib import preparation
+    data_dir = tmp_path / 'qlib_cn'
+    feature_root = tmp_path / 'features'
+    (data_dir / 'calendars').mkdir(parents=True)
+    (data_dir / 'instruments').mkdir()
+    (data_dir / 'calendars' / 'day.txt').touch()
+    (data_dir / 'instruments' / 'all.txt').touch()
+    for field in ('open', 'high', 'low', 'close', 'volume', 'change', 'factor'):
+        (feature_root / (field + '.day')).mkdir(parents=True)
+        (feature_root / (field + '.day') / 'sh600004.bin').touch()
+        if field != 'high': (feature_root / (field + '.day') / 'sh600000.bin').touch()
+    monkeypatch.setattr(preparation, 'DATA_DIR', data_dir)
+    monkeypatch.setattr(preparation, 'FEATURE_ROOT', feature_root)
+    monkeypatch.setattr(qlib, 'init', lambda **kwargs: None)
+    calendar = pd.to_datetime(['2008-01-01','2008-01-02','2008-01-03','2015-01-05','2015-01-06','2015-01-07','2017-01-03','2017-01-04','2017-01-05','2020-08-01'])
+    def calendar_for(**kwargs):
+        return calendar[(calendar >= kwargs.get('start_time', '1900-01-01')) & (calendar <= kwargs.get('end_time', '2100-01-01'))]
+    fake_data = SimpleNamespace(calendar=calendar_for, instruments=lambda market: market,
+        list_instruments=lambda *args, **kwargs: ['SH600000', 'SH600004'],
+        features=lambda sample, fields, **kwargs: pd.DataFrame({f:[1.0] for f in fields}))
+    monkeypatch.setattr(qlib.data, 'D', fake_data)
+    ctx = ExecutionContext(run_id='r', iteration_id='i', correlation_id='c')
+    hypothesis = await MockHypothesis().execute(HypothesisInput(research_request='test', iteration_id='i'), ctx)
+    result = await QlibPreparationBackend(data_dir=data_dir).prepare(PreparationInput(hypothesis=hypothesis), ctx)
+    assert result.status == 'FAILED'
+    assert '$high 缺少 1 个标的' in result.data_detail
+    assert 'SH600000' in result.data_detail
+
 def test_dates_must_not_overlap():
     with pytest.raises(ValidationError):
         PreparationSettings(train_end='2016-01-01', valid_start='2015-01-01')
@@ -76,60 +129,61 @@ async def test_instrument_list_is_checked_as_global_requirement(monkeypatch, tmp
     monkeypatch.setattr(qlib.data, 'D', fake_data)
     ctx = ExecutionContext(run_id='r', iteration_id='i', correlation_id='c')
     h = await MockHypothesis().execute(HypothesisInput(research_request='test', iteration_id='i'), ctx)
+    stock_settings = PreparationSettings(market='csi300', train_start='2008-01-01', train_end='2014-12-31', valid_start='2015-01-01', valid_end='2016-12-31', test_start='2017-01-01', test_end='2020-08-01')
     h.data_requirements = [DataRequirement(name=n, description='data', frequency='day', source='test') for n in ['$volume', '股票池列表']]
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'READY'
     h.data_requirements = [DataRequirement(name='csi300成分股列表', description='data', frequency='day', source='test')]
-    second = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    second = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert second.status == 'READY' and second.requirements[0].kind == 'instruments'
     h.data_requirements[0].name = 'csi500成分股名单'
-    mismatch = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    mismatch = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert mismatch.status == 'FAILED' and '不一致' in mismatch.requirements[0].detail
     h.data_requirements = [DataRequirement(name=n, description='data', frequency='day', source='test') for n in ['$volume', '股票池列表']]
     assert [(x.name, x.kind, x.status) for x in out.requirements] == [('$volume', 'field', 'READY'), ('股票池列表', 'instruments', 'READY')]
     new = next(f for f in out.factors if f.category == '新因子')
     assert new.required_fields == ['$close']
     h.data_requirements.append(DataRequirement(name='未知数据', description='data', frequency='day', source='test'))
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'FAILED' and out.requirements[-1].status == 'MISSING'
 
     h.data_requirements = [DataRequirement(name='股票池与交易日历', description='可交易股票、停牌与涨跌停标记', frequency='day', source='test')]
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'READY' and out.requirements[0].kind == 'instruments_and_calendar'
     assert '未核验独立标记' in out.requirements[0].detail
     fake_data.features = lambda sample, fields, **kwargs: pd.DataFrame({f:[float('nan') if f == '$change' else 1.0] for f in fields})
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'FAILED' and out.requirements[0].status == 'MISSING'
     fake_data.features = lambda sample, fields, **kwargs: pd.DataFrame({f:[1.0] for f in fields})
     h.data_requirements = [DataRequirement(name='未来收益标签', description='未来持有期未指定，待确认', frequency='day', source='由收盘价派生')]
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'READY' and out.requirements[0].kind == 'label'
     assert 't+1' in out.requirements[0].detail and '默认' in out.requirements[0].detail
     h.data_requirements = [DataRequirement(name='未来收益标签（默认单日收益）', description='由$close派生的t+1收盘至t+2收盘单日收益，用作评估标签；本系统当前仅支持该单日标签，不支持五日收益标签', frequency='day', source='由收盘价派生')]
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'READY' and out.requirements[0].kind == 'label'
     assert '$close' in out.required_data
     h.data_requirements[0].name = '未来收益标签（5日收益）'
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'FAILED' and out.requirements[0].kind == 'label'
     h.data_requirements[0].name = '未来收益标签'
     h.data_requirements[0].description = '未来 5 日收益'
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'FAILED' and out.requirements[0].status == 'MISSING'
     assert '不支持五日' in out.requirements[0].detail
 
     h.data_requirements = [DataRequirement(name='future_return_1d', description='默认未来收益标签：t+1收盘至t+2收盘的单日收益，仅用于标签而非t时点特征；其他持有期未指定，当前系统不支持五日标签。', frequency='day', source='由$close派生')]
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'READY' and out.requirements[0].kind == 'label'
     h.data_requirements[0].name = 'future_return_5d'
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'FAILED' and out.requirements[0].kind == 'label' and out.requirements[0].status == 'MISSING'
 
     h.data_requirements = [DataRequirement(name='未来收益标签（t+1收盘至t+2收盘）', description='用于评估因子预测能力的标签，按 close_{t+2}/close_{t+1}-1 构造；只作为评估标签，不得作为当前特征输入。当前系统默认仅支持该单日收益标签。', frequency='day', source='由$close派生')]
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'READY' and out.requirements[0].kind == 'label'
     h.data_requirements[0].name = '未来收益标签（t+1收盘至t+5收盘）'
-    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h), ctx)
+    out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'FAILED' and out.requirements[0].kind == 'label' and out.requirements[0].status == 'MISSING'
 
     # A future contract-universe requirement must be checked as a pool, not a feature.

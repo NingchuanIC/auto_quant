@@ -18,6 +18,23 @@ CALENDAR_ALIASES = {"交易日历", "交易日", "交易日期", "trading calend
 INSTRUMENT_CALENDAR_ALIASES = {"股票池与交易日历", "股票池和交易日历", "股票池及交易日历", "标的列表与交易日历", "标的和交易日历", "股票池与交易日", "股票池和交易日", "universe and trading calendar"}
 LABEL_ALIASES = {"未来收益标签", "未来收益率标签", "前瞻收益标签", "未来收益", "预测目标", "收益标签", "future return label", "forward return label"}
 LABEL_EXPRESSION = "Ref($close, -2)/Ref($close, -1)-1"
+
+def missing_stock_feature_files(feature_root, instruments, fields):
+    """Find absent fields for instruments having local close data.
+
+    Historical universe listings can include codes with no local price file;
+    Qlib normally produces no rows for those, so they are excluded here.
+    """
+    missing = {}
+    price_dir = Path(feature_root) / 'close.day'
+    instruments = [code for code in instruments if (price_dir / (code.lower() + '.bin')).is_file()]
+    for field in fields:
+        directory = Path(feature_root) / (field.lstrip('$').lower() + '.day')
+        absent = [code for code in instruments if not (directory / (code.lower() + '.bin')).is_file()]
+        if absent:
+            missing[field] = absent
+    return missing
+
 def canonical(field: str, asset_type: str = 'stock') -> str:
     value = field.strip().lower()
     for item in load_catalog(asset_type):
@@ -27,9 +44,9 @@ def canonical(field: str, asset_type: str = 'stock') -> str:
 
 def requested_market(value: str) -> str | None:
     value = re.sub(r'\s+', '', value.lower())
-    match = re.fullmatch(r'(csi300|csi500|沪深300|中证500)(?:指数)?(?:成分股(?:列表|名单)?|股票池|标的列表)', value)
+    match = re.fullmatch(r'(test250|测试250|csi300|csi500|沪深300|中证500)(?:指数)?(?:成分股(?:列表|名单)?|股票池|标的列表)', value)
     if not match: return None
-    return 'csi300' if match.group(1) in ('csi300', '沪深300') else 'csi500'
+    return 'test250' if match.group(1) in ('test250', '测试250') else 'csi300' if match.group(1) in ('csi300', '沪深300') else 'csi500'
 
 def metadata_kind(value: str) -> str | None:
     if requested_market(value): return 'instruments'
@@ -142,6 +159,7 @@ class QlibPreparationBackend:
         supported = available_fields(asset_type)
         supported_fields = sorted(all_fields & supported)
         field_ok = {field: False for field in all_fields}
+        missing_files = {}
         instruments_ok = False
         calendar_ok = False
         label_ok = False
@@ -172,8 +190,12 @@ class QlibPreparationBackend:
             if calendar[0].date() > settings.train_start + timedelta(days=7) or calendar[-1].date() < settings.test_end - timedelta(days=7):
                 raise RuntimeError("数据日期未覆盖所设区间")
             instruments = D.list_instruments(D.instruments(settings.market), start_time=str(settings.train_start), end_time=str(settings.test_end), freq="day", as_list=True)
+            if settings.instrument_limit:
+                instruments = instruments[:settings.instrument_limit]
             sample = instruments[:min(5, settings.instrument_limit or 5)]
             if not sample: raise RuntimeError("未找到所选股票池的标的")
+            if asset_type == 'stock' and data_dir == DATA_DIR and feature_root.is_dir():
+                missing_files = missing_stock_feature_files(feature_root, instruments, supported_fields)
             segments = [(settings.train_start, settings.train_end), (settings.valid_start, settings.valid_end), (settings.test_start, settings.test_end)]
             calendar_ok = all(any(start <= day.date() <= end for day in calendar) for start, end in segments)
             instruments_ok = all(bool(D.list_instruments(D.instruments(settings.market), start_time=str(start), end_time=str(end), freq="day", as_list=True)) for start, end in segments)
@@ -194,14 +216,21 @@ class QlibPreparationBackend:
                         label = D.features(sample, [LABEL_EXPRESSION], start_time=str(start), end_time=str(dates[-3].date()), freq='day')
                         label_ok = label_ok and not label.empty and bool(label.iloc[:, 0].notna().any())
             field_ok.update(checked)
+            for field in missing_files:
+                field_ok[field] = False
             data_detail = (f"期货普通合约开发池；各区间分别抽样，按上一交易日持仓量选择主力。缺失行情不代表可交易，非全量质量保证。" if asset_type == 'future' else f"Qlib 官方 A 股日频示例数据；日历覆盖设置区间，并对 {len(sample)} 个 {settings.market} 标的在各区间抽样检查。非全量数据质量保证。")
+            if missing_files:
+                descriptions = [f"{field} 缺少 {len(codes)} 个标的的文件（例如 {', '.join(codes[:3])}）" for field, codes in sorted(missing_files.items())]
+                data_detail += ' 所选股票池中有本地收盘价的标的存在缺失字段文件：' + '；'.join(descriptions) + '。请补充数据或调整股票池及因子；不会自动填零或改变股票池。'
         except Exception as exc:
             detail = str(exc) if isinstance(exc, RuntimeError) else "下载或读取失败，请检查网络、数据源及本地依赖。"
             data_detail = f"数据未准备完成：{detail}"
         factors = []
         for name, category, fields, expr in fieldsets:
             missing = [f for f in fields if not field_ok.get(f, False)]
-            factors.append(PreparedFactor(name=name, category=category, required_fields=fields, status="MISSING" if missing else "READY", detail=("缺少或无法确认：" + ", ".join(missing)) if missing else "所需字段已通过抽样检查", expression=expr))
+            file_details = [f"{f} 缺少 {len(missing_files[f])} 个标的文件（例如 {', '.join(missing_files[f][:3])}）" for f in missing if f in missing_files]
+            detail = ("缺少或无法确认：" + ", ".join(missing) + ("；" + "；".join(file_details) if file_details else '')) if missing else "所需字段已通过抽样检查"
+            factors.append(PreparedFactor(name=name, category=category, required_fields=fields, status="MISSING" if missing else "READY", detail=detail, expression=expr))
         checked_requirements = []
         for name, field, description in requirements:
             kind = metadata_kind(field)
