@@ -1,0 +1,898 @@
+{
+  "schema_version": 1,
+  "kind": "source",
+  "created_at": "2026-11-16T14:04:52.672711+00:00",
+  "files": [
+    {
+      "path": ".env.example",
+      "bytes": 1077,
+      "sha256": "0a231f10ba97c02d80b6407a83292620a5412737bac4599752213b78dd4da0d8"
+    },
+    {
+      "path": ".gitattributes",
+      "bytes": 139,
+      "sha256": "cab64ac02434edfb0478b6358ba35e329945ab4cf0679d0425cc2c500161df94"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "bytes": 1193,
+      "sha256": "d50929990b021331eed4b67e7c91da8c97b211332d815981bd27754cdd48c02a"
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 639,
+      "sha256": "fa1dffca50af7229439d5592ff55fc1e60491d3994fb6521a395d57301b5f9a7"
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "bytes": 1297,
+      "sha256": "a6b55cf1924363e7e3ee6c7de90806320d20660bc42c04660d3ae2ff98452849"
+    },
+    {
+      "path": "README.md",
+      "bytes": 6414,
+      "sha256": "2d34bca393a8324ceb30ad30e4f427b9bf02a90de9cbdefbe17541144411332e"
+    },
+    {
+      "path": "SECURITY.md",
+      "bytes": 899,
+      "sha256": "e78d4a6eca2f6564f4371df613ecd1d287852f395c66bb327d0cf95a04e86fe5"
+    },
+    {
+      "path": "backend/README.md",
+      "bytes": 2431,
+      "sha256": "37766e6707fb43599b36c506316cca5be95e5f2642c0c6b9fc3db638572f26fc"
+    },
+    {
+      "path": "backend/app/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/agent/__init__.py",
+      "bytes": 79,
+      "sha256": "5da29a463cf45297cf2e0bb9b3528b3fdeeebe99ad2b4ea04a52f02e70aeb0d6"
+    },
+    {
+      "path": "backend/app/agent/chat_service.py",
+      "bytes": 5968,
+      "sha256": "a2c9adaaa72212c250db92058e0ace97ba44c3ef60aff0d4ec3cfaac5de12906"
+    },
+    {
+      "path": "backend/app/agent/conversation.py",
+      "bytes": 8571,
+      "sha256": "caf3b8d2f905001360de7db46949427c3844082b1327a9833ba0661ed5c733f9"
+    },
+    {
+      "path": "backend/app/agent/interactions.py",
+      "bytes": 3068,
+      "sha256": "7cd70d36fcb26c9310715559aceac5d2498acd6cbe300e53dad840aeb427a02b"
+    },
+    {
+      "path": "backend/app/agent/runtime.py",
+      "bytes": 29723,
+      "sha256": "386d7907e3216a3e862133d9710e153d74d107f3519c2b3a5a5f378c3fa4373e"
+    },
+    {
+      "path": "backend/app/agent/skills/auto-iteration/SKILL.md",
+      "bytes": 1185,
+      "sha256": "fa0edaab80984388f129e357da0b44bfc9e16b4b9a863bbd6c2aa48ac9ef6098"
+    },
+    {
+      "path": "backend/app/agent/skills/experiment-configuration/SKILL.md",
+      "bytes": 365,
+      "sha256": "228ff491b81c8981655cba5c870db6040f8f9d5bb92c761d40a448523082e086"
+    },
+    {
+      "path": "backend/app/agent/skills/factor-explanation/SKILL.md",
+      "bytes": 360,
+      "sha256": "dd2a49ec4af8358bff09879a45f3bbc9dbb42f987944c70346eeda4ea0f35fc9"
+    },
+    {
+      "path": "backend/app/agent/skills/hypothesis-analysis/SKILL.md",
+      "bytes": 346,
+      "sha256": "7eed812ee10637caea2b0be6ff2304af48d2f743bdf1bd37a2beaf217d3ccfd3"
+    },
+    {
+      "path": "backend/app/agent/skills/research-diagnostics/SKILL.md",
+      "bytes": 341,
+      "sha256": "8557918e10d991d1604efd8583526a84dfa91f543fb95395b14ef0a9f85fc26b"
+    },
+    {
+      "path": "backend/app/agent/skills/research-history/SKILL.md",
+      "bytes": 338,
+      "sha256": "1e2f314c9b6317d3bb10e34db676e265fe81d9e34f01a374e9e1ae2bdc1f5fb6"
+    },
+    {
+      "path": "backend/app/agent/skills/research-navigation/SKILL.md",
+      "bytes": 1035,
+      "sha256": "6d5aca1767d771d9e1fff715232201e8b6c53593488b10b4966b52e5954dfd39"
+    },
+    {
+      "path": "backend/app/agent/skills/result-interpretation/SKILL.md",
+      "bytes": 336,
+      "sha256": "bc2da8f1903fe5ef5c5cc6ffb498f57f92a1764b855d86d2219a4fde30f2cad5"
+    },
+    {
+      "path": "backend/app/agent/skills/training-control/SKILL.md",
+      "bytes": 359,
+      "sha256": "d5fd39c28fa8e9e43237023baf894d456480579e8f9a4cbfa1dc13aff15d01f5"
+    },
+    {
+      "path": "backend/app/contracts/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/contracts/artifacts.py",
+      "bytes": 254,
+      "sha256": "5a5cd8954c329415cee93d48fec5e86c7c448e159af18cf9f3fd8c4aefed931c"
+    },
+    {
+      "path": "backend/app/contracts/base.py",
+      "bytes": 602,
+      "sha256": "98449c5ce02bb182f920f989ca02625ff98085db2dfe81f8efe20f883173287c"
+    },
+    {
+      "path": "backend/app/contracts/research.py",
+      "bytes": 1168,
+      "sha256": "1b780f8c5b7427241f4f434db99e68a1378a3c1dc88e73d6481964f8b114ac9c"
+    },
+    {
+      "path": "backend/app/core/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/core/config.py",
+      "bytes": 1598,
+      "sha256": "1f97ae54f86e4411ff30d6908a90bc8edfe0a9bb3dd0debee348a0f12240f353"
+    },
+    {
+      "path": "backend/app/core/events.py",
+      "bytes": 1729,
+      "sha256": "4e669469dd7af4bc9e8304265850573f01f9cf28cab61ee4549b1202f0f1ce22"
+    },
+    {
+      "path": "backend/app/integrations/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/integrations/qlib/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/integrations/qlib/contracts.py",
+      "bytes": 3017,
+      "sha256": "6c61d6acaca2c10aff838cf1087ec1b3a6c13a5a12b8c5b885d1b5cd818173f5"
+    },
+    {
+      "path": "backend/app/integrations/qlib/evaluation.py",
+      "bytes": 5241,
+      "sha256": "c626439a771f2470bd4176ec8f58309a64d00536d97f34f4f2627af1b0f85f47"
+    },
+    {
+      "path": "backend/app/integrations/qlib/evaluation_worker.py",
+      "bytes": 10346,
+      "sha256": "c173eb69edae5fcefc3fd5b2edf06ccb94b8739bc7a280fa08f6bcdcfef4705f"
+    },
+    {
+      "path": "backend/app/integrations/qlib/experiment.py",
+      "bytes": 5502,
+      "sha256": "b6695c3e9b82f23a8797fc5b3c0e64e2af8e3e51cb3395683c5d95f41da57e77"
+    },
+    {
+      "path": "backend/app/integrations/qlib/expressions.py",
+      "bytes": 6446,
+      "sha256": "c280caf713fe7604b11bd35975477480b380109fcd0d50808905547a862eeff4"
+    },
+    {
+      "path": "backend/app/integrations/qlib/feature_catalog.py",
+      "bytes": 2105,
+      "sha256": "f07b687b01c0f52fd51e56cd0149089b02172eff7c93cf46a158278b23bd454a"
+    },
+    {
+      "path": "backend/app/integrations/qlib/feature_store.py",
+      "bytes": 874,
+      "sha256": "ea142a93607ae3a7af4a510bc176fbeb7e524dd82a78eccd60fea622d5572134"
+    },
+    {
+      "path": "backend/app/integrations/qlib/interfaces.py",
+      "bytes": 783,
+      "sha256": "22640efb88ed1adbedd903520129e759d924b744c3b0b43f92b81adf0383fd9d"
+    },
+    {
+      "path": "backend/app/integrations/qlib/models/__init__.py",
+      "bytes": 1419,
+      "sha256": "a398773dab933dc30bbda71a538ef96722e3d3de242c630101e3b0f0b307d8f4"
+    },
+    {
+      "path": "backend/app/integrations/qlib/preparation.py",
+      "bytes": 23213,
+      "sha256": "0dae525f1ff44c5cfc438ba59dbff175a86f45763d2350b53c87dfcfa439390c"
+    },
+    {
+      "path": "backend/app/integrations/qlib/processors.py",
+      "bytes": 365,
+      "sha256": "5fb93b69bdb230400147857c6c8e96ecc5041dbb3894da9cb20973b183aaf972"
+    },
+    {
+      "path": "backend/app/integrations/qlib/train_worker.py",
+      "bytes": 10931,
+      "sha256": "fbdb7e3f4189dfa38730c702d4932f71a3515d2e21a2a1bc463f4ba8b0f585a0"
+    },
+    {
+      "path": "backend/app/llm/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/llm/gateway.py",
+      "bytes": 2216,
+      "sha256": "2dc1c089830a2188175b0936fc3d50b00dcdfdece4f02fa519ee2b97969f641b"
+    },
+    {
+      "path": "backend/app/llm/prompts/README.md",
+      "bytes": 373,
+      "sha256": "9201fa526e863ada3cb5f95ac59d5f792787307b25d21f44086056c649459ddc"
+    },
+    {
+      "path": "backend/app/llm/prompts/experiment_settings.txt",
+      "bytes": 1157,
+      "sha256": "d8d89222883db7db7dcf2d2fe9d827a1fb78841442edf85eb095a0f1461cd323"
+    },
+    {
+      "path": "backend/app/llm/prompts/hypothesis_factors_full_ops.txt",
+      "bytes": 11145,
+      "sha256": "10437cd1a6641c7bd1e821d86a110283edcd5bc5052021a96af0c9950b97e0be"
+    },
+    {
+      "path": "backend/app/llm/providers/README.md",
+      "bytes": 115,
+      "sha256": "a911245cbba0d508676e94d8b0a978e90082fa6d7ac09e9313b006b60b85b752"
+    },
+    {
+      "path": "backend/app/llm/providers/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/llm/providers/deepseek.py",
+      "bytes": 4059,
+      "sha256": "38baa6ec4ae1f39c02f2985fb90992f0e170fa9ec89c7b7dd848dee21a1f83bc"
+    },
+    {
+      "path": "backend/app/main.py",
+      "bytes": 29187,
+      "sha256": "6bafdd8a77177c327fed631e7828ae87bda8027a4bba8be5abe2d0caedef625e"
+    },
+    {
+      "path": "backend/app/modules/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/modules/evaluation/__init__.py",
+      "bytes": 190,
+      "sha256": "4e63370ac87b33da16386b3571aa6b97246826a0037342ea2b2ac31532c4f5b7"
+    },
+    {
+      "path": "backend/app/modules/evaluation/contracts.py",
+      "bytes": 802,
+      "sha256": "a0e6bc1751e1819908234185169280c024e1471609ae619c82f46de72327f5bc"
+    },
+    {
+      "path": "backend/app/modules/evaluation/module.py",
+      "bytes": 1712,
+      "sha256": "4afc11ad28da5769dd49571662f72c08224c7b8c7585c3e073cf7ac25fc95fb3"
+    },
+    {
+      "path": "backend/app/modules/experiment/__init__.py",
+      "bytes": 190,
+      "sha256": "f5c260096c7b70e00671ff829d3b2d75eeb389dde37ded257f0abfdff68c34c4"
+    },
+    {
+      "path": "backend/app/modules/experiment/contracts.py",
+      "bytes": 1038,
+      "sha256": "f24376e37703f5bf90e595922d01368789bb806326a11b3627da441ab3dee23a"
+    },
+    {
+      "path": "backend/app/modules/experiment/module.py",
+      "bytes": 1717,
+      "sha256": "79c461401467d4ce0014cdc745568ae4af761f862c5d541d755e11741b7abf64"
+    },
+    {
+      "path": "backend/app/modules/hypothesis/__init__.py",
+      "bytes": 211,
+      "sha256": "72d52b581e199dc844a7a705da6d3208704ed9464c15884be1962c9d7ff9ec59"
+    },
+    {
+      "path": "backend/app/modules/hypothesis/contracts.py",
+      "bytes": 1469,
+      "sha256": "67cbef239c16371c8570b442fe81077dc325200ddb85339299e465bad3e29b17"
+    },
+    {
+      "path": "backend/app/modules/hypothesis/llm.py",
+      "bytes": 9774,
+      "sha256": "33aab86f345ca9152c2d35a903107e9bb0e882a29110f20eb751c406942a38d9"
+    },
+    {
+      "path": "backend/app/modules/hypothesis/module.py",
+      "bytes": 1861,
+      "sha256": "973a1f9e7ef874ccc113e4f8cdfa532b91250a0886a640115e9d6e850620682d"
+    },
+    {
+      "path": "backend/app/modules/hypothesis/router.py",
+      "bytes": 782,
+      "sha256": "42d2f6d338aaecff8b95faefb64e9309d866a9ae30ac2696c15d80356662ac67"
+    },
+    {
+      "path": "backend/app/modules/hypothesis/settings_llm.py",
+      "bytes": 2735,
+      "sha256": "fb4e39dcdc1b152a9dfedcd01b2e0e14e36028b75eaaaa13e7ccbab9fc39f094"
+    },
+    {
+      "path": "backend/app/modules/implementation/__init__.py",
+      "bytes": 198,
+      "sha256": "d4b160e80da21b3c1304083ed2b8dec5c5556a705ac9d446b6a60e13fdb63fe0"
+    },
+    {
+      "path": "backend/app/modules/implementation/contracts.py",
+      "bytes": 1072,
+      "sha256": "417c9da0a976b60b29c66cf21f4fae022a2aabc7e00e14056e48ad399aaaaa55"
+    },
+    {
+      "path": "backend/app/modules/implementation/module.py",
+      "bytes": 1434,
+      "sha256": "de55fbe5f6987c386195bde87af209ac1f63e9b7467362a79d0aea958a32f2eb"
+    },
+    {
+      "path": "backend/app/modules/preparation/__init__.py",
+      "bytes": 275,
+      "sha256": "cd282e855d24f98fb4153ed40e47fd3c9286dd23ad949e174988cb94dc839f02"
+    },
+    {
+      "path": "backend/app/modules/preparation/contracts.py",
+      "bytes": 4143,
+      "sha256": "9d6790ef4106b81ea62ca5f7b5170545226e01e1605f9183d79f197a29fd2f1d"
+    },
+    {
+      "path": "backend/app/modules/preparation/module.py",
+      "bytes": 1474,
+      "sha256": "db944709d9f6ee30873f0591dd6c63fd122950d9733cb4e5c00620edf89f66d6"
+    },
+    {
+      "path": "backend/app/modules/preparation/settings.py",
+      "bytes": 1400,
+      "sha256": "11347cfb565d91256c5e4461bcd5ba292c084103e9d7a09be7e94c51d16a1386"
+    },
+    {
+      "path": "backend/app/modules/reflection/__init__.py",
+      "bytes": 174,
+      "sha256": "f4fc72434b90752a37a86a181352cd57236c8d81d99b8b2b17fcd07cf30f67b6"
+    },
+    {
+      "path": "backend/app/modules/reflection/contracts.py",
+      "bytes": 1034,
+      "sha256": "f8bead28856c886095b84ccf1916ce9d68d184d3bd142c14f60abde481a237c6"
+    },
+    {
+      "path": "backend/app/modules/reflection/llm.py",
+      "bytes": 12233,
+      "sha256": "2d0e4756ac9720b5cd614f1771f677a7f33e836b5965f7966ca387f273ac2dc5"
+    },
+    {
+      "path": "backend/app/modules/reflection/module.py",
+      "bytes": 1177,
+      "sha256": "70b148f6f79fde3c4f8f77341ecde2f0ca97e889ebb184262df28b48e3147540"
+    },
+    {
+      "path": "backend/app/modules/reflection/router.py",
+      "bytes": 783,
+      "sha256": "f6f9d9cc9b95b8e79e04ff8e612cb67bf47ac8582ac7bc068d86a8460ad5a00e"
+    },
+    {
+      "path": "backend/app/modules/validation/__init__.py",
+      "bytes": 174,
+      "sha256": "f24d8cbaf15371c2ca1bd5eb229f6d003376cd77e414ebedb7e1fa33cc3cd230"
+    },
+    {
+      "path": "backend/app/modules/validation/contracts.py",
+      "bytes": 633,
+      "sha256": "79ee09c19000f509c5da131c0b3ccfaddcb4eaacb3d4ddd37b8f01a186419e7d"
+    },
+    {
+      "path": "backend/app/modules/validation/module.py",
+      "bytes": 1113,
+      "sha256": "1c3e55e644943f05d532122c06c3e4c25adfea647cdeaac8758ae86e329b84ea"
+    },
+    {
+      "path": "backend/app/orchestration/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/orchestration/graph.py",
+      "bytes": 10973,
+      "sha256": "48399d4654c748d069584d3598c4af27229d1d54faefc2d4619999ca0e342c3e"
+    },
+    {
+      "path": "backend/app/orchestration/stage_inputs.py",
+      "bytes": 2607,
+      "sha256": "4548787dc78b0dc010132d16e16e5daf22a54b9f089d457d80b2ce97edc9fd97"
+    },
+    {
+      "path": "backend/app/orchestration/state.py",
+      "bytes": 983,
+      "sha256": "d71a0c10f718ce4e0c476577b9cdc92f3623946bc0c851932006b0123f96d01a"
+    },
+    {
+      "path": "backend/app/services/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/services/compute_queue.py",
+      "bytes": 2554,
+      "sha256": "cb6d1e1144980465fb9ff4447e734bc0f91e15cd3f5a143e21c371fb083079bc"
+    },
+    {
+      "path": "backend/app/services/factor_library.py",
+      "bytes": 5897,
+      "sha256": "c3fe050c5355fb9a4da3d1fd01417385f9c86f8111d10eda9242bd9fdf3f12ff"
+    },
+    {
+      "path": "backend/app/services/research.py",
+      "bytes": 17676,
+      "sha256": "16ac789e3eb5a384d415c243d4b9c2f6aae2d0b9eb2a9ad4a5ac6aaadfac9f3f"
+    },
+    {
+      "path": "backend/app/services/trial_auth.py",
+      "bytes": 2859,
+      "sha256": "0f999c2b913b2713f0c266fc62c67936d2b63a829b9b9067a8df39d582d1b801"
+    },
+    {
+      "path": "backend/app/services/worker_job.py",
+      "bytes": 3043,
+      "sha256": "9d406e28e85834ef540a729c03232910c0780802b19a7557b1548fd0754339db"
+    },
+    {
+      "path": "backend/app/templates/trial_login.html",
+      "bytes": 9036,
+      "sha256": "af55666df3303868cf5b9e36909dc30b122f9f6a3b41a6d9108c5dff19cf6cdf"
+    },
+    {
+      "path": "backend/constraints-windows-py312.txt",
+      "bytes": 4606,
+      "sha256": "237a901cce6ea359fae87826f30797c9a46a52c1d3346f90d775568ea089901a"
+    },
+    {
+      "path": "backend/pytest.ini",
+      "bytes": 118,
+      "sha256": "70342fb4593b4cd5b4a0766598cd3c40bc974deb40836cc523d2b547c8241729"
+    },
+    {
+      "path": "backend/requirements-data.txt",
+      "bytes": 48,
+      "sha256": "a235847d60d4cbc31815b64cf580da616fa3ae102ede3953f74325d70aa00939"
+    },
+    {
+      "path": "backend/requirements-dev.txt",
+      "bytes": 58,
+      "sha256": "2619323e78eee71cd96e828cdc31b0719bcf6bc6c4989b1d466ffb5761e363ef"
+    },
+    {
+      "path": "backend/requirements.txt",
+      "bytes": 228,
+      "sha256": "4e90659c6d3e8305a4a28165bb29b54e6221e8255544aa3434bfd6c8e43b1afa"
+    },
+    {
+      "path": "backend/scripts/build_future_pool.py",
+      "bytes": 4425,
+      "sha256": "acbe7f165aa7cc6fc98b17c2407d881a20ce25f6979171852ba94928e81c6bab"
+    },
+    {
+      "path": "backend/scripts/build_stock_pool.py",
+      "bytes": 4561,
+      "sha256": "e9f374052a30c75a8c9b21fa2147cf6cc1cfaa56c3defe1aa6dc3a707a1f3c04"
+    },
+    {
+      "path": "backend/scripts/import_tushare_daily_basic.py",
+      "bytes": 12428,
+      "sha256": "742390e7730ba1b6b1a43bf5658a7d3c107d8d2da6887481d3d3f3396976f1ef"
+    },
+    {
+      "path": "backend/scripts/scan_stock_quality.py",
+      "bytes": 2990,
+      "sha256": "b38a01227717733caafddf3e18b84b166cbfdd4ceac8f73339f9e2de320c9c12"
+    },
+    {
+      "path": "backend/scripts/start_trial.ps1",
+      "bytes": 5000,
+      "sha256": "76c5f0e4e924e2ff71baef3fe7e022686208d4bb61149c5b771ac98921ff0cea"
+    },
+    {
+      "path": "backend/scripts/trial_user.py",
+      "bytes": 988,
+      "sha256": "ab88f593c4ab7ae2b61d7eb9df14e4eda7ba02b883403802ee2b1413e0859719"
+    },
+    {
+      "path": "backend/scripts/verify_test250.py",
+      "bytes": 2594,
+      "sha256": "99547c6b7781db1248c8e8144bbd96bfd1e99137b0fa12856e42e3e5acf812e1"
+    },
+    {
+      "path": "backend/tests/conftest.py",
+      "bytes": 637,
+      "sha256": "4e52add69f40bf59e44739169f940b18b7ca5a41713c2d5e732653e8a9414fef"
+    },
+    {
+      "path": "backend/tests/evaluate_hypothesis_translation.py",
+      "bytes": 7725,
+      "sha256": "1d94147caa4818def75d72d6bf11d17d8be11e323113377bc0ceb388864618af"
+    },
+    {
+      "path": "backend/tests/fixtures/futures/features/FEATURES.md",
+      "bytes": 1139,
+      "sha256": "8db9848c350ca9c6bac4d520ccd73a6b069b7211b6fba91ef27548a2204474cc"
+    },
+    {
+      "path": "backend/tests/fixtures/futures/features/catalog.json",
+      "bytes": 2585,
+      "sha256": "53d2b086892a489680fb302e6029c06333ce0230519dbd5937fc26bbd7876385"
+    },
+    {
+      "path": "backend/tests/fixtures/stock/features/FEATURES.md",
+      "bytes": 6796,
+      "sha256": "3fc87ffb2b6c17305a67fadbc1e2ad907a82091ad207e3bfec40ca49aae4f845"
+    },
+    {
+      "path": "backend/tests/fixtures/stock/features/catalog.json",
+      "bytes": 3112,
+      "sha256": "28d1b9baaa2fe260a76fe094342ebab4680b5cbea4f482e452d9c5de6d5b5433"
+    },
+    {
+      "path": "backend/tests/qlib_30_advanced_factor_test_cases.txt",
+      "bytes": 20688,
+      "sha256": "7c68e1d5e640422c0be548b7cb935e2172833c3cfe34a2713393f762326e9ef5"
+    },
+    {
+      "path": "backend/tests/test_agent_api.py",
+      "bytes": 13018,
+      "sha256": "77cc6e79aea8402da6cdb15f8905ebbeab1e0bfaa7f428a27cb031e390fde03c"
+    },
+    {
+      "path": "backend/tests/test_agent_conversation.py",
+      "bytes": 2411,
+      "sha256": "c7e16099e151a5bec7fc6dfbf11dfc469ee95f31066d75316cfa9e32ecba7c26"
+    },
+    {
+      "path": "backend/tests/test_agent_interactions.py",
+      "bytes": 2481,
+      "sha256": "6784f7e57b010be3ea4d460e0d94ca676f9bf3c2962f7d054e4b5705cd98e684"
+    },
+    {
+      "path": "backend/tests/test_agent_stream.py",
+      "bytes": 3211,
+      "sha256": "6d10922f5818f40689c403d35134c91077e3bca609b76c69baa25c67fb918d5c"
+    },
+    {
+      "path": "backend/tests/test_agent_thinking_protocol.py",
+      "bytes": 862,
+      "sha256": "bd19212b6fbb3f9a57d6852524775d9263590dc0851ad2d155dfebea8c57589a"
+    },
+    {
+      "path": "backend/tests/test_agent_tool_flow.py",
+      "bytes": 15378,
+      "sha256": "b3a3a7c8ca9a4f5d023b9deb266d93b41e9fcceebf0a5773324dca54a6157d48"
+    },
+    {
+      "path": "backend/tests/test_config.py",
+      "bytes": 2300,
+      "sha256": "936c9791f96d1f241d8a40fbe5b0e8be78cfa95d36adaba487ab4bd45ac19605"
+    },
+    {
+      "path": "backend/tests/test_contracts.py",
+      "bytes": 2374,
+      "sha256": "9120a49979ac4b8e60c0a2ed1a90849b505c7e6bb361ae48487fb91a55fb22b9"
+    },
+    {
+      "path": "backend/tests/test_data_import.py",
+      "bytes": 2797,
+      "sha256": "3491991e312d96bfa1e642c4bc6b5e2dda8a625cd1ee8f9c498db780ee12e40e"
+    },
+    {
+      "path": "backend/tests/test_deepseek.py",
+      "bytes": 15427,
+      "sha256": "ad0515954afd5b2dd3b2538091c5e2a4fdbb9ec2a7e4b82adca5a9bb689a3652"
+    },
+    {
+      "path": "backend/tests/test_evaluation_reflection.py",
+      "bytes": 11234,
+      "sha256": "346f9d0fbddc2dc5f38f0b1e31a7a66fcab833aeb7283ff473231c28bb42330d"
+    },
+    {
+      "path": "backend/tests/test_events.py",
+      "bytes": 692,
+      "sha256": "f15affa1ae15fcfb748156b2a2a26ef9b6a7a9e2d2d036ff768135f6af7d867f"
+    },
+    {
+      "path": "backend/tests/test_factor_sandbox.py",
+      "bytes": 5264,
+      "sha256": "b05431f70386171408e38a8c25c7ac0508ea8ad93b317ee55b898c0efe33b9bd"
+    },
+    {
+      "path": "backend/tests/test_feature_store.py",
+      "bytes": 3897,
+      "sha256": "46615b5f00450e0ce844175a66bbdc083282e43ecdb70def1175ae1681f9d7b0"
+    },
+    {
+      "path": "backend/tests/test_hypothesis_translation_evaluation.py",
+      "bytes": 1541,
+      "sha256": "45d8aabdab8789782f4d41185f44debe93e261b56ea9567987606db59389f264"
+    },
+    {
+      "path": "backend/tests/test_preparation.py",
+      "bytes": 19031,
+      "sha256": "354f9177f9a468b077da8da21c49bf3f9455a117a4d158a350b4364a9cb83137"
+    },
+    {
+      "path": "backend/tests/test_training.py",
+      "bytes": 5823,
+      "sha256": "aad70504c106943e2bc7247dae15b7c2d9049c1584d857896761596f46909b10"
+    },
+    {
+      "path": "backend/tests/test_trial_access.py",
+      "bytes": 7520,
+      "sha256": "519e6936a3956bd889940aab940769725c9a0101b68e6fd49804a4cf9d206924"
+    },
+    {
+      "path": "backend/tests/test_workflow.py",
+      "bytes": 17373,
+      "sha256": "37db688083bc6faeb70ccc30b02237187a301a4e16576b72375d5302f0f8bc0b"
+    },
+    {
+      "path": "docs/architecture.md",
+      "bytes": 4039,
+      "sha256": "e9ab3f5cfa35cdf47df671d58be327969e2bc49e4f939ae671fc1b7690444d3a"
+    },
+    {
+      "path": "docs/conversation-architecture.md",
+      "bytes": 5100,
+      "sha256": "62fdfb259a029ba27eb744124c212972655794f20a237cd8eff5dbb7300661f3"
+    },
+    {
+      "path": "docs/data-distribution.md",
+      "bytes": 4887,
+      "sha256": "86df614a10e16a2060fade59806c69a9a2da99602f932f6f6498e4151a38cdeb"
+    },
+    {
+      "path": "docs/extension-guide.md",
+      "bytes": 733,
+      "sha256": "2d9bcc97ed26f3902b11e9e34bd6bf602052e812fb47c5d2494ab63477131938"
+    },
+    {
+      "path": "docs/github-publishing.md",
+      "bytes": 3578,
+      "sha256": "562e150b180eb0122e779e547fd9bca19120055cf162390d06eebb5cc26e3bca"
+    },
+    {
+      "path": "docs/module-contracts.md",
+      "bytes": 972,
+      "sha256": "5afa694d78f2b110d87fdd13b7ae8ce67dac540ed00b4beb26ad5ef4d21372ba"
+    },
+    {
+      "path": "docs/qlib-compatibility.md",
+      "bytes": 1810,
+      "sha256": "96749fb6e57ee1631c6233239ff40f0eff8bf9a8c96f7e942ee32c52d66fecec"
+    },
+    {
+      "path": "docs/qlib-integration-contracts.md",
+      "bytes": 5790,
+      "sha256": "8988701c019344403539d0fd527d1e8469df42448a9b021ccb0d11e9c2eac7f5"
+    },
+    {
+      "path": "docs/qlib-workflow-mapping.md",
+      "bytes": 1230,
+      "sha256": "cd31aa86a560b3bbde5d70d64cc8f800a99a1964e4b96a63fefda118a3bfeec8"
+    },
+    {
+      "path": "docs/release-validation.md",
+      "bytes": 3717,
+      "sha256": "29d01509d6bc58b24d194879b934d978d561c26cee426f46b76c5714e44af530"
+    },
+    {
+      "path": "docs/setup.md",
+      "bytes": 6383,
+      "sha256": "30c41f4f7bda4c845d15f36b2f21c86c46e8b417ae6ca2dd4d6cd036360493fa"
+    },
+    {
+      "path": "docs/trial-access-design.md",
+      "bytes": 5869,
+      "sha256": "d9c5980a546bfdae2b61ea078dbc43b9404c191cb9dd06fbaf4a5689899fc697"
+    },
+    {
+      "path": "docs/workflow.md",
+      "bytes": 931,
+      "sha256": "e355d1416868aa73f8caa41357b15ac41d0ea7c5d4a3f7ecf701d05262f06e86"
+    },
+    {
+      "path": "frontend/index.html",
+      "bytes": 249,
+      "sha256": "fb581b54a163f9ee994dc9798ed99daf3b74870ad707e5e7f5c5a29faf25b69e"
+    },
+    {
+      "path": "frontend/package-lock.json",
+      "bytes": 217957,
+      "sha256": "b3be6b59b9265b45632a23498260ca682403f80e69aae8486d8a74a0abb10e59"
+    },
+    {
+      "path": "frontend/package.json",
+      "bytes": 1046,
+      "sha256": "3d0adeaf359fb05e2a9d98f4f55e3890eeed05d60add7d018659f082128a618e"
+    },
+    {
+      "path": "frontend/postcss.config.js",
+      "bytes": 59,
+      "sha256": "9199a4d20e13f66b8be9a348af182f4d14805b93b315db19f95be8432cd8301b"
+    },
+    {
+      "path": "frontend/src/ApiKeyDialog.test.tsx",
+      "bytes": 969,
+      "sha256": "5326206843162fe2da062dc0a5fd7e3e8d0f437d6556e61f9967a99ae60b1eb1"
+    },
+    {
+      "path": "frontend/src/ApiKeyDialog.tsx",
+      "bytes": 1820,
+      "sha256": "9af53a26174dc46d8ae5ec291e36e4a6cfc1422235ec0926bd6c611c9ae27cf7"
+    },
+    {
+      "path": "frontend/src/App.test.tsx",
+      "bytes": 1770,
+      "sha256": "961ee5e225928a655290975e91e2c43449a9cb5834be4f5887fd1f67e45ac838"
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "bytes": 33256,
+      "sha256": "d48d4275263454368598753e24f8d1bb88f71fa3bbe9ec60f03230583e0eefa1"
+    },
+    {
+      "path": "frontend/src/AssetSelector.tsx",
+      "bytes": 1562,
+      "sha256": "bbadd405ebd86ec6e9199227569bb3e10c9f40438ad8834eaaf73f0c2df95de3"
+    },
+    {
+      "path": "frontend/src/AvailableFeatures.tsx",
+      "bytes": 2300,
+      "sha256": "c261a2fec236042a3e7b1e40ad35d263dd9177c74370500b8eb9e5f76e90d6a7"
+    },
+    {
+      "path": "frontend/src/BaselinePicker.tsx",
+      "bytes": 2774,
+      "sha256": "2cc0d4f08054628f223750cc1cbf05a6cf212cfe0eef61781797be5017ce8bd4"
+    },
+    {
+      "path": "frontend/src/ChatExperimentSettings.test.tsx",
+      "bytes": 2119,
+      "sha256": "0d88412f6692fc928bad30820cabf59c07320bc5d06af6326d4406dbde17e426"
+    },
+    {
+      "path": "frontend/src/ChatExperimentSettings.tsx",
+      "bytes": 3237,
+      "sha256": "174bafe7d4e707f80bf862105c0842374f78b6abb8efd31ff066c38a2c667b41"
+    },
+    {
+      "path": "frontend/src/ChatMarkdown.test.tsx",
+      "bytes": 800,
+      "sha256": "161485c9ee627aa1286a25a230e0b8b43b2250e7e5f1b2f1db6ad4687aae5fa9"
+    },
+    {
+      "path": "frontend/src/ChatMarkdown.tsx",
+      "bytes": 1043,
+      "sha256": "62d3bb23914d0805450a7e79b2caa94507e656d142a04e9aeeed4892968a2173"
+    },
+    {
+      "path": "frontend/src/ChatWorkspace.test.tsx",
+      "bytes": 5279,
+      "sha256": "de500b6346061388a0f95ee760bb73373ab18c99e10c541086c12710f3d7ff22"
+    },
+    {
+      "path": "frontend/src/ChatWorkspace.tsx",
+      "bytes": 19024,
+      "sha256": "2606527f24f82b53d8ac98c0ba7fc8939f51207e74c7c09b9b1f93a7940a4e2f"
+    },
+    {
+      "path": "frontend/src/Evaluation.tsx",
+      "bytes": 4667,
+      "sha256": "9fc3829c5256f9c7ad3312766488a6d7d46a99d0c87480379ecfa820827c573a"
+    },
+    {
+      "path": "frontend/src/Experiment.test.tsx",
+      "bytes": 1064,
+      "sha256": "a746ee6f04560333b158e429401abc85e5a38e781e147527c15d8f1a69e88678"
+    },
+    {
+      "path": "frontend/src/Experiment.tsx",
+      "bytes": 3989,
+      "sha256": "f5c65bbea65f410ec4662324122d839014dc299c72a98e483d7bcdfc5db4ad63"
+    },
+    {
+      "path": "frontend/src/FactorCards.tsx",
+      "bytes": 2842,
+      "sha256": "73bd0cd01ec043c36a97d58f07309af72aa4f456aef381014d762d3838f5adae"
+    },
+    {
+      "path": "frontend/src/FactorSandbox.tsx",
+      "bytes": 7794,
+      "sha256": "7b8bcaf8afb8a6735891c5758a521e2bbcf67e4f96d1f00fd82604de5c18fe45"
+    },
+    {
+      "path": "frontend/src/Preparation.tsx",
+      "bytes": 9756,
+      "sha256": "14110762574a7097eefd7a9d949203658e9fefd67c2377741ee79f8708355166"
+    },
+    {
+      "path": "frontend/src/Reflection.tsx",
+      "bytes": 1068,
+      "sha256": "6fe6d1512f77fc5529fd6a059e94738517a220e7568d6f2a415acfbcc3553d90"
+    },
+    {
+      "path": "frontend/src/SaveIterationFactors.tsx",
+      "bytes": 1399,
+      "sha256": "187158f81c20978e2aee51820cd90d4030748784742aee918dc00c45802c517f"
+    },
+    {
+      "path": "frontend/src/api.ts",
+      "bytes": 7459,
+      "sha256": "b4747654e3658b8e20a2b1bb45535742fb0e0e9faf4699d558a7f0bf48a81f34"
+    },
+    {
+      "path": "frontend/src/main.tsx",
+      "bytes": 218,
+      "sha256": "9c7b842ce29ccbb6a4c5797266b60e723c3c3c123a9dfa75e1cae5b842c8e5f1"
+    },
+    {
+      "path": "frontend/src/style.css",
+      "bytes": 43413,
+      "sha256": "2fe223512b28dc7cd0da963677660998b55381a7cc791a45175ce18d10b53a91"
+    },
+    {
+      "path": "frontend/tailwind.config.js",
+      "bytes": 94,
+      "sha256": "5c0db77bc5871f6c231d64b951ac8ff46c611d09a79182d0afaf1e7968f4b427"
+    },
+    {
+      "path": "frontend/tsconfig.json",
+      "bytes": 230,
+      "sha256": "481d66c35279c670d8f9ed4daba0aaf6ac3349bc84d7291e44eebe4c4463758c"
+    },
+    {
+      "path": "frontend/vite.config.ts",
+      "bytes": 210,
+      "sha256": "4393e6a9a2af65b2b9b9e01df64b387c6833f3435df1282b70b86990c610dce2"
+    },
+    {
+      "path": "models/README.md",
+      "bytes": 3347,
+      "sha256": "1aa34f3ef80ecf1089f0ae882ebc8fbaea5b72a2decc0e75adcd34c03abfe782"
+    },
+    {
+      "path": "scripts/doctor.py",
+      "bytes": 2294,
+      "sha256": "3cf051a305d8ab4953deb582fdd0fe896e9f4d4d0103117c323e7fca82b83ded"
+    },
+    {
+      "path": "scripts/release.py",
+      "bytes": 8019,
+      "sha256": "d9ce5563e6d10d2e6881a3543484b5613e49e685980fd6821f71befaa4b92845"
+    },
+    {
+      "path": "scripts/start.ps1",
+      "bytes": 987,
+      "sha256": "5dd807f0954498546cd4623228d45e483cb487156a032ac2b5f34dcd8710fcc9"
+    }
+  ],
+  "total_bytes": 947947
+}

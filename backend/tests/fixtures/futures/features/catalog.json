@@ -1,0 +1,122 @@
+[
+  {
+    "name": "pre_close",
+    "aliases": [
+      "昨收盘价"
+    ],
+    "description": "Tushare 提供的前收盘价。",
+    "source": "Tushare"
+  },
+  {
+    "name": "pre_settle",
+    "aliases": [
+      "昨结算价"
+    ],
+    "description": "Tushare 提供的前结算价。",
+    "source": "Tushare"
+  },
+  {
+    "name": "open",
+    "aliases": [
+      "开盘价"
+    ],
+    "description": "原始合约日开盘价。",
+    "source": "Tushare"
+  },
+  {
+    "name": "high",
+    "aliases": [
+      "最高价"
+    ],
+    "description": "原始合约日最高价。",
+    "source": "Tushare"
+  },
+  {
+    "name": "low",
+    "aliases": [
+      "最低价"
+    ],
+    "description": "原始合约日最低价。",
+    "source": "Tushare"
+  },
+  {
+    "name": "close",
+    "aliases": [
+      "收盘价"
+    ],
+    "description": "原始合约日收盘价；无成交时可能缺失。",
+    "source": "Tushare"
+  },
+  {
+    "name": "settle",
+    "aliases": [
+      "结算价"
+    ],
+    "description": "合约当日结算价。",
+    "source": "Tushare"
+  },
+  {
+    "name": "change1",
+    "aliases": [
+      "收盘涨跌"
+    ],
+    "description": "收盘价减昨结算价，价格差而非百分比。",
+    "source": "Tushare"
+  },
+  {
+    "name": "change2",
+    "aliases": [
+      "结算涨跌"
+    ],
+    "description": "结算价减昨结算价，价格差而非百分比。",
+    "source": "Tushare"
+  },
+  {
+    "name": "volume",
+    "aliases": [
+      "成交量"
+    ],
+    "description": "Tushare vol，单位手；未转换为股票股数。",
+    "source": "Tushare"
+  },
+  {
+    "name": "amount",
+    "aliases": [
+      "成交金额"
+    ],
+    "description": "成交金额，单位万元。",
+    "source": "Tushare"
+  },
+  {
+    "name": "oi",
+    "aliases": [
+      "持仓量"
+    ],
+    "description": "持仓量，单位手。",
+    "source": "Tushare"
+  },
+  {
+    "name": "oi_chg",
+    "aliases": [
+      "持仓变化"
+    ],
+    "description": "持仓量变化，单位手。",
+    "source": "Tushare"
+  },
+  {
+    "name": "change",
+    "aliases": [
+      "相对昨结算价变动率"
+    ],
+    "description": "由 close / pre_settle - 1 派生，零分母或缺失保留空值。",
+    "source": "Derived"
+  },
+  {
+    "name": "factor",
+    "aliases": [
+      "复权因子"
+    ],
+    "description": "人工填充的单位因子 1，仅表示未复权，不代表期货连续合约复权。",
+    "source": "Derived"
+  }
+]

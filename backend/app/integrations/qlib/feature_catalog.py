@@ -1,11 +1,11 @@
 """Field registry shared by validation, preparation and hypothesis prompts."""
 import json
 import re
-from pathlib import Path
+from app.core.config import STOCK_DATA_ROOT, FUTURE_DATA_ROOT
 
-FEATURE_ROOT = Path(__file__).resolve().parents[4] / 'data' / 'features'
+FEATURE_ROOT = STOCK_DATA_ROOT / 'features'
 CATALOG = FEATURE_ROOT / 'catalog.json'
-FUTURE_FEATURE_ROOT = Path(__file__).resolve().parents[4] / 'data_future' / 'features'
+FUTURE_FEATURE_ROOT = FUTURE_DATA_ROOT / 'features'
 
 
 def load_catalog(asset_type='stock'):

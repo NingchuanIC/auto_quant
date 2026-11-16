@@ -5,9 +5,10 @@ import sqlite3
 from pathlib import Path
 from uuid import uuid4
 from app.integrations.qlib.expressions import validate_expression
+from app.core.config import FACTOR_DB
 
 FIELD = re.compile(r'\$[A-Za-z_][A-Za-z0-9_]*')
-DB_PATH = Path(__file__).resolve().parents[3] / 'data' / 'factor_sandbox.sqlite3'
+DB_PATH = FACTOR_DB
 
 
 def builtins():

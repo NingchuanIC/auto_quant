@@ -14,7 +14,8 @@ def main():
     os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     from app.contracts.research import ExperimentInput
     from app.integrations.qlib.expressions import validate_expression
-    from app.integrations.qlib.preparation import DATA_DIR, DATA_ROOT
+    from app.integrations.qlib.preparation import DATA_DIR
+    from app.core.config import FUTURE_DATA_ROOT, MLRUNS_ROOT
     from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT
     from app.integrations.qlib.feature_store import feature_provider_config
     inp = ExperimentInput.model_validate(data)
@@ -37,9 +38,9 @@ def main():
     from qlib.workflow.record_temp import SignalRecord
 
     settings = inp.preparation.settings
-    data_dir = DATA_ROOT.parent / 'data_future' / 'qlib_cn' if settings.asset_type == 'future' else DATA_DIR
+    data_dir = FUTURE_DATA_ROOT / 'qlib_cn' if settings.asset_type == 'future' else DATA_DIR
     feature_root = FUTURE_FEATURE_ROOT if settings.asset_type == 'future' else FEATURE_ROOT
-    tracking = DATA_ROOT / "mlruns"
+    tracking = MLRUNS_ROOT
     tracking.mkdir(parents=True, exist_ok=True)
     qlib.init(provider_uri=str(data_dir), region="cn", kernels=1, feature_provider=feature_provider_config(feature_root), exp_manager={"class":"MLflowExpManager", "module_path":"qlib.workflow.expm", "kwargs":{"uri":tracking.as_uri(),"default_exp_name":"research"}})
     from app.services.factor_library import builtins, validate_factor

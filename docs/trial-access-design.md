@@ -4,9 +4,9 @@
 
 ## 本机账户管理
 
-在项目根目录执行 `.\.conda-env\python.exe backend/scripts/trial_user.py 用户名` 创建账号或重置密码；脚本会交互式读取密码，不将密码写入命令历史。账号名仅允许字母、数字、下划线和短横线，最多 5 个账号。执行同一命令并加 `--disable` 可禁用账号，会保留其研究和因子数据。重置或禁用后旧会话失效。
+在项目根目录执行 `.\.venv\Scripts\python.exe backend/scripts/trial_user.py 用户名` 创建账号或重置密码；脚本会交互式读取密码，不将密码写入命令历史。账号名仅允许字母、数字、下划线和短横线，最多 5 个账号。执行同一命令并加 `--disable` 可禁用账号，会保留其研究和因子数据。重置或禁用后旧会话失效。
 
-试用数据位于 `cache/trial/accounts/<用户名>/`；旧的 `cache/research/` 和 `data/factor_sandbox.sqlite3` 不会自动导入。密码仅保存为带盐哈希。临时网址和账户只应提供给受邀者，每人使用独立账户。后端需要保持运行；断电、休眠、网络中断或进程退出会使网址不可用。服务重启后，未完成研究不可恢复。
+试用数据位于 `<QUANT_STATE_ROOT>/trial/accounts/<用户名>/`；旧的 `cache/research/` 和 `data/factor_sandbox.sqlite3` 不会自动导入。密码仅保存为带盐哈希。临时网址和账户只应提供给受邀者，每人使用独立账户。后端需要保持运行；断电、休眠、网络中断或进程退出会使网址不可用。服务重启后，未完成研究不可恢复。
 
 ## 入口与身份
 
@@ -31,3 +31,14 @@
 3. 验证刷新、断线与重连、状态与历史一致；在外网分别完成一轮股票和期货研究，核对进度、审批、结果、曲线和期货模拟提示。
 4. 测量耗时、内存峰值与 DeepSeek 消耗，并根据本机能力调整限制。实际 DeepSeek 验收需要用户在页面输入自己的 Key；不通过聊天索取。
 5. 通过全部关键验证后再建立临时隧道，使用独立试用账户从外网检查访问、隔离和进度。网址、测试账户的交付必须以实际运行状态为准。
+
+
+## 整理后的启动接口
+
+先构建前端并创建账号，再显式运行以下脚本（它会启动后端及外部 HTTPS 隧道）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File backend/scripts/start_trial.ps1 -Python .venv/Scripts/python.exe -Cloudflared C:/tools/cloudflared.exe -CloudflaredSha256 已从可信渠道核对的SHA256
+```
+
+源码和数据 ZIP 不包含 cloudflared 二进制。`-CloudflaredSha256` 默认是原开发机使用的固定版本校验值，使用其他版本时需要显式传入对应可信校验值。脚本检查文件哈希、端口、账号和未认证 API，再启动隧道；保留原来的回滚与进程清理逻辑。使用配置中的状态目录，不再要求存在原作者的 Conda 环境。没有指定 Python 时依次选择 `.venv`、`.conda-env`、PATH 中的 Python。

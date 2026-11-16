@@ -7,8 +7,11 @@ from pathlib import Path
 import json
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[2]
-DATA = ROOT / 'data_future'
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.core.config import FUTURE_DATA_ROOT
+
+DATA = FUTURE_DATA_ROOT
 # Fixed development sample chosen by product, not by subsequent performance.
 PRODUCTS = {'CFFEX': ['IF', 'IC'], 'DCE': ['M', 'I'], 'CZCE': ['SR', 'TA'],
             'SHFE': ['RB', 'CU'], 'INE': ['SC'], 'GFEX': ['SI']}

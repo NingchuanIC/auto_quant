@@ -8,12 +8,16 @@
 
 ## 数据与协议
 
-- `Research State`：`ResearchService` 和原 LangGraph 的真实状态；`cache/research/` 保存历史快照。
-- `Conversation State`：本地 `cache/conversations.sqlite3`，试用账号各自的 `accounts/<user>/conversations.sqlite3`。SQLite 存消息、完整模型/工具消息上下文、回合事件和幂等 ID。
+- `Research State`：`ResearchService` 和原 LangGraph 的真实状态；`<QUANT_STATE_ROOT>/research/` 保存历史快照。
+- `Conversation State`：本地 `<QUANT_STATE_ROOT>/conversations.sqlite3`，试用账号各自的 `accounts/<user>/conversations.sqlite3`。SQLite 存消息、完整模型/工具消息上下文、回合事件和幂等 ID。
 - `Pending Interaction`：由最新研究状态生成的审批、实验设置和停止计算卡片；实验设置草稿单独保存，并与研究 ID 和状态 revision 绑定。
 - `Execution State`：原计算队列和 Qlib 子进程。停止 Agent 回复仅取消聊天任务；停止实际计算调用原 `ResearchService.stop_training`。
 
 开始页保留新建研究、历史研究、Feature 和因子库入口；打开研究后才加载聊天。等待设置时，聊天先提供默认配置摘要和确认操作，实验参数及对照因子分别在弹窗中编辑。DeepSeek Key 只缓存在当前浏览器标签页，并在退出账号时清除；聊天记录与研究状态分别由服务端持久化。
+
+开始页的自动审批按用户选定的轮次运行，直接使用已校验的当前实验配置，不会在实验设置阶段再次要求人工确认。人工审批研究如果在聊天中明确授权“后续全部自动迭代”，服务会以原计划轮次（未指定时至少三轮）或用户明确指定的目标轮次为界，逐项调用原有 `configure_preparation` 和 `approve` 接口。自动确认仅存在于当前服务进程，不构成研究检查点；“停止自动迭代”停止后续自动确认，已经启动的训练须另行使用停止计算操作。数据、表达式或阶段校验失败时，自动流程不会跳过失败。聊天中的“进行下一步研究”与按钮调用同一审批接口，仍以实际待审批阶段为准。
+
+聊天请求带当前工作区的研究 ID 和所选迭代轮次；Agent 查询该轮真实记录后再解释“这个研究”“这次实验”。左侧显示研究 ID，实验阶段分别显示实验组与对照组实际 Qlib 实验 ID、记录器 ID；训练前不生成占位 ID。
 
 `POST /api/chat/conversations/{id}/turns/start` 创建后台 Agent 回合，`GET /api/chat/conversations/{id}/turns/{request_id}/events` 通过 SSE 发送已持久化的真实文本、thinking、工具、可访问研究引用和完成事件。事件有递增 ID，可在断线后重放；引用与消息一同持久化，可跳回左侧研究工作区。卡片通过 `GET .../interaction` 获取当前结构化状态，`POST .../actions` 用 action ID 和状态 revision 防重复与拒绝过期操作。刷新时先恢复对话及待处理回合，再重新读取研究状态。
 

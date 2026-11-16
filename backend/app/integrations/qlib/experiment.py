@@ -36,7 +36,7 @@ class QlibExperimentBackend:
                 if not prepared or prepared.status != "READY" or not actual.issubset(set(prepared.required_fields)):
                     raise ExperimentError(f"因子 {factor.factor_name} 的表达式字段未全部通过实验准备检查")
         except UnsafeExpression as exc: raise ExperimentError(str(exc)) from None
-        process = await asyncio.create_subprocess_exec(sys.executable, "-u", "-m", "app.integrations.qlib.train_worker", cwd=str(Path(__file__).resolve().parents[3]), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        process = await asyncio.create_subprocess_exec(sys.executable, "-X", "utf8", "-u", "-m", "app.integrations.qlib.train_worker", cwd=str(Path(__file__).resolve().parents[3]), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
         await protect(process)
         self.processes[context.run_id] = process
         try:

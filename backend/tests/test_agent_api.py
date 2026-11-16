@@ -17,7 +17,7 @@ async def test_chat_action_rejects_stale_revision_and_replays_same_action(tmp_pa
                               factor_library=FactorLibrary(tmp_path / 'factors.sqlite3'))
     monkeypatch.setattr('app.main.service', service)
     monkeypatch.setattr('app.main.factor_library', service.factor_library)
-    monkeypatch.setattr('app.main.DATA_ROOT', tmp_path / 'data')
+    monkeypatch.setattr('app.main.STATE_ROOT', tmp_path / 'state')
     run = await service.start('momentum', 2)
     for _ in range(100):
         state = await service.state(run['run_id'])
@@ -51,7 +51,7 @@ async def test_chat_rejects_viewed_iteration_outside_bound_research(tmp_path, mo
     service.state = AsyncMock(return_value=service.runs[run_id])
     monkeypatch.setattr('app.main.service', service)
     monkeypatch.setattr('app.main.factor_library', service.factor_library)
-    monkeypatch.setattr('app.main.DATA_ROOT', tmp_path / 'data')
+    monkeypatch.setattr('app.main.STATE_ROOT', tmp_path / 'state')
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         cid = (await client.post('/api/chat/conversations', json={'run_id':run_id})).json()['id']
         result = await client.post(f'/api/chat/conversations/{cid}/turns/start', json={
@@ -67,7 +67,7 @@ async def test_chat_settings_draft_survives_reload_without_advancing_research(tm
                               factor_library=FactorLibrary(tmp_path / 'factors.sqlite3'))
     monkeypatch.setattr('app.main.service', service)
     monkeypatch.setattr('app.main.factor_library', service.factor_library)
-    monkeypatch.setattr('app.main.DATA_ROOT', tmp_path / 'data')
+    monkeypatch.setattr('app.main.STATE_ROOT', tmp_path / 'state')
     run = await service.start('momentum', 2, require_preparation_confirmation=True)
     for _ in range(100):
         state = await service.state(run['run_id'])
@@ -112,7 +112,7 @@ async def test_chat_stop_action_kills_actual_bound_worker_once(tmp_path, monkeyp
     service.experiment_backend.processes[run_id] = worker
     monkeypatch.setattr('app.main.service', service)
     monkeypatch.setattr('app.main.factor_library', service.factor_library)
-    monkeypatch.setattr('app.main.DATA_ROOT', tmp_path / 'data')
+    monkeypatch.setattr('app.main.STATE_ROOT', tmp_path / 'state')
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         cid = (await client.post('/api/chat/conversations', json={'run_id': run_id})).json()['id']
         interaction = (await client.get(f'/api/chat/conversations/{cid}/interaction')).json()
@@ -137,7 +137,7 @@ async def test_archived_waiting_research_cannot_expose_live_approval_card(tmp_pa
     service.archived[run_id] = {'state': state}
     monkeypatch.setattr('app.main.service', service)
     monkeypatch.setattr('app.main.factor_library', service.factor_library)
-    monkeypatch.setattr('app.main.DATA_ROOT', tmp_path / 'data')
+    monkeypatch.setattr('app.main.STATE_ROOT', tmp_path / 'state')
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         cid = (await client.post('/api/chat/conversations', json={'run_id': run_id})).json()['id']
         interaction = (await client.get(f'/api/chat/conversations/{cid}/interaction')).json()
@@ -160,7 +160,7 @@ async def test_failed_chat_action_does_not_block_later_turns(tmp_path, monkeypat
     service.state = AsyncMock(return_value=state)
     monkeypatch.setattr('app.main.service', service)
     monkeypatch.setattr('app.main.factor_library', service.factor_library)
-    monkeypatch.setattr('app.main.DATA_ROOT', tmp_path / 'data')
+    monkeypatch.setattr('app.main.STATE_ROOT', tmp_path / 'state')
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         cid = (await client.post('/api/chat/conversations', json={'run_id':run_id})).json()['id']
         revision = (await client.get(f'/api/chat/conversations/{cid}/interaction')).json()['revision']
@@ -190,7 +190,7 @@ async def test_streamed_agent_turn_replays_after_refresh_without_reexecution(tmp
                               factor_library=FactorLibrary(tmp_path / 'factors.sqlite3'))
     monkeypatch.setattr('app.main.service', service)
     monkeypatch.setattr('app.main.factor_library', service.factor_library)
-    monkeypatch.setattr('app.main.DATA_ROOT', tmp_path / 'data')
+    monkeypatch.setattr('app.main.STATE_ROOT', tmp_path / 'state')
     monkeypatch.setattr('app.agent.chat_service.build_agent', fake_build)
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         cid = (await client.post('/api/chat/conversations', json={})).json()['id']

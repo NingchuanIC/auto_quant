@@ -72,15 +72,16 @@ def main():
     from qlib.workflow import R
     from qlib.workflow.record_temp import SigAnaRecord, PortAnaRecord
     from qlib.contrib.evaluate import risk_analysis
-    from app.integrations.qlib.preparation import DATA_DIR, DATA_ROOT
+    from app.integrations.qlib.preparation import DATA_DIR
+    from app.core.config import FUTURE_DATA_ROOT, MLRUNS_ROOT, CHARTS_ROOT
     from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT
     from app.integrations.qlib.feature_store import feature_provider_config
-    tracking = DATA_ROOT / 'mlruns'
-    charts = DATA_ROOT / 'charts' / run_id
+    tracking = MLRUNS_ROOT
+    charts = CHARTS_ROOT / run_id
     charts.mkdir(parents=True, exist_ok=True)
     settings=payload['settings']
     is_future = settings.get('asset_type', 'stock') == 'future'
-    data_dir = DATA_ROOT.parent / 'data_future' / 'qlib_cn' if is_future else DATA_DIR
+    data_dir = FUTURE_DATA_ROOT / 'qlib_cn' if is_future else DATA_DIR
     qlib.init(provider_uri=str(data_dir), region='cn', kernels=1, feature_provider=feature_provider_config(FUTURE_FEATURE_ROOT if is_future else FEATURE_ROOT), exp_manager={'class':'MLflowExpManager','module_path':'qlib.workflow.expm','kwargs':{'uri':tracking.as_uri(),'default_exp_name':'research'}})
     if is_future:
         future_simulation(payload, tracking, charts)

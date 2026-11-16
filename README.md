@@ -1,59 +1,98 @@
 # 量化研究工作台
 
-本地 Web 应用：通过 Deep Agents 驱动的 AI Research Assistant 讨论假设、设置实验、审批、查询历史和控制训练；底层仍由原研究服务、LangGraph 阶段模块和 Microsoft Qlib 执行量化研究。支持股票与期货研究、因子沙盒和人工审批。架构及恢复边界见 [对话研究架构](docs/conversation-architecture.md)。
+基于 React、FastAPI、Deep Agents、LangGraph 与 Microsoft Qlib 的本地研究应用。通过聊天提出假设、确认实验方案、审批迭代，比较实验组与对照组，并保存因子和历史研究。
 
-## 本地运行
+## 功能
 
-当前本机 `.conda-env` 使用 Python 3.12；前端使用 Node.js 22.12 或更新版本（测试使用 Vitest 5）。从项目根目录启动后端：
+- 股票与普通期货独立的数据、字段目录和交易日历；股票默认 `test250`，期货默认 `main_dev` 开发池。
+- 聊天工作区、流式回复、结构化实验设置、人工审批、自动迭代、历史与诊断查询。
+- 因子沙盒：内置因子、手工表达式、研究结果保存；按迭代冻结对照因子快照。
+- LightGBM、XGBoost、LinearModel、MLP 四种模型；可停止的训练和评估子进程。
+- 股票 Qlib 信号分析与组合回测；期货信号分析与研究性收益模拟。
+- Windows 可选试用模式：独立账号、私有研究空间、全局计算队列、子进程回收。
 
-```powershell
-cd backend
-& '..\.conda-env\python.exe' -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+## 项目布局
+
+```text
+auto_agent/
+├── backend/
+│   ├── app/                 API、Agent、阶段契约、编排、服务、Qlib 适配
+│   ├── scripts/             数据维护与试用管理
+│   ├── tests/               离线回归测试与最小字段元信息
+│   ├── requirements*.txt    运行 / 开发 / 数据采集依赖
+│   └── constraints-windows-py312.txt
+├── frontend/                React 源码、构建配置与依赖锁
+├── scripts/                 启动、环境诊断、数据与源码打包
+├── docs/                    安装、数据、架构、协作、发布说明
+├── models/README.md         四种模型的参数说明（不是模型权重）
+├── .env.example             路径配置模板
+├── datasets/                本地行情；忽略，不上传 Git
+├── .runtime/                个人数据库、历史、模型和图表；忽略
+└── .dist/                   独立交付包；忽略
 ```
 
-开发前端另开终端：
+## 组员快速开始（Windows / PowerShell）
+
+先安装 **Python 3.12 x64、Node.js 22.12+ 和 Git**。在克隆的项目根目录执行；不需要原作者的 Conda 环境。完整说明见 [环境配置](docs/setup.md)。
 
 ```powershell
-cd frontend
-npm ci
-npm run dev -- --port 5173 --strictPort
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install "torch==2.15.0+cpu" --index-url https://download.pytorch.org/whl/cpu
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt -c backend/constraints-windows-py312.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-开发页面为 http://127.0.0.1:5173/，健康检查为 http://127.0.0.1:8000/api/health。启动前检查端口，避免重复启动。后端重启会中断未完成研究，确认没有运行中或等待审批的研究后再重启。
-
-## 构建后的本地运行
-
-在 `frontend/` 执行 `npm ci` 和 `npm run build`，将生成的 `frontend/dist/` 保留在项目中。然后按上面的后端命令启动单个服务，打开 http://127.0.0.1:8000/；后端在构建产物存在时同时提供页面和 API。开发服务器仍可单独使用。
-
-本项目尚未提供独立安装程序或自动打包脚本。发布时需另行确定 Python/Node 环境和数据交付方式；不要把 `.conda-env`、密钥、用户数据库、模型、历史快照、日志或原始行情数据直接打进公开发行包。仅复制源码和前端构建产物不能提供完整行情数据。
-
-如需新建 Python 环境，可先运行 `python -m pip install -r backend/requirements.txt`，新增依赖包括 Deep Agents 与 LangChain Anthropic 适配器。MLP 使用 PyTorch CPU，安装包体积较大；新环境的安装、Qlib 与各模型仍需在目标机器验证。项目当前开发环境并非完整依赖锁定文件。
-
-## 对话研究模式
-
-开始页保留新建研究、选择历史研究、查看 Feature 和因子库入口；打开研究后才显示左侧研究工作区与右侧聊天。DeepSeek API Key 在弹窗中设置，可更改或清除，仅缓存在当前浏览器标签页的 `sessionStorage`，切换页面及刷新时无需重复输入。方案审批与实验配置在聊天内完成；实验参数和对照因子先显示摘要，再按需打开编辑弹窗。聊天中“停止 Agent 回复”只停止当前回复；“停止实际计算”作用于原计算队列或 Qlib 子进程。
-
-## 研究与数据
-
-- 在因子沙盒中管理内置、手动和研究所得因子。实验准备时选择对照组因子并确认，实验组使用相同对照因子并加入本轮新因子。已确认的选择按研究和迭代保存快照。
-- 股票与期货使用各自的字段目录和日历。股票行情位于根目录 `data/`；期货普通合约数据位于 `data_future/`，期货开发池的选择方式见 `data_future/development_pool/README.md`。
-- 默认预测标签是 `Ref($close, -2) / Ref($close, -1) - 1`，即 t+1 收盘至 t+2 收盘的单日收益。训练、验证、测试区间末尾分别剔除两个交易日标签。不支持自动替换为其他持有期标签。
-- 股票使用 Qlib 的 TopkDropoutStrategy 评估。期货当前只提供明确标注的研究性收益模拟，尚未实现保证金、合约乘数、到期和真实换月交易等期货回测规则。抽样数据检查不保证全部合约和日期完整。
-- 因子表达式仅允许使用当前市场注册的字段和受限 Qlib 算子；不会执行模型生成的任意 Python。实验组与对照组的预测日期和标的范围必须一致。
-- 模型和实验记录保存在 `data/mlruns/`，曲线在 `data/charts/`，因子库在 `data/factor_sandbox.sqlite3`，历史快照在 `cache/research/`。这些都是本地用户数据，应按需备份。LangGraph 检查点在内存中，重启后历史可查看但未完成研究不能继续。
-- DeepSeek API Key 在当前浏览器标签页临时缓存，后端仅在服务进程内存中用于该研究，不写入研究快照。请勿将密钥、Token 或包含密钥的文件提交、打包或打印。
-
-## 验证
+收到 `auto-agent-datasets.zip` 后，使用下面的命令校验并解压到一个**空目录**。`datasets` 默认位于项目内且被 Git 忽略；也可以放在项目外，并在 `.env` 中设置 `QUANT_DATASETS_ROOT=D:/quant-data`。
 
 ```powershell
-cd backend
-& '..\.conda-env\python.exe' -m pytest -q tests
+.\.venv\Scripts\python.exe scripts/release.py unpack D:/Downloads/auto-agent-datasets.zip --target datasets
+.\.venv\Scripts\python.exe scripts/doctor.py
+npm --prefix frontend ci
+npm --prefix frontend run build
+powershell -ExecutionPolicy Bypass -File scripts/start.ps1
 ```
+
+打开 [本地工作台](http://127.0.0.1:8000/)。DeepSeek API Key 在网页弹窗输入；仅缓存在当前标签页 `sessionStorage` 和服务端运行内存。完整 AI 聊天、假设与反思需要可访问 DeepSeek 的网络和自己的 Key。
+
+开发前端：另开终端运行 `npm --prefix frontend run dev -- --port 5173 --strictPort`，访问 [开发页面](http://127.0.0.1:5173/)。Vite 将 `/api` 代理到后端 8000 端口。后端始终只运行一个 worker。
+
+## 数据与状态
+
+行情包包含股票 / 期货二进制行情、字段定义、股票池、交易日历、期货原始数据及质量元信息。**不包含**个人聊天、研究历史、模型权重、账号、浏览器缓存或密钥。详见 [数据交付与目录说明](docs/data-distribution.md)。
+
+已有开发工作站的 `.env` 可把 `QUANT_STATE_ROOT` 指向旧 `cache`、`QUANT_ARTIFACT_ROOT` 指向旧 `data`、`QUANT_FACTOR_DB` 指向旧因子库。它们是私有持久化记录，不是可随意清理的缓存。新克隆默认使用 `.runtime`，不依赖旧目录。
+
+## 验证与协作
 
 ```powershell
-cd frontend
-npm test
-npm run build
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt -c backend/constraints-windows-py312.txt
+.\.venv\Scripts\python.exe -m pytest -c backend/pytest.ini backend/tests
+npm --prefix frontend test
+npm --prefix frontend run build
 ```
 
-仅有源码中的测试通过不代表真实行情完整、期货回测已经实现或目标机器上的打包和安装已经验证。
+必要回归测试保留在开发层，运行应用无需安装 pytest。测试使用隔离的状态目录与字段元信息，不需要行情 ZIP，不调用付费 LLM。数据采集测试另需 `requirements-data.txt`。可选真实 LLM 评估脚本仍保留，只有显式执行才会请求模型。
+
+## 功能边界
+
+- 默认标签是 `Ref($close, -2) / Ref($close, -1) - 1`，即 t+1 收盘至 t+2 收盘的单日收益；训练、验证、测试区间末尾各剔除两个交易日。
+- 期货目前是研究性收益模拟，未实现保证金、合约乘数、每日结算、真实换月交易与完整手续费模型。
+- LangGraph 检查点和队列在内存中。重启后可以查看已保存历史，但不能继续未完成研究。停止 Agent 回复与停止实际计算是两个操作。
+- 受限 Qlib 表达式不执行模型生成的任意 Python；实验组与对照组必须使用相同的预测日期和标的范围。
+- 数据抽样检查、回归测试通过不等于全部行情无缺漏或策略具有投资收益。
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [环境配置](docs/setup.md) | 安装、开发启动、模型依赖、故障处理 |
+| [数据交付](docs/data-distribution.md) | ZIP 校验、外部路径、原始数据与个人状态 |
+| [架构与解耦](docs/architecture.md) | 层次职责、调用方向、配置边界 |
+| [模块契约](docs/module-contracts.md) | 阶段输入输出 |
+| [对话架构](docs/conversation-architecture.md) | 聊天状态、Agent 工具、恢复边界 |
+| [GitHub 发布](docs/github-publishing.md) | 干净源码包与上传命令 |
+| [交付验证](docs/release-validation.md) | 本次验证范围与限制 |
+| [贡献说明](CONTRIBUTING.md) | 团队分工与修改约定 |
+
+本项目未指定开源许可证；不要擅自替作者添加许可。行情的使用与转发范围以原数据源授权为准。

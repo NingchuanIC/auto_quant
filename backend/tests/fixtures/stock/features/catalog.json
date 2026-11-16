@@ -1,0 +1,130 @@
+[
+  {
+    "name": "open",
+    "aliases": [
+      "开盘价"
+    ],
+    "description": "股票当日的复权开盘价，可用于研究隔夜价格变化。",
+    "source": "Qlib"
+  },
+  {
+    "name": "high",
+    "aliases": [
+      "最高价"
+    ],
+    "description": "股票当日的复权最高价，可用于衡量日内价格上探与波动。",
+    "source": "Qlib"
+  },
+  {
+    "name": "low",
+    "aliases": [
+      "最低价"
+    ],
+    "description": "股票当日的复权最低价，可用于衡量日内价格下探与波动。",
+    "source": "Qlib"
+  },
+  {
+    "name": "close",
+    "aliases": [
+      "收盘价"
+    ],
+    "description": "股票当日的复权收盘价，可用于构造收益、动量和均线因子。",
+    "source": "Qlib"
+  },
+  {
+    "name": "volume",
+    "aliases": [
+      "成交量"
+    ],
+    "description": "股票当日的复权成交量，可用于研究交易活跃程度。",
+    "source": "Qlib"
+  },
+  {
+    "name": "change",
+    "aliases": [
+      "涨跌幅"
+    ],
+    "description": "数据源提供的日涨跌变化，可用于研究短期价格变动。",
+    "source": "Qlib"
+  },
+  {
+    "name": "factor",
+    "aliases": [
+      "复权因子"
+    ],
+    "description": "复权因子，用于关联复权价格与原始价格。",
+    "source": "Qlib"
+  },
+  {
+    "name": "turnover_rate",
+    "aliases": [
+      "换手率"
+    ],
+    "description": "日换手率，成交量与无限售流通股数之比，单位为百分数。",
+    "source": "Tushare"
+  },
+  {
+    "name": "volume_ratio",
+    "aliases": [
+      "量比"
+    ],
+    "description": "成交量与平均成交量的比值，用于衡量交易活跃程度。",
+    "source": "Tushare"
+  },
+  {
+    "name": "pe",
+    "aliases": [
+      "市盈率"
+    ],
+    "description": "总市值与净利润之比；亏损时 Tushare 可能返回空值。",
+    "source": "Tushare"
+  },
+  {
+    "name": "pb",
+    "aliases": [
+      "市净率"
+    ],
+    "description": "总市值与净资产（扣除其他权益工具）之比。",
+    "source": "Tushare"
+  },
+  {
+    "name": "dv_ratio",
+    "aliases": [
+      "股息率"
+    ],
+    "description": "按上一年度除息的现金分红计算的股息率。",
+    "source": "Tushare"
+  },
+  {
+    "name": "total_share",
+    "aliases": [
+      "总股本"
+    ],
+    "description": "公司总股本，可用于研究规模和股本变化。",
+    "source": "Tushare"
+  },
+  {
+    "name": "float_share",
+    "aliases": [
+      "流通股本"
+    ],
+    "description": "公司流通股本，可用于研究流通规模。",
+    "source": "Tushare"
+  },
+  {
+    "name": "free_share",
+    "aliases": [
+      "自由流通股本"
+    ],
+    "description": "公司自由流通股本，可用于研究实际可流通规模。",
+    "source": "Tushare"
+  },
+  {
+    "name": "ps",
+    "aliases": [
+      "市销率"
+    ],
+    "description": "总市值与最新年报营业收入之比。",
+    "source": "Tushare"
+  }
+]

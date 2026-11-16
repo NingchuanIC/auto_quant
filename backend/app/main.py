@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, SecretStr
 from app.services.research import ResearchService
 from app.services.factor_library import FactorLibrary
 from app.contracts.research import PreparationSettings
-from app.integrations.qlib.preparation import DATA_ROOT
+from app.core.config import STATE_ROOT, CHARTS_ROOT, FRONTEND_DIST
 from app.integrations.qlib.feature_catalog import list_available_features
 from app.agent.conversation import ConversationStore
 
@@ -24,12 +24,12 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
                                                    "http://localhost:5174", "http://127.0.0.1:5174"],
                    allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["*"])
 factor_library = FactorLibrary()
-service = ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True, history_dir=DATA_ROOT.parent / 'cache' / 'research', factor_library=factor_library)
+service = ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True, history_dir=STATE_ROOT / 'research', factor_library=factor_library)
 
 if TRIAL_MODE:
     from app.services.trial_auth import TrialAuth
     from app.services.compute_queue import ComputeQueue
-    trial_root = DATA_ROOT.parent / 'cache' / 'trial'
+    trial_root = STATE_ROOT / 'trial'
     trial_auth = TrialAuth(trial_root / 'users.json')
     compute_queue = ComputeQueue()
     trial_services = {}
@@ -183,7 +183,7 @@ def chat_context(request: Request):
         if not username: raise HTTPException(401, '请先登录')
         root = trial_root / 'accounts' / username
         return ConversationStore(root / 'conversations.sqlite3'), current_service.get(), current_library.get()
-    return ConversationStore(DATA_ROOT.parent / 'cache' / 'conversations.sqlite3'), service, factor_library
+    return ConversationStore(STATE_ROOT / 'conversations.sqlite3'), service, factor_library
 
 @app.get('/api/chat/conversations')
 async def chat_conversations(request: Request):
@@ -428,7 +428,7 @@ async def evaluation_series(run_id: str, iteration: int | None = None):
         evaluation = state.get("evaluation_result") or {}
     chart_iteration = evaluation.get("metadata", {}).get("chart_iteration", "")
     if not chart_iteration.startswith("iteration-") or not chart_iteration[10:].isdigit(): raise RuntimeError("回测曲线尚未生成")
-    path = DATA_ROOT / "charts" / state['run_id'] / f"{chart_iteration}.json"
+    path = CHARTS_ROOT / state['run_id'] / f"{chart_iteration}.json"
     if not path.is_file(): raise RuntimeError("回测曲线文件不可用")
     return json.loads(path.read_text(encoding="utf-8"))
 @app.post("/api/runs/{run_id}/approval")
@@ -468,6 +468,6 @@ async def stream(run_id: str, request: Request, after: int = 0):
     return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 # A built frontend can be served by the same local process; API routes above take precedence.
-frontend_dist = Path(__file__).resolve().parents[2] / 'frontend' / 'dist'
+frontend_dist = FRONTEND_DIST
 if (frontend_dist / 'index.html').is_file():
     app.mount('/', StaticFiles(directory=frontend_dist, html=True), name='frontend')

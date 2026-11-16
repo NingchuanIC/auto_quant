@@ -1,0 +1,43 @@
+# Local configuration / credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Market data and durable private state are delivered separately.
+/datasets/
+/.runtime/
+/data/
+/data_future/
+/cache/
+/log/
+/mlruns/
+/backend/data/
+/backend/mlruns/
+
+# Environments, dependencies, builds and handoff packages
+/.conda-env/
+/.venv/
+/.deps/
+/.dist/
+/_handoff_staging/
+node_modules/
+/frontend/dist/
+*.tsbuildinfo
+*.egg-info/
+
+# Disposable caches and test output
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.vite/
+.coverage
+htmlcov/
+coverage/
+/backend/.test-temp-*/
+*.log
+.DS_Store
+Thumbs.db

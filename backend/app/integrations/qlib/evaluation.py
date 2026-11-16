@@ -26,7 +26,7 @@ class QlibEvaluationBackend:
         settings=experiment.training_metadata.get('settings')
         if not settings: raise EvaluationError('缺少实验配置，无法回测')
         payload={'run_id':context.run_id,'iteration_id':context.iteration_id,'settings':settings,'groups':experiment.group_results}
-        process=await asyncio.create_subprocess_exec(sys.executable,'-u','-m','app.integrations.qlib.evaluation_worker',cwd=str(Path(__file__).resolve().parents[3]),stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
+        process=await asyncio.create_subprocess_exec(sys.executable,'-X','utf8','-u','-m','app.integrations.qlib.evaluation_worker',cwd=str(Path(__file__).resolve().parents[3]),stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
         await protect(process)
         self.processes[context.run_id] = process
         try:

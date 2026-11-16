@@ -6,12 +6,13 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.services.trial_auth import TrialAuth
+from app.core.config import STATE_ROOT
 
 parser = argparse.ArgumentParser()
 parser.add_argument('username')
 parser.add_argument('--disable', action='store_true', help='Disable login without deleting account data')
 args = parser.parse_args()
-auth = TrialAuth(Path(__file__).resolve().parents[2] / 'cache' / 'trial' / 'users.json')
+auth = TrialAuth(STATE_ROOT / 'trial' / 'users.json')
 if args.disable:
     auth.disable(args.username)
     print('Account disabled; research data was retained.')

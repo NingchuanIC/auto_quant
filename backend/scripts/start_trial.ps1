@@ -1,8 +1,26 @@
+param(
+    [string]$Python = '',
+    [string]$Cloudflared = '',
+    [string]$CloudflaredSha256 = '2493DBC168923BB3E59E5E7716F71DECED92992EEA9ACD6E9D74F84AC7751343'
+)
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$trialRoot = Join-Path $project 'cache/trial'
-$binary = Join-Path $project 'cache/trial-tools/cloudflared-2026.10.7.exe'
-$expectedHash = '2493DBC168923BB3E59E5E7716F71DECED92992EEA9ACD6E9D74F84AC7751343'
+if (-not $Python) {
+    foreach ($candidate in @('.venv/Scripts/python.exe', '.conda-env/python.exe')) {
+        $location = Join-Path $project $candidate
+        if (Test-Path -LiteralPath $location) { $Python = $location; break }
+    }
+    if (-not $Python) { $Python = (Get-Command python -ErrorAction Stop).Source }
+}
+if (Test-Path -LiteralPath $Python) { $Python = (Resolve-Path -LiteralPath $Python).Path }
+Push-Location (Join-Path $project 'backend')
+try {
+    $stateRoot = & $Python -c 'from app.core.config import STATE_ROOT; print(STATE_ROOT)'
+    if ($LASTEXITCODE -ne 0) { throw 'Unable to read application configuration.' }
+} finally { Pop-Location }
+$trialRoot = Join-Path $stateRoot 'trial'
+$binary = if ($Cloudflared) { (Resolve-Path -LiteralPath $Cloudflared).Path } else { Join-Path $project 'cache/trial-tools/cloudflared-2026.10.7.exe' }
+$expectedHash = $CloudflaredSha256
 if (Get-NetTCPConnection -State Listen -LocalPort 8000 -ErrorAction SilentlyContinue) {
     throw 'Port 8000 is in use. Preserve the existing service and its research; do not start the trial.'
 }
@@ -29,7 +47,7 @@ try {
     $env:OMP_NUM_THREADS = '2'
     $env:OPENBLAS_NUM_THREADS = '2'
     $env:MKL_NUM_THREADS = '2'
-    $backend = Start-Process -FilePath (Join-Path $project '.conda-env/python.exe') -ArgumentList '-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8000','--workers','1' -WorkingDirectory (Join-Path $project 'backend') -WindowStyle Hidden -RedirectStandardOutput $backendOut -RedirectStandardError $backendErr -PassThru
+    $backend = Start-Process -FilePath $Python -ArgumentList '-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8000','--workers','1' -WorkingDirectory (Join-Path $project 'backend') -WindowStyle Hidden -RedirectStandardOutput $backendOut -RedirectStandardError $backendErr -PassThru
     $ready = $false
     for ($i = 0; $i -lt 40; $i++) {
         Start-Sleep -Milliseconds 500

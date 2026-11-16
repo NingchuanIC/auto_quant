@@ -3,13 +3,14 @@ import asyncio
 import re
 import unicodedata
 from pathlib import Path
+from app.core.config import STOCK_DATA_ROOT, FUTURE_DATA_ROOT
 from app.contracts.base import ExecutionContext
 from app.contracts.research import PreparationInput, PreparationOutput, PreparedFactor, PreparedRequirement
 from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT, available_fields, load_catalog
 from app.integrations.qlib.feature_store import feature_provider_config
 from app.services.factor_library import builtins, validate_factor
 
-DATA_ROOT = Path(__file__).resolve().parents[4] / "data"
+DATA_ROOT = STOCK_DATA_ROOT  # Compatibility export for existing integrations.
 DATA_DIR = DATA_ROOT / "qlib_cn"
 SUPPORTED = {"$open", "$high", "$low", "$close", "$volume", "$change", "$factor"}
 ALIASES = {"open":"$open", "high":"$high", "low":"$low", "close":"$close", "volume":"$volume", "vwap":"$vwap", "开盘价":"$open", "最高价":"$high", "最低价":"$low", "收盘价":"$close", "成交量":"$volume"}
@@ -108,7 +109,7 @@ class QlibPreparationBackend:
     def _prepare(self, inp: PreparationInput, context: ExecutionContext) -> PreparationOutput:
         settings = inp.settings
         asset_type = settings.asset_type
-        data_dir = DATA_ROOT.parent / 'data_future' / 'qlib_cn' if asset_type == 'future' else self.data_dir
+        data_dir = FUTURE_DATA_ROOT / 'qlib_cn' if asset_type == 'future' else self.data_dir
         feature_root = FUTURE_FEATURE_ROOT if asset_type == 'future' else FEATURE_ROOT
         model_status, model_detail = "READY", f"{settings.model} 模型库已安装；模型尚未训练，也没有预训练权重。"
         names = ["KMID", "KLEN", "KMID2", "KUP", "KUP2", "KLOW", "KLOW2", "KSFT", "KSFT2", "OPEN0", "HIGH0", "LOW0"] + [f"{operator}{window}" for operator in ("ROC", "MA") for window in (5, 10, 20, 60)]

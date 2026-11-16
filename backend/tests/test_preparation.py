@@ -218,7 +218,7 @@ async def test_instrument_list_is_checked_as_global_requirement(monkeypatch, tmp
         path = future / 'qlib_cn' / file
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('sample', encoding='utf-8')
-    monkeypatch.setattr(preparation, 'DATA_ROOT', tmp_path / 'data')
+    monkeypatch.setattr(preparation, 'FUTURE_DATA_ROOT', future)
     monkeypatch.setattr(preparation, 'FUTURE_FEATURE_ROOT', feature_root)
     monkeypatch.setattr(feature_catalog, 'FUTURE_FEATURE_ROOT', feature_root)
     h.data_requirements = [DataRequirement(name=n, description='data', frequency='day', source='test') for n in ['$close', '期货合约池列表']]

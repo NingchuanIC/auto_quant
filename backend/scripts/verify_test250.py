@@ -3,10 +3,13 @@ import json
 from pathlib import Path
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
-FEATURES = ROOT / 'data' / 'features'
-INSTRUMENTS = ROOT / 'data' / 'qlib_cn' / 'instruments'
-calendar = np.array((ROOT/'data/qlib_cn/calendars/day.txt').read_text().splitlines())
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.core.config import STOCK_DATA_ROOT
+
+FEATURES = STOCK_DATA_ROOT / 'features'
+INSTRUMENTS = STOCK_DATA_ROOT / 'qlib_cn' / 'instruments'
+calendar = np.array((STOCK_DATA_ROOT/'qlib_cn/calendars/day.txt').read_text().splitlines())
 manifest = json.loads((INSTRUMENTS/'test250_manifest.json').read_text(encoding='utf-8'))
 rows = [line.split('\t') for line in (INSTRUMENTS/'test250.txt').read_text().splitlines()]
 codes = [row[0] for row in rows]

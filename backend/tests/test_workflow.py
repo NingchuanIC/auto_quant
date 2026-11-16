@@ -266,7 +266,7 @@ async def test_prior_iteration_curve_uses_its_own_chart(tmp_path, monkeypatch):
     state = {'run_id':run_id,'iteration_number':2,'evaluation_result':{'metadata':{'chart_iteration':'iteration-2'}},'iteration_history':[{'iteration_number':1,'module_details':{'evaluation':{'output':{'metadata':{'chart_iteration':'iteration-1'}}}}}]}
     async def get_state(value): return state
     monkeypatch.setattr('app.main.service', SimpleNamespace(state=get_state))
-    monkeypatch.setattr('app.main.DATA_ROOT', tmp_path)
+    monkeypatch.setattr('app.main.CHARTS_ROOT', tmp_path / 'charts')
     folder = tmp_path/'charts'/run_id
     folder.mkdir(parents=True)
     (folder/'iteration-1.json').write_text(json.dumps({'control':[{'date':'first'}]}))
