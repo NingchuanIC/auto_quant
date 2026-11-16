@@ -14,10 +14,13 @@ def state_revision(state):
 
 def interaction_for(state, factors, *, recoverable=True):
     revision = state_revision(state)
-    base = {'run_id': state['run_id'], 'iteration': state.get('iteration_number'), 'revision': revision}
+    base = {'run_id': state['run_id'], 'iteration': state.get('iteration_number'), 'revision': revision,
+            'auto_completion_target': state.get('auto_completion_target')}
     if not recoverable:
         return {**base, 'type': 'none',
                 'blocked_reason': '这是历史研究快照；原执行检查点已不可恢复，不能继续审批、配置或训练。'}
+    if state.get('auto_completion_target') is not None and state.get('run_status') in ('WAITING_FOR_APPROVAL', 'WAITING_FOR_SETTINGS'):
+        return {**base, 'type': 'none', 'auto_completion_target': state['auto_completion_target']}
     if state.get('run_status') == 'WAITING_FOR_APPROVAL' and state.get('pending_approval'):
         stage = state.get('approval_stage')
         return {**base, 'type': 'decision', 'stage': stage,

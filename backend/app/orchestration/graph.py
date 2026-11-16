@@ -64,12 +64,12 @@ def build_graph(events, modules=None, checkpointer=None, delay=0.12, hypothesis_
                 return {"current_stage": stage, "run_status": "FAILED", "error": str(exc) if isinstance(exc, (DeepSeekError, ExperimentError, EvaluationError)) else "阶段执行失败，请重试"}
         return execute
     async def before_preparation(state):
-        if state.get("require_preparation_confirmation") and (state['iteration_number'] == 1 or state.get('approval_mode') == 'manual'):
+        if state.get("require_preparation_confirmation") and state.get('approval_mode') != 'auto':
             events.emit(state["run_id"], "PREPARATION_SETTINGS_REQUIRED", "请选择实验设置", module_name="preparation", stage="preparation")
             return {"current_stage": "preparation", "run_status": "WAITING_FOR_SETTINGS"}
         return {}
     async def preparation_settings(state):
-        if not state.get("require_preparation_confirmation") or (state['iteration_number'] > 1 and state.get('approval_mode') == 'auto'): return {}
+        if not state.get("require_preparation_confirmation") or state.get('approval_mode') == 'auto': return {}
         settings = interrupt({"stage": "preparation", "kind": "preparation_settings"})
         return {"preparation_settings": settings, "run_status": "RUNNING"}
     async def prepare_approval(state):

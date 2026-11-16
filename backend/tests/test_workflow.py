@@ -98,6 +98,63 @@ async def test_automatic_runs_all_stages_without_interrupt():
     assert not any(e.event_type == 'APPROVAL_REQUIRED' for e in service.events.replay(run['run_id']))
 
 @pytest.mark.asyncio
+async def test_automatic_mode_never_waits_for_experiment_settings():
+    service = ResearchService(delay=0)
+    run = await service.start('test', 3, approval_mode='auto', require_preparation_confirmation=True)
+    state = await settled(service, run['run_id'])
+    assert state['run_status'] == 'COMPLETED' and state['iteration_number'] == 3
+    assert state['require_preparation_confirmation'] is False
+    assert not any(e.event_type in ('PREPARATION_SETTINGS_REQUIRED', 'APPROVAL_REQUIRED') for e in service.events.replay(run['run_id']))
+
+@pytest.mark.asyncio
+async def test_explicit_auto_policy_uses_existing_manual_approval_and_settings_interfaces():
+    service = ResearchService(delay=0)
+    run = await service.start('test', 3, approval_mode='manual', require_preparation_confirmation=True)
+    state = await settled(service, run['run_id'])
+    assert state['run_status'] == 'WAITING_FOR_APPROVAL'
+    policy = await service.enable_auto_iterations(run['run_id'])
+    assert policy['target_iteration'] == 3 and policy['status'] == 'STARTED'
+    assert (await service.enable_auto_iterations(run['run_id']))['status'] == 'ALREADY_RUNNING'
+    for _ in range(150):
+        state = await service.state(run['run_id'])
+        if state['run_status'] in ('COMPLETED', 'FAILED', 'CANCELLED'): break
+        await asyncio.sleep(.05)
+    assert state['run_status'] == 'COMPLETED' and state['iteration_number'] == 3
+    assert len(state['iteration_history']) == 2
+    assert sum(e.event_type == 'PREPARATION_SETTINGS_REQUIRED' for e in service.events.replay(run['run_id'])) == 3
+    assert sum(e.event_type == 'APPROVAL_RECEIVED' for e in service.events.replay(run['run_id'])) == 15
+    await asyncio.gather(*list(service.tasks))
+    assert run['run_id'] not in service.auto_targets
+
+
+@pytest.mark.asyncio
+async def test_manual_research_can_explicitly_auto_iterate_past_original_plan():
+    service = ResearchService(delay=0)
+    run = await service.start('test', 3, approval_mode='manual', require_preparation_confirmation=True)
+    await settled(service, run['run_id'])
+    assert (await service.enable_auto_iterations(run['run_id'], 5))['target_iteration'] == 5
+    for _ in range(250):
+        state = await service.state(run['run_id'])
+        if state['run_status'] in ('COMPLETED', 'FAILED', 'CANCELLED'): break
+        await asyncio.sleep(.05)
+    assert state['run_status'] == 'COMPLETED'
+    assert state['iteration_number'] == 5
+    assert len(state['iteration_history']) == 4
+
+@pytest.mark.asyncio
+async def test_auto_policy_can_be_stopped_before_any_approval():
+    service = ResearchService(delay=0)
+    run = await service.start('test', 3, approval_mode='manual')
+    state = await settled(service, run['run_id'])
+    assert state['run_status'] == 'WAITING_FOR_APPROVAL'
+    await service.enable_auto_iterations(run['run_id'], 3)
+    assert service.disable_auto_iterations(run['run_id']) == 3
+    await asyncio.sleep(.05)
+    state = await service.state(run['run_id'])
+    assert state['run_status'] == 'WAITING_FOR_APPROVAL'
+    assert not any(e.event_type == 'APPROVAL_RECEIVED' for e in service.events.replay(run['run_id']))
+
+@pytest.mark.asyncio
 async def test_incomplete_preparation_keeps_details_and_stops():
     from app.contracts.research import PreparationOutput
     class MissingPreparation:
@@ -112,18 +169,16 @@ async def test_incomplete_preparation_keeps_details_and_stops():
     assert not any(e.module_name == 'experiment' for e in service.events.replay(run['run_id']))
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('mode', ['auto', 'manual'])
-async def test_preparation_settings_are_confirmed_before_preparation(mode):
+async def test_manual_preparation_settings_are_confirmed_before_preparation():
     from app.contracts.research import PreparationSettings
     service = ResearchService(delay=0)
-    run = await service.start('test', 2, approval_mode=mode, require_preparation_confirmation=True)
+    run = await service.start('test', 2, approval_mode='manual', require_preparation_confirmation=True)
     run_id = run['run_id']
     for _ in range(200):
         state = await service.state(run_id)
         if state['run_status'] in ('WAITING_FOR_APPROVAL', 'WAITING_FOR_SETTINGS'): break
         await asyncio.sleep(.01)
-    if mode == 'manual':
-        state = await service.approve(run_id, 'ACCEPT')
+    state = await service.approve(run_id, 'ACCEPT')
     assert state['run_status'] == 'WAITING_FOR_SETTINGS'
     assert 'preparation' not in state['module_details']
     settings = PreparationSettings(model='XGBoost', market='csi500', max_depth=5)

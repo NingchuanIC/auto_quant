@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage
 from app.agent.runtime import build_agent
 from app.services.factor_library import FactorLibrary
 from app.agent.runtime import SKILL_ROOT
+from app.agent.interactions import state_revision
 from deepagents.backends.filesystem import FilesystemBackend
 
 
@@ -129,8 +130,114 @@ async def test_deep_agent_exposes_only_read_only_skill_files_and_business_tools(
 def test_skill_file_backend_rejects_paths_outside_curated_skills():
     backend = FilesystemBackend(root_dir=str(SKILL_ROOT), virtual_mode=True)
     assert backend.read('/research-navigation/SKILL.md')
+    assert backend.read('/auto-iteration/SKILL.md')
     with pytest.raises(ValueError, match='traversal'):
         backend.read('/../.env')
+
+
+@pytest.mark.asyncio
+async def test_next_step_message_calls_same_research_approval_service_as_button():
+    class ApprovalResearch(Research):
+        archived = {}
+        def __init__(self):
+            super().__init__()
+            self.runs['research-1'] = {'run_id':'research-1','run_status':'WAITING_FOR_APPROVAL',
+                'current_stage':'hypothesis','iteration_number':1,'approval_stage':'hypothesis',
+                'pending_approval':True}
+            self.approvals = []
+        async def state(self, run_id): return self.runs[run_id]
+        async def approve(self, run_id, decision, feedback=None, wait=True):
+            self.approvals.append((run_id,decision,wait))
+            return {'run_status':'RUNNING','current_stage':'hypothesis'}
+    research = ApprovalResearch()
+    revision = state_revision(research.runs['research-1'])
+    model = FakeModel(responses=[AIMessage(content='',tool_calls=[{'name':'decide_research',
+        'args':{'run_id':'research-1','decision':'ACCEPT','revision':revision},
+        'id':'accept-call','type':'tool_call'}]),AIMessage(content='已接受并继续。')])
+    agent = build_agent(research, object(), 'fake', 'research-1', '进行下一步研究', model_override=model)
+    await agent.ainvoke({'messages':[{'role':'user','content':'进行下一步研究'}]})
+    assert research.approvals == [('research-1','ACCEPT',False)]
+
+
+@pytest.mark.asyncio
+async def test_explicit_auto_iteration_uses_bounded_service_tool():
+    class AutoResearch(Research):
+        def __init__(self):
+            super().__init__()
+            self.runs['research-1'] = {'run_id':'research-1'}
+            self.targets = []
+        async def enable_auto_iterations(self, run_id, target_iteration=None):
+            self.targets.append((run_id,target_iteration))
+            return {'run_id':run_id,'target_iteration':target_iteration,'status':'STARTED'}
+    research = AutoResearch()
+    model = FakeModel(responses=[AIMessage(content='',tool_calls=[{'name':'enable_auto_iterations',
+        'args':{'run_id':'research-1','target_iteration':5},'id':'auto-call','type':'tool_call'}]),
+        AIMessage(content='已设置自动迭代。')])
+    agent = build_agent(research, object(), 'fake', 'research-1',
+                        '接下来全部自动迭代到第5轮', model_override=model)
+    await agent.ainvoke({'messages':[{'role':'user','content':'接下来全部自动迭代到第5轮'}]})
+    assert research.targets == [('research-1',5)]
+
+
+@pytest.mark.asyncio
+async def test_auto_tool_cannot_invent_a_iteration_count_not_in_user_message():
+    class AutoResearch(Research):
+        def __init__(self):
+            super().__init__()
+            self.runs['research-1'] = {'run_id':'research-1'}
+            self.target = 'unset'
+        async def enable_auto_iterations(self, run_id, target_iteration=None):
+            self.target = target_iteration
+            return {'run_id':run_id,'target_iteration':3,'status':'STARTED'}
+    research = AutoResearch()
+    model = FakeModel(responses=[AIMessage(content='',tool_calls=[{'name':'enable_auto_iterations',
+        'args':{'run_id':'research-1','target_iteration':100},'id':'invented-count','type':'tool_call'}]),
+        AIMessage(content='按默认计划迭代。')])
+    agent = build_agent(research, object(), 'fake', 'research-1',
+                        '接下来全部自动迭代', model_override=model)
+    await agent.ainvoke({'messages':[{'role':'user','content':'接下来全部自动迭代'}]})
+    assert research.target is None
+
+
+@pytest.mark.asyncio
+async def test_auto_confirmation_paraphrase_uses_bound_research():
+    class AutoResearch(Research):
+        def __init__(self):
+            super().__init__()
+            self.runs['research-1'] = {'run_id': 'research-1'}
+            self.targets = []
+        async def enable_auto_iterations(self, run_id, target_iteration=None):
+            self.targets.append((run_id, target_iteration))
+            return {'run_id': run_id, 'target_iteration': 3, 'status': 'STARTED'}
+    research = AutoResearch()
+    model = FakeModel(responses=[AIMessage(content='', tool_calls=[{
+        'name': 'enable_auto_iterations', 'args': {'run_id': 'research-1'},
+        'id': 'auto-options', 'type': 'tool_call'}]), AIMessage(content='已启用。')])
+    agent = build_agent(research, object(), 'fake', 'research-1',
+                        '后续所有选项都自动确认', model_override=model)
+    await agent.ainvoke({'messages': [{'role': 'user', 'content': '后续所有选项都自动确认'}]})
+    assert research.targets == [('research-1', None)]
+
+
+@pytest.mark.asyncio
+async def test_selected_archived_iteration_tool_returns_actual_experiment_ids():
+    class IterationResearch(Research):
+        async def state(self, run_id):
+            return {'run_id': run_id, 'iteration_number': 2, 'module_details': {},
+                    'iteration_history': [{'iteration_number': 1, 'request': '价格动量',
+                        'preparation_settings': {'model': 'LightGBM'},
+                        'module_details': {'experiment': {'output': {'group_results': [
+                            {'group': 'experiment', 'experiment_id': 'qlib-123', 'recorder_id': 'rec-456'}]}}}}]}
+    research = IterationResearch()
+    research.runs['research-1'] = {'run_id': 'research-1'}
+    model = FakeModel(responses=[AIMessage(content='', tool_calls=[{
+        'name': 'research_iteration', 'args': {'run_id': 'research-1', 'iteration': 1},
+        'id': 'history-round', 'type': 'tool_call'}]), AIMessage(content='找到第一轮结果。')])
+    agent = build_agent(research, object(), 'fake', 'research-1', '这个研究的这次实验 ID 是什么？',
+                        model_override=model, view_iteration=1)
+    result = await agent.ainvoke({'messages': [{'role': 'user', 'content': '这个研究的这次实验 ID 是什么？'}]})
+    evidence = [message.content for message in result['messages'] if getattr(message, 'type', '') == 'tool']
+    assert any('qlib-123' in item and 'rec-456' in item and '价格动量' in item for item in evidence)
 
 
 @pytest.mark.asyncio

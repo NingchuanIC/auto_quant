@@ -41,6 +41,27 @@ async def test_chat_action_rejects_stale_revision_and_replays_same_action(tmp_pa
 
 
 @pytest.mark.asyncio
+async def test_chat_rejects_viewed_iteration_outside_bound_research(tmp_path, monkeypatch):
+    service = ResearchService(delay=0, history_dir=tmp_path / 'research',
+                              factor_library=FactorLibrary(tmp_path / 'factors.sqlite3'))
+    run_id = '00000000-0000-0000-0000-000000000099'
+    service.runs[run_id] = {'run_id':run_id,'run_status':'COMPLETED','current_stage':'reflection',
+                            'iteration_number':2,'iteration_history':[{'iteration_number':1}],
+                            'pending_approval':False}
+    service.state = AsyncMock(return_value=service.runs[run_id])
+    monkeypatch.setattr('app.main.service', service)
+    monkeypatch.setattr('app.main.factor_library', service.factor_library)
+    monkeypatch.setattr('app.main.DATA_ROOT', tmp_path / 'data')
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+        cid = (await client.post('/api/chat/conversations', json={'run_id':run_id})).json()['id']
+        result = await client.post(f'/api/chat/conversations/{cid}/turns/start', json={
+            'request_id':'view-check-123','message':'这个研究怎么样？',
+            'deepseek_api_key':'fake-for-test','view_iteration':9})
+        assert result.status_code in (400,409)
+        assert (await client.get(f'/api/chat/conversations/{cid}')).json()['messages'] == []
+
+
+@pytest.mark.asyncio
 async def test_chat_settings_draft_survives_reload_without_advancing_research(tmp_path, monkeypatch):
     service = ResearchService(delay=0, history_dir=tmp_path / 'research',
                               factor_library=FactorLibrary(tmp_path / 'factors.sqlite3'))

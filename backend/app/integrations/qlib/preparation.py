@@ -67,7 +67,7 @@ def label_base(name: str) -> str | None:
     match = re.fullmatch(r'([^()]+)\(([^()]+)\)', value)
     if not match or match.group(1).strip() not in LABEL_ALIASES: return None
     qualifier = re.sub(r'\s+', '', match.group(2))
-    if not re.fullmatch(r'(?:默认|默认标签|默认收益|(?:默认)?(?:单日|一日|1日|1个交易日|五日|5日)(?:收益(?:率)?(?:标签)?)?|t\+\d+(?:日)?收盘(?:价)?(?:至|到|[-~—])t\+\d+(?:日)?收盘(?:价)?)', qualifier):
+    if not re.fullmatch(r'(?:默认|默认标签|默认收益|(?:默认)?(?:单日|一日|1日|1个交易日|五日|5日)(?:收益(?:率)?(?:标签)?)?|t\+\d+(?:日)?收盘(?:价)?(?:至|到|[-~—])t\+\d+(?:日)?收盘(?:价)?(?:(?:的)?(?:单日|一日|1日|1个交易日|五日|5日)收益(?:率)?(?:标签)?)?)', qualifier):
         return None
     return match.group(1).strip()
 

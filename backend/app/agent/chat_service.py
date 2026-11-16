@@ -35,7 +35,7 @@ def research_references(content):
 
 
 async def run_turn(store, conversation_id, request_id, message, key, research, factors, allowed_run,
-                   prior, model_override=None):
+                   prior, model_override=None, view_iteration=None):
     """Events are durable; a disconnected SSE subscriber never cancels this task."""
     before = set(research.runs)
     answer, reasoning, tools, references = '', '', [], []
@@ -45,7 +45,8 @@ async def run_turn(store, conversation_id, request_id, message, key, research, f
     succeeded = False
     try:
         agent = build_agent(research, factors, key, allowed_run, message,
-                            model_override=model_override, store=store, conversation_id=conversation_id)
+                            model_override=model_override, store=store, conversation_id=conversation_id,
+                            view_iteration=view_iteration)
         async for event in agent.astream({'messages': input_messages},
                                          config={'recursion_limit': 30},
                                          stream_mode=['messages', 'updates', 'values'], version='v2'):

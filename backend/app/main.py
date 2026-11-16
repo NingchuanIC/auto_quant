@@ -158,6 +158,7 @@ class ChatTurn(BaseModel):
     request_id: str = Field(min_length=8, max_length=100)
     message: str = Field(min_length=1, max_length=4000)
     deepseek_api_key: SecretStr | None = None
+    view_iteration: int | None = Field(default=None, ge=1)
 
 class ChatAction(BaseModel):
     action_id: str = Field(min_length=8, max_length=100)
@@ -288,6 +289,11 @@ async def start_chat_turn(request: Request, conversation_id: str, body: ChatTurn
     conversation = store.get(conversation_id)
     run_id = conversation['run_id']
     if run_id: selected_service.require(run_id)
+    if body.view_iteration is not None:
+        if not run_id: raise ValueError('当前对话尚未绑定研究')
+        state = await selected_service.state(run_id)
+        available = {state['iteration_number'], *(item['iteration_number'] for item in state.get('iteration_history', []))}
+        if body.view_iteration not in available: raise ValueError('当前研究没有该迭代记录')
     key = body.deepseek_api_key.get_secret_value().strip() if body.deepseek_api_key else selected_service.keys.get(run_id or '', '')
     if not key: raise ValueError('请提供 DeepSeek API Key')
     previous = store.lookup_turn(conversation_id, body.request_id)
@@ -296,7 +302,8 @@ async def start_chat_turn(request: Request, conversation_id: str, body: ChatTurn
     store.reserve_turn(conversation_id, body.request_id)
     store.append(conversation_id, 'user', body.message)
     task = selected_service.schedule(run_turn(store, conversation_id, body.request_id, body.message, key,
-                                              selected_service, selected_library, run_id, prior))
+                                              selected_service, selected_library, run_id, prior,
+                                              view_iteration=body.view_iteration))
     task_key = (str(store.path), body.request_id)
     active_chat_tasks[task_key] = task
     task.add_done_callback(lambda _: active_chat_tasks.pop(task_key, None))

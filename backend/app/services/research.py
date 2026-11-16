@@ -41,6 +41,8 @@ class ResearchService:
         self.runs = {}
         self.tasks = set()
         self.locks = {}
+        self.auto_targets = {}
+        self.auto_tasks = {}
         self.history_dir = Path(history_dir) if history_dir else None
         self.archived = {}
         if self.history_dir:
@@ -94,7 +96,7 @@ class ResearchService:
                 data['baseline_factor_ids'] = [f['id'] for f in data['baseline_factors']]
             state["preparation_settings"] = data
         self.runs[run_id] = state
-        state["require_preparation_confirmation"] = require_preparation_confirmation
+        state["require_preparation_confirmation"] = require_preparation_confirmation and approval_mode != 'auto'
         state["experiment_settings_request"] = experiment_settings_request.strip()
         state['created_at'] = datetime.now(timezone.utc).isoformat()
         if api_key: self.keys[run_id] = api_key
@@ -115,16 +117,78 @@ class ResearchService:
             if self.runs[run_id].get("run_status") == "FAILED" or snapshot.values.get("run_status") in ("COMPLETED", "FAILED", "CANCELLED"):
                 self.keys.pop(run_id, None)
     async def state(self, run_id):
+        def with_auto(value):
+            target = self.auto_targets.get(run_id)
+            return {**value, 'auto_completion_target': target} if target is not None else value
         initial = self.require(run_id)
         if run_id in self.archived: return initial
-        if initial.get("run_status") == "FAILED": return initial
+        if initial.get("run_status") == "FAILED": return with_auto(initial)
         snapshot = await self.graph.aget_state({"configurable": {"thread_id": run_id}})
         result = snapshot.values or initial
         self.save_history(result)
         if self.runs[run_id].get('resuming') and result.get('run_status') in ('WAITING_FOR_APPROVAL', 'WAITING_FOR_SETTINGS'):
-            return {**result, 'run_status': 'RUNNING', 'pending_approval': False}
+            return with_auto({**result, 'run_status': 'RUNNING', 'pending_approval': False})
         position = self.compute_queue.position(run_id) if self.compute_queue else None
-        return {**result, 'run_status': 'QUEUED', 'queue_position': position} if position else result
+        return with_auto({**result, 'run_status': 'QUEUED', 'queue_position': position} if position else result)
+
+    async def enable_auto_iterations(self, run_id, target_iteration=None):
+        """Honor one explicit, bounded consent through existing approval/settings APIs."""
+        self.require(run_id)
+        if run_id in self.archived: raise RuntimeError('历史研究不能继续自动迭代')
+        async with self.locks[run_id]:
+            state = await self.state(run_id)
+            if state.get('run_status') in ('COMPLETED', 'FAILED', 'CANCELLED'):
+                raise RuntimeError('研究已结束，不能启用自动迭代')
+            if state.get('approval_mode') == 'auto':
+                return {'run_id': run_id, 'target_iteration': state['maximum_iterations'], 'status': 'ALREADY_AUTO'}
+            current = state['iteration_number']
+            target = target_iteration if target_iteration is not None else max(current, state.get('maximum_iterations', 1), 3)
+            limit = 5 if self.compute_queue else 100
+            if not isinstance(target, int) or isinstance(target, bool) or not current <= target <= limit:
+                raise ValueError(f'自动迭代目标须在当前第 {current} 轮至第 {limit} 轮之间')
+            prior = self.auto_targets.get(run_id)
+            if prior is not None:
+                if prior != target: raise RuntimeError(f'自动迭代已设为第 {prior} 轮；请先停止再更改')
+                return {'run_id': run_id, 'target_iteration': prior, 'status': 'ALREADY_RUNNING'}
+            self.auto_targets[run_id] = target
+            task = self.schedule(self._drive_auto_iterations(run_id, target))
+            self.auto_tasks[run_id] = task
+            return {'run_id': run_id, 'target_iteration': target, 'status': 'STARTED'}
+
+    async def _drive_auto_iterations(self, run_id, target):
+        from app.modules.preparation.contracts import PreparationSettings
+        try:
+            while self.auto_targets.get(run_id) == target:
+                state = await self.state(run_id)
+                status = state.get('run_status')
+                if status in ('COMPLETED', 'FAILED', 'CANCELLED'): break
+                if state['iteration_number'] > target: break
+                if status == 'WAITING_FOR_SETTINGS':
+                    asset = state.get('asset_type', 'stock')
+                    settings = PreparationSettings.model_validate({
+                        'asset_type': asset, 'market': 'main_dev' if asset == 'future' else 'test250',
+                        **(state.get('preparation_settings') or {})})
+                    await self.configure_preparation(run_id, settings)
+                elif status == 'WAITING_FOR_APPROVAL':
+                    decision = 'FINISH' if state.get('approval_stage') == 'reflection' and state['iteration_number'] >= target else 'ACCEPT'
+                    await self.approve(run_id, decision, wait=False)
+                await asyncio.sleep(.2)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            self.events.emit(run_id, 'AUTO_APPROVAL_FAILED', '自动确认未完成；请检查研究状态并手动处理', severity='ERROR')
+        finally:
+            if self.auto_tasks.get(run_id) is asyncio.current_task():
+                self.auto_tasks.pop(run_id, None)
+                if self.auto_targets.get(run_id) == target:
+                    self.auto_targets.pop(run_id, None)
+
+    def disable_auto_iterations(self, run_id):
+        self.require(run_id)
+        target = self.auto_targets.pop(run_id, None)
+        task = self.auto_tasks.pop(run_id, None)
+        if task and not task.done(): task.cancel()
+        return target
     async def approve(self, run_id, decision, feedback=None, wait=True):
         self.require(run_id)
         if run_id in self.archived: raise RuntimeError('历史研究无法继续审批')
@@ -194,7 +258,12 @@ class ResearchService:
             source=f'研究 {run_id} · 第 {iteration} 轮 · 因子 {factor_id}', research_key=f'{run_id}:{iteration}:{factor_id}', specification=factor)
     def stop_training(self, run_id):
         self.require(run_id)
-        if self.compute_queue and self.compute_queue.cancel_waiting(run_id): return
-        if self.evaluation_backend and self.evaluation_backend.stop(run_id): return
+        if self.compute_queue and self.compute_queue.cancel_waiting(run_id):
+            self.disable_auto_iterations(run_id)
+            return
+        if self.evaluation_backend and self.evaluation_backend.stop(run_id):
+            self.disable_auto_iterations(run_id)
+            return
         if not self.experiment_backend: raise RuntimeError("当前没有可停止的训练")
         self.experiment_backend.stop(run_id)
+        self.disable_auto_iterations(run_id)
