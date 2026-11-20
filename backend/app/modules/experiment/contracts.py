@@ -13,6 +13,7 @@ class ExperimentInput(Contract):
     experiment_config: QlibExperimentConfig = Field(default_factory=QlibExperimentConfig)
     run_id: str
     iteration_id: str
+    research_validation_only: bool = False
 
 class ExperimentOutput(Contract):
     experiment_ref: ArtifactReference

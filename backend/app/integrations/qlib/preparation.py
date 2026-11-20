@@ -1,4 +1,4 @@
-"""Qlib's official CN daily example data; never executes generated expressions or code."""
+"""Check local market coverage and sample validated Qlib factor expressions."""
 import asyncio
 import re
 import unicodedata
@@ -7,6 +7,7 @@ from app.core.config import STOCK_DATA_ROOT, FUTURE_DATA_ROOT
 from app.contracts.base import ExecutionContext
 from app.contracts.research import PreparationInput, PreparationOutput, PreparedFactor, PreparedRequirement
 from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT, available_fields, load_catalog
+from app.integrations.qlib.expressions import compile_expression
 from app.integrations.qlib.feature_store import feature_provider_config
 from app.services.factor_library import builtins, validate_factor
 
@@ -109,6 +110,7 @@ class QlibPreparationBackend:
     def _prepare(self, inp: PreparationInput, context: ExecutionContext) -> PreparationOutput:
         settings = inp.settings
         asset_type = settings.asset_type
+        data_end = settings.valid_end if inp.research_validation_only else settings.test_end
         data_dir = FUTURE_DATA_ROOT / 'qlib_cn' if asset_type == 'future' else self.data_dir
         feature_root = FUTURE_FEATURE_ROOT if asset_type == 'future' else FEATURE_ROOT
         model_status, model_detail = "READY", f"{settings.model} 模型库已安装；模型尚未训练，也没有预训练权重。"
@@ -151,7 +153,7 @@ class QlibPreparationBackend:
             # Only factor-specific declarations and fields in its expression belong to this factor.
             fields = sorted({canonical(f, asset_type) for f in factor.required_fields} | {f.lower() for f in re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", factor.qlib_expression or "")})
             if not fields: fields = ["未明确所需数据"]
-            fieldsets.append((factor.factor_name, "新因子", fields, None))
+            fieldsets.append((factor.factor_name, "新因子", fields, factor.qlib_expression))
         requirements = [(item.name, label_base(item.name) or canonical(item.name, asset_type), item.description) for item in inp.hypothesis.data_requirements]
         global_fields = {field for name, field, _ in requirements if not metadata_kind(field) and field not in LABEL_ALIASES}
         if any(field in LABEL_ALIASES for _, field, _ in requirements): global_fields.add('$close')
@@ -167,6 +169,7 @@ class QlibPreparationBackend:
         calendar_ok = False
         label_ok = False
         data_detail = ""
+        expression_errors = {}
         try:
             if model_status != "READY": raise RuntimeError("Qlib 不可用")
             import qlib
@@ -178,7 +181,7 @@ class QlibPreparationBackend:
                     raise RuntimeError('期货日历或开发池文件缺失，请生成期货开发池')
             else:
                 data_dir.mkdir(parents=True, exist_ok=True)
-            if asset_type == 'future' or (data_dir == DATA_DIR and feature_root.is_dir()):
+            if inp.research_validation_only or asset_type == 'future' or (data_dir == DATA_DIR and feature_root.is_dir()):
                 if not (data_dir / 'calendars' / 'day.txt').is_file() or not (data_dir / 'instruments' / 'all.txt').is_file():
                     raise RuntimeError('交易日历或股票池文件缺失')
                 if not all(any((feature_root / (field + '.day')).glob('*.bin')) for field in ('open', 'high', 'low', 'close', 'volume', 'change', 'factor')):
@@ -190,25 +193,32 @@ class QlibPreparationBackend:
             calendar = D.calendar(freq="day")
             if not len(calendar): raise RuntimeError("交易日历为空")
             from datetime import timedelta
-            if calendar[0].date() > settings.train_start + timedelta(days=7) or calendar[-1].date() < settings.test_end - timedelta(days=7):
+            if calendar[0].date() > settings.train_start + timedelta(days=7) or calendar[-1].date() < data_end - timedelta(days=7):
                 raise RuntimeError("数据日期未覆盖所设区间")
-            instruments = D.list_instruments(D.instruments(settings.market), start_time=str(settings.train_start), end_time=str(settings.test_end), freq="day", as_list=True)
+            instruments = D.list_instruments(D.instruments(settings.market), start_time=str(settings.train_start), end_time=str(data_end), freq="day", as_list=True)
             if settings.instrument_limit:
                 instruments = instruments[:settings.instrument_limit]
             sample = instruments[:min(5, settings.instrument_limit or 5)]
             if not sample: raise RuntimeError("未找到所选股票池的标的")
             if asset_type == 'stock' and data_dir == DATA_DIR and feature_root.is_dir():
                 missing_files = missing_stock_feature_files(feature_root, instruments, supported_fields)
-            segments = [(settings.train_start, settings.train_end), (settings.valid_start, settings.valid_end), (settings.test_start, settings.test_end)]
+            segments = [(settings.train_start, settings.train_end), (settings.valid_start, settings.valid_end)]
+            if not inp.research_validation_only:
+                segments.append((settings.test_start, settings.test_end))
             calendar_ok = all(any(start <= day.date() <= end for day in calendar) for start, end in segments)
             instruments_ok = all(bool(D.list_instruments(D.instruments(settings.market), start_time=str(start), end_time=str(end), freq="day", as_list=True)) for start, end in segments)
             checked = {f: True for f in supported_fields}
             label_ok = True
+            probe = None
             for start, end in segments:
                 if asset_type == 'future':
                     sample = D.list_instruments(D.instruments(settings.market), start_time=str(start), end_time=str(end), freq='day', as_list=True)[:5]
                     if not sample: raise RuntimeError('期货池在某个数据区间没有合约')
                 data = D.features(sample, supported_fields, start_time=str(start), end_time=str(end), freq="day") if supported_fields else None
+                if probe is None:
+                    sample_dates = D.calendar(start_time=str(start), end_time=str(end), freq='day')
+                    if len(sample_dates):
+                        probe = (sample, str(sample_dates[-min(10, len(sample_dates))].date()), str(end))
                 for field in supported_fields:
                     checked[field] = checked[field] and data is not None and field in data and bool(data[field].notna().any())
                 if any(field in LABEL_ALIASES for _, field, _ in requirements):
@@ -221,6 +231,16 @@ class QlibPreparationBackend:
             field_ok.update(checked)
             for field in missing_files:
                 field_ok[field] = False
+            if probe:
+                symbols, probe_start, probe_end = probe
+                for index, (_, _, fields, expression) in enumerate(fieldsets):
+                    if not expression or not all(field_ok.get(field, False) for field in fields):
+                        continue
+                    try:
+                        compiled = compile_expression(expression, asset_type)
+                        D.features(symbols, [compiled], start_time=probe_start, end_time=probe_end, freq='day')
+                    except (TypeError, ValueError, AttributeError, KeyError, IndexError, RuntimeError) as exc:
+                        expression_errors[index] = f'Qlib 表达式无法计算：{str(exc)[:200]}'
             data_detail = (f"期货普通合约开发池；各区间分别抽样，按上一交易日持仓量选择主力。缺失行情不代表可交易，非全量质量保证。" if asset_type == 'future' else f"Qlib 官方 A 股日频示例数据；日历覆盖设置区间，并对 {len(sample)} 个 {settings.market} 标的在各区间抽样检查。非全量数据质量保证。")
             if missing_files:
                 descriptions = [f"{field} 缺少 {len(codes)} 个标的的文件（例如 {', '.join(codes[:3])}）" for field, codes in sorted(missing_files.items())]
@@ -229,11 +249,13 @@ class QlibPreparationBackend:
             detail = str(exc) if isinstance(exc, RuntimeError) else "下载或读取失败，请检查网络、数据源及本地依赖。"
             data_detail = f"数据未准备完成：{detail}"
         factors = []
-        for name, category, fields, expr in fieldsets:
+        for index, (name, category, fields, expr) in enumerate(fieldsets):
             missing = [f for f in fields if not field_ok.get(f, False)]
             file_details = [f"{f} 缺少 {len(missing_files[f])} 个标的文件（例如 {', '.join(missing_files[f][:3])}）" for f in missing if f in missing_files]
             detail = ("缺少或无法确认：" + ", ".join(missing) + ("；" + "；".join(file_details) if file_details else '')) if missing else "所需字段已通过抽样检查"
-            factors.append(PreparedFactor(name=name, category=category, required_fields=fields, status="MISSING" if missing else "READY", detail=detail, expression=expr))
+            factors.append(PreparedFactor(name=name, category=category, required_fields=fields,
+                status="MISSING" if missing or index in expression_errors else "READY",
+                detail=expression_errors.get(index, detail), expression=expr))
         checked_requirements = []
         for name, field, description in requirements:
             kind = metadata_kind(field)
@@ -269,4 +291,4 @@ class QlibPreparationBackend:
         missing_global = [item.name for item in checked_requirements if item.status != "READY"]
         if missing_global: data_detail += " 未就绪的共同数据需求：" + "、".join(missing_global) + "。"
         ready = model_status == "READY" and bool(names) and bool(factors) and all(f.status == "READY" for f in factors) and bool(field_ok) and all(field_ok.values()) and not missing_global
-        return PreparationOutput(factor_names=[f.name for f in factors], required_data=sorted(all_fields), notes=["新因子及其数据需求由模型提出，仍需人工确认。", "未执行模型训练、因子计算或回测。"], status="READY" if ready else "FAILED", model_status=model_status, model_detail=model_detail, data_status="READY" if all(field_ok.values()) and bool(field_ok) and not missing_global else "MISSING", data_detail=data_detail, factors=factors, requirements=checked_requirements, settings=settings)
+        return PreparationOutput(factor_names=[f.name for f in factors], required_data=sorted(all_fields), notes=["对可用字段和因子表达式进行小样本检查，未执行模型训练或回测。"], status="READY" if ready else "FAILED", model_status=model_status, model_detail=model_detail, data_status="READY" if all(field_ok.values()) and bool(field_ok) and not missing_global else "MISSING", data_detail=data_detail, factors=factors, requirements=checked_requirements, settings=settings)

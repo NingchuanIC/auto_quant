@@ -86,6 +86,17 @@ def main():
     if is_future:
         future_simulation(payload, tracking, charts)
         return
+    if payload.get('isolate_recorder'):
+        isolated = []
+        for group in payload['groups']:
+            source = R.get_recorder(experiment_id=group['experiment_id'], recorder_id=group['recorder_id'])
+            pred = source.load_object('pred.pkl')
+            label = source.load_object('label.pkl')
+            with R.start(experiment_name=f'analysis-{run_id}'):
+                recorder = R.get_recorder()
+                recorder.save_objects(**{'pred.pkl': pred, 'label.pkl': label})
+                isolated.append({**group, 'experiment_id': recorder.experiment_id, 'recorder_id': recorder.id})
+        payload['groups'] = isolated
     benchmark='SH000905' if settings['market']=='csi500' else 'SH000300'
     config={'strategy':{'class':'TopkDropoutStrategy','module_path':'qlib.contrib.strategy.signal_strategy','kwargs':{'signal':'<PRED>','topk':50,'n_drop':5}},'executor':{'class':'SimulatorExecutor','module_path':'qlib.backtest.executor','kwargs':{'time_per_step':'day','generate_portfolio_metrics':True}},'backtest':{'start_time':settings['test_start'],'end_time':settings['test_end'],'account':100000000,'benchmark':benchmark,'exchange_kwargs':{'freq':'day','limit_threshold':0.095,'deal_price':'close','open_cost':0.0005,'close_cost':0.0015,'min_cost':5}}}
     groups=[]; series={}; common_codes=None; common_index=None

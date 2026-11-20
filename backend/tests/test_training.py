@@ -1,6 +1,6 @@
 import asyncio
 import pytest
-from app.integrations.qlib.expressions import validate_expression, UnsafeExpression
+from app.integrations.qlib.expressions import compile_expression, validate_expression, UnsafeExpression
 from app.integrations.qlib.experiment import QlibExperimentBackend, ExperimentError, ExperimentCancelled
 from app.contracts.base import ExecutionContext
 from app.contracts.research import ExperimentInput, PreparationOutput
@@ -99,3 +99,11 @@ def test_extended_qlib_operators_are_accepted(expression):
 def test_extended_qlib_operators_reject_unsafe_inputs(expression):
     with pytest.raises(UnsafeExpression):
         validate_expression(expression)
+
+
+def test_compile_lowers_unary_signs_on_qlib_sequences():
+    original = 'If($close > 0, -($close - Ref($close, 1)), +Mean($close, 5))'
+    assert compile_expression(original) == 'If($close > 0, Mul(-1, $close - Ref($close, 1)), Mean($close, 5))'
+    assert compile_expression('Mul(-1,$close)') == 'Mul(-1,$close)'
+    with pytest.raises(UnsafeExpression, match=r'\$unknown_field'):
+        compile_expression('-$unknown_field')

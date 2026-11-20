@@ -59,6 +59,7 @@ class PreparationSettings(Contract):
 class PreparationInput(Contract):
     hypothesis: HypothesisOutput
     settings: PreparationSettings = Field(default_factory=PreparationSettings)
+    research_validation_only: bool = False
 
 class PreparedFactor(Contract):
     name: str

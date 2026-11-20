@@ -217,6 +217,20 @@ async def test_empty_settings_skip_separate_request():
     out = await module.execute(HypothesisInput(research_request='研究动量', iteration_id='i'), ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
     assert calls == 1 and out.experiment_settings == {}
 
+
+@pytest.mark.asyncio
+async def test_hypothesis_reports_a_blocking_feature_by_name():
+    from app.modules.hypothesis.llm import HypothesisBlockedError
+
+    async def handler(request):
+        content = {'blocked': {'reason': 'unsupported_feature', 'detail': '当前缺少逐笔委托数据，无法计算买单失衡。'}}
+        return httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(content)}}]})
+
+    module = LLMHypothesis(LLMGateway(DeepSeekProvider('key', httpx.MockTransport(handler)), InMemoryEventBus()))
+    inp = HypothesisInput(research_request='计算逐笔委托的买单失衡', iteration_id='i')
+    with pytest.raises(HypothesisBlockedError, match='逐笔委托数据'):
+        await module.execute(inp, ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+
 @pytest.mark.asyncio
 async def test_unsupported_experiment_settings_are_reported():
     from app.modules.hypothesis.settings_llm import parse_experiment_settings
@@ -226,3 +240,22 @@ async def test_unsupported_experiment_settings_are_reported():
             return LLMResponse(request_id=request.request_id, model='test', response={'experiment_settings': {}, 'unsupported_requirements': ['五日收益标签']})
     with pytest.raises(DeepSeekError, match='五日收益'):
         await parse_experiment_settings(LLMGateway(Provider(), InMemoryEventBus()), '使用五日收益标签', ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+
+
+@pytest.mark.asyncio
+async def test_settings_parser_rechecks_an_asset_type_mistaken_for_an_unsupported_pool():
+    from app.llm.gateway import LLMResponse
+    from app.modules.hypothesis.settings_llm import parse_experiment_settings
+
+    class Provider:
+        async def generate(self, request):
+            assert 'market 记录用户指定的具体标的池' in request.system_prompt
+            settings = {'market': 'test250', 'instrument_limit': 80}
+            unsupported = [] if '核对每项' in request.system_prompt else ['market=stock']
+            return LLMResponse(request_id=request.request_id, model='test', response={
+                'experiment_settings': settings, 'unsupported_requirements': unsupported,
+            })
+
+    context = ExecutionContext(run_id='r', iteration_id='i', correlation_id='c')
+    result = await parse_experiment_settings(LLMGateway(Provider(), InMemoryEventBus()), 'A 股 test250，80 只股票', context)
+    assert result['experiment_settings'] == {'market': 'test250', 'instrument_limit': 80}

@@ -1,14 +1,14 @@
 # 量化研究工作台
 
-基于 React、FastAPI、Deep Agents、LangGraph 与 Microsoft Qlib 的本地研究应用。通过聊天提出假设、确认实验方案、审批迭代，比较实验组与对照组，并保存因子和历史研究。
+基于 React、FastAPI、Deep Agents 与 Microsoft Qlib 的本地研究应用。新研究从首条假设开始。Deep Agent 根据已有证据选择注册阶段，工作台按会话设置审批，再执行获批操作并保存产物与依赖关系。
 
 ## 功能
 
 - 股票与普通期货独立的数据、字段目录和交易日历；股票默认 `test250`，期货默认 `main_dev` 开发池。
-- 聊天工作区、流式回复、结构化实验设置、人工审批、自动迭代、历史与诊断查询。
+- 注册阶段包括研究假设、实验准备、实验执行、结果评估、分析报告、研究反思及可选的迭代交接。支持人工审批、带轮次上限的自动审批、审批历史和会话恢复。
 - 因子沙盒：内置因子、手工表达式、研究结果保存；按迭代冻结对照因子快照。
 - LightGBM、XGBoost、LinearModel、MLP 四种模型；可停止的训练和评估子进程。
-- 股票 Qlib 信号分析与组合回测；期货信号分析与研究性收益模拟。
+- 沿用原评估模块的测试窗、IC、Rank IC、风险收益指标和曲线，支持股票 Qlib 组合回测与期货研究性收益模拟。
 - Windows 可选试用模式：独立账号、私有研究空间、全局计算队列、子进程回收。
 
 ## 项目布局
@@ -53,7 +53,7 @@ npm --prefix frontend run build
 powershell -ExecutionPolicy Bypass -File scripts/start.ps1
 ```
 
-打开 [本地工作台](http://127.0.0.1:8000/)。DeepSeek API Key 在网页弹窗输入；仅缓存在当前标签页 `sessionStorage` 和服务端运行内存。完整 AI 聊天、假设与反思需要可访问 DeepSeek 的网络和自己的 Key。
+打开 [本地工作台](http://127.0.0.1:8000/)，先通过网页 API Key 弹窗配置 DeepSeek，再输入首条研究假设并选择股票或期货。提交后自动开始 Agent 回合，DeepSeek 根据假设生成会话标题。单机部署也可配置服务端环境变量 `DEEPSEEK_API_KEY`。浏览器传入的密钥仅缓存在当前标签页的 `sessionStorage` 和服务端运行内存。
 
 开发前端：另开终端运行 `npm --prefix frontend run dev -- --port 5173 --strictPort`，访问 [开发页面](http://127.0.0.1:5173/)。Vite 将 `/api` 代理到后端 8000 端口。后端始终只运行一个 worker。
 
@@ -72,13 +72,13 @@ npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
-必要回归测试保留在开发层，运行应用无需安装 pytest。测试使用隔离的状态目录与字段元信息，不需要行情 ZIP，不调用付费 LLM。数据采集测试另需 `requirements-data.txt`。可选真实 LLM 评估脚本仍保留，只有显式执行才会请求模型。
+常规回归使用隔离的状态目录与字段元信息。数据采集测试另需 `requirements-data.txt`。可显式运行 `backend/tests/live_registered_stages.py`，用本地行情和真实 DeepSeek 验证完整迭代。
 
 ## 功能边界
 
-- 默认标签是 `Ref($close, -2) / Ref($close, -1) - 1`，即 t+1 收盘至 t+2 收盘的单日收益；训练、验证、测试区间末尾各剔除两个交易日。
+- 默认标签是 `Ref($close, -2) / Ref($close, -1) - 1`，即 t+1 收盘至 t+2 收盘的单日收益。实验阶段使用审批中固定的训练、验证和测试窗口，评估使用该次实验的测试预测。
 - 期货目前是研究性收益模拟，未实现保证金、合约乘数、每日结算、真实换月交易与完整手续费模型。
-- LangGraph 检查点和队列在内存中。重启后可以查看已保存历史，但不能继续未完成研究。停止 Agent 回复与停止实际计算是两个操作。
+- V2 持久化会话、对话、审批、队列状态、事件和产物索引。重启后恢复排队操作，标记已开始且中断的计算，可审批后重试。
 - 受限 Qlib 表达式不执行模型生成的任意 Python；实验组与对照组必须使用相同的预测日期和标的范围。
 - 数据抽样检查、回归测试通过不等于全部行情无缺漏或策略具有投资收益。
 
@@ -88,7 +88,8 @@ npm --prefix frontend run build
 |---|---|
 | [环境配置](docs/setup.md) | 安装、开发启动、模型依赖、故障处理 |
 | [数据交付](docs/data-distribution.md) | ZIP 校验、外部路径、原始数据与个人状态 |
-| [架构与解耦](docs/architecture.md) | 层次职责、调用方向、配置边界 |
+| [V2 架构与迁移记录](docs/agent-v2-migration.md) | 运行链路、契约、扩展方式与测试记录 |
+| [旧版架构](docs/architecture.md) | 旧五阶段流程与迁移兼容 |
 | [模块契约](docs/module-contracts.md) | 阶段输入输出 |
 | [对话架构](docs/conversation-architecture.md) | 聊天状态、Agent 工具、恢复边界 |
 | [GitHub 发布](docs/github-publishing.md) | 干净源码包与上传命令 |

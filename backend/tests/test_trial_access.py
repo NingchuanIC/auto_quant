@@ -73,6 +73,7 @@ async def test_trial_auth_and_user_isolation(tmp_path, monkeypatch):
     main.trial_auth = TrialAuth(tmp_path / 'users.json')
     main.trial_root = tmp_path / 'trial'
     main.trial_services.clear()
+    main.research_runtimes.clear()
     main.trial_auth.set_password('alice', 'alice password 123')
     main.trial_auth.set_password('bob', 'bob password 12345')
     transport = ASGITransport(app=main.app)
@@ -81,10 +82,20 @@ async def test_trial_auth_and_user_isolation(tmp_path, monkeypatch):
         page = await alice.get('/')
         assert page.status_code == 200 and '登录工作台' in page.text and 'id="login"' in page.text
         assert (await alice.get('/api/runs')).status_code == 401
+        assert (await alice.get('/api/research/sessions')).status_code == 401
         assert (await alice.get('/assets/missing.js')).status_code == 401
         assert (await alice.post('/api/session', json={'username':'alice','password':'alice password 123'})).status_code == 403
         assert (await alice.post('/api/session', json={'username':'alice','password':'alice password 123'}, headers=headers)).status_code == 200
         assert (await bob.post('/api/session', json={'username':'bob','password':'bob password 12345'}, headers=headers)).status_code == 200
+        research = await alice.post('/api/research/sessions',
+                                    json={'title': 'Private V2 study', 'deepseek_api_key': 'test-key'},
+                                    headers=headers)
+        assert research.status_code == 201
+        v2_path = '/api/research/sessions/' + research.json()['id']
+        assert (await alice.get(v2_path)).status_code == 200
+        assert (await bob.get('/api/research/sessions')).json() == []
+        assert (await bob.get(v2_path)).status_code == 404
+        assert (await bob.get(v2_path + '/stream')).status_code == 404
         payload = {'asset_type':'stock','name':'private','expression':'$close','required_fields':['$close'], 'description':'private','hypothesis':'test','lookback_window':1,'frequency':'day','expected_direction':'unknown'}
         saved = await alice.post('/api/factors', json=payload, headers=headers)
         assert saved.status_code == 201
