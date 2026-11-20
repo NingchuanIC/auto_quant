@@ -13,7 +13,7 @@ def main():
     # Qlib 0.9.7 uses MLflow's local file recorder; newer MLflow requires opt-in.
     os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     from app.contracts.research import ExperimentInput
-    from app.integrations.qlib.expressions import validate_expression
+    from app.integrations.qlib.expressions import compile_expression
     from app.integrations.qlib.preparation import DATA_DIR
     from app.core.config import FUTURE_DATA_ROOT, MLRUNS_ROOT
     from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT
@@ -25,7 +25,7 @@ def main():
     for factor in factors:
         if factor.implementation_type != "QLIB_EXPRESSION" or not factor.qlib_expression:
             raise ValueError(f"因子 {factor.factor_name} 没有可安全执行的 Qlib 表达式")
-        new_expr.append(validate_expression(factor.qlib_expression, inp.preparation.settings.asset_type))
+        new_expr.append(compile_expression(factor.qlib_expression, inp.preparation.settings.asset_type))
 
     import qlib
     from qlib.data import D
@@ -47,7 +47,7 @@ def main():
     baseline = settings.baseline_factors if settings.baseline_factors is not None else builtins()
     if not baseline: raise ValueError('对照组至少需要一个因子')
     for factor in baseline: validate_factor(factor['name'], factor['expression'], factor['required_fields'], settings.asset_type)
-    base_expr = [factor['expression'] for factor in baseline]
+    base_expr = [compile_expression(factor['expression'], settings.asset_type) for factor in baseline]
     base_names = [f'BASE_{i+1}' for i in range(len(baseline))]
     # Label uses prices t+1 and t+2. Purge the last two trading days of every split.
     def purged_end(start, end):
@@ -56,13 +56,16 @@ def main():
         return str(dates[-3].date())
     train_end = purged_end(settings.train_start, settings.train_end)
     valid_end = purged_end(settings.valid_start, settings.valid_end)
-    test_end = purged_end(settings.test_start, settings.test_end)
-    segments = {"train":(str(settings.train_start), train_end), "valid":(str(settings.valid_start), valid_end), "test":(str(settings.test_start), test_end)}
-    emit("log", message="标签为下一交易日至再下一交易日的收益；训练、验证和测试区间末尾各剔除两个交易日。")
+    prediction_segment = (str(settings.valid_start), valid_end) if inp.research_validation_only else (
+        str(settings.test_start), purged_end(settings.test_start, settings.test_end))
+    data_end = settings.valid_end if inp.research_validation_only else settings.test_end
+    # Qlib SignalRecord asks for the "test" alias. In V2 it receives only validation rows.
+    segments = {"train":(str(settings.train_start), train_end), "valid":(str(settings.valid_start), valid_end), "test":prediction_segment}
+    emit("log", message="各使用区间末尾剔除两个交易日以保留标签边界。")
     group_results = []
     instruments = settings.market
     if settings.instrument_limit:
-        instruments = D.list_instruments(D.instruments(settings.market), start_time=str(settings.train_start), end_time=str(settings.test_end), freq="day", as_list=True)[:settings.instrument_limit]
+        instruments = D.list_instruments(D.instruments(settings.market), start_time=str(settings.train_start), end_time=str(data_end), freq="day", as_list=True)[:settings.instrument_limit]
         if not instruments: raise ValueError("选定股票池没有可用标的")
         emit("log", message=f"限制使用 {len(instruments)} 个标的；作为固定列表，不会自动按指数成分历史变化。")
     for group, include_new in (("control", False), ("experiment", True)):
@@ -75,7 +78,7 @@ def main():
         loader_names = list(base_names) + [f"NEW_{i+1}" for i in range(len(new_expr))]
         loader = QlibDataLoader(config={"feature":[loader_expr, loader_names], "label":[["Ref($close, -2)/Ref($close, -1)-1"],["LABEL0"]]})
         processors = ([] if include_new else [ControlFeatureSelector(len(new_expr))]) + [RobustZScoreNorm(str(settings.train_start), train_end, fields_group="feature"), Fillna(fields_group="feature")]
-        handler = DataHandlerLP(instruments=instruments, start_time=str(settings.train_start), end_time=str(settings.test_end), data_loader=loader, infer_processors=processors, learn_processors=[DropnaLabel()])
+        handler = DataHandlerLP(instruments=instruments, start_time=str(settings.train_start), end_time=str(data_end), data_loader=loader, infer_processors=processors, learn_processors=[DropnaLabel()])
         dataset = DatasetH(handler=handler, segments=segments)
         with R.start(experiment_name=f"agent-{inp.run_id}-{inp.iteration_id}"):
             recorder = R.get_recorder()
@@ -111,10 +114,19 @@ def main():
                 model.fit(dataset, num_boost_round=settings.num_boost_round, early_stopping_rounds=settings.early_stopping_rounds, verbose_eval=False, evals_result=evals, callbacks=[Progress()])
                 best = int(model.model.best_iteration) + 1
             elif settings.model == "LinearModel":
+                import numpy as np
+                import pandas as pd
                 from app.integrations.qlib.models import create_tabular_model
                 model = create_tabular_model(settings, len(names))
                 model.fit(dataset)
                 best = 0
+                if inp.research_validation_only:
+                    for split in ('train', 'valid'):
+                        prediction = model.predict(dataset, segment=split)
+                        labels = dataset.prepare(split, col_set='label', data_key=DataHandlerLP.DK_R).iloc[:, 0]
+                        sample = pd.concat([prediction, labels], axis=1).replace([np.inf, -np.inf], np.nan).dropna()
+                        if not sample.empty:
+                            evals[split] = float(((sample.iloc[:, 0] - sample.iloc[:, 1]) ** 2).mean())
                 emit("log", group=group, message="线性模型训练完成")
             elif settings.model == "MLP":
                 from app.integrations.qlib.models import create_tabular_model
@@ -134,6 +146,8 @@ def main():
                     if math.isfinite(float(history[index])): best_metrics[f"{split}_mse"] = float(history[index])
                 elif isinstance(history, list) and best > 0 and len(history) >= best and math.isfinite(float(history[best-1])):
                     best_metrics[f"{split}_rmse"] = float(history[best-1])
+                elif isinstance(history, float) and math.isfinite(history):
+                    best_metrics[f"{split}_mse"] = history
             R.save_objects(**{"model.pkl":model, "dataset_config.pkl":{"segments":segments,"features":expr,"feature_names":names,"settings":settings.model_dump(mode="json")}})
             SignalRecord(model, dataset, recorder).generate()
             group_results.append({"group":group,"experiment_id":recorder.experiment_id,"recorder_id":recorder.id,"best_iteration":best,"best_metrics":best_metrics,"model_artifact":"model.pkl","dataset_config_artifact":"dataset_config.pkl","prediction_artifact":"pred.pkl","label_artifact":"label.pkl"})

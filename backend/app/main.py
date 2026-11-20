@@ -3,6 +3,7 @@ import json
 import os
 import ipaddress
 import httpx
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
@@ -17,9 +18,30 @@ from app.contracts.research import PreparationSettings
 from app.core.config import STATE_ROOT, CHARTS_ROOT, FRONTEND_DIST
 from app.integrations.qlib.feature_catalog import list_available_features
 from app.agent.conversation import ConversationStore
+from app.research_v2.api import router_for
+from app.research_v2.contracts import ResearchError
+from app.research_v2.runtime import ResearchRuntime
+from app.research_v2.store import SessionStore
 
 TRIAL_MODE = os.environ.get('QUANT_TRIAL_MODE') == '1'
-app = FastAPI(title="Quant Research Agent", version="0.1.0", docs_url=None if TRIAL_MODE else '/docs', redoc_url=None if TRIAL_MODE else '/redoc', openapi_url=None if TRIAL_MODE else '/openapi.json')
+
+
+@asynccontextmanager
+async def lifespan(application):
+    if TRIAL_MODE:
+        await lock_trial_instance()
+    try:
+        await resume_v2()
+        yield
+    finally:
+        try:
+            await close_v2()
+        finally:
+            if TRIAL_MODE:
+                await unlock_trial_instance()
+
+
+app = FastAPI(title="Quant Research Agent", version="2.0.0", lifespan=lifespan, docs_url=None if TRIAL_MODE else '/docs', redoc_url=None if TRIAL_MODE else '/redoc', openapi_url=None if TRIAL_MODE else '/openapi.json')
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173",
                                                    "http://localhost:5174", "http://127.0.0.1:5174"],
                    allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["*"])
@@ -37,7 +59,6 @@ if TRIAL_MODE:
     current_library = ContextVar('trial_library')
     instance_lock = None
 
-    @app.on_event('startup')
     async def lock_trial_instance():
         global instance_lock
         if os.name != 'nt': raise RuntimeError('试用版仅支持 Windows 本机运行')
@@ -51,7 +72,6 @@ if TRIAL_MODE:
             instance_lock = None
             raise RuntimeError('已有试用服务运行，不能启动第二个计算队列') from None
 
-    @app.on_event('shutdown')
     async def unlock_trial_instance():
         global instance_lock
         if instance_lock:
@@ -466,6 +486,58 @@ async def stream(run_id: str, request: Request, after: int = 0):
             try: await asyncio.wait_for(condition.wait(), timeout=15)
             except asyncio.TimeoutError: yield ": heartbeat\n\n"
     return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+research_runtimes = {}
+
+
+def v2_runtime(username=None):
+    if username not in research_runtimes:
+        root = trial_root / 'accounts' / username if username else STATE_ROOT
+        library = get_trial_service(username)[1] if username else factor_library
+        runtime = ResearchRuntime(SessionStore(root / 'research-v2.sqlite3'), library,
+                                  queue=compute_queue if username else None,
+                                  server_key='' if username else os.environ.get('DEEPSEEK_API_KEY', ''))
+        research_runtimes[username] = runtime
+        runtime.resume()
+    return research_runtimes[username]
+
+
+def v2_username(request):
+    if not TRIAL_MODE:
+        return None
+    username = trial_auth.identify(request.cookies.get('__Host-quant_session', ''))
+    if not username:
+        raise ResearchError('UNAUTHENTICATED', '请先登录', 401)
+    return username
+
+
+def v2_stream_access(request):
+    if not TRIAL_MODE:
+        return lambda: True
+    token = request.cookies.get('__Host-quant_session', '')
+    owner = v2_username(request)
+    return lambda: trial_auth.identify(token) == owner
+
+
+@app.exception_handler(ResearchError)
+async def research_error(request: Request, exc: ResearchError):
+    return JSONResponse({'error': exc.detail()}, status_code=exc.http_status)
+
+
+async def resume_v2():
+    if not TRIAL_MODE:
+        v2_runtime()
+    else:
+        for account in (trial_root / 'accounts').glob('*/research-v2.sqlite3'):
+            v2_runtime(account.parent.name)
+
+
+async def close_v2():
+    await asyncio.gather(*(runtime.close() for runtime in research_runtimes.values()))
+    research_runtimes.clear()
+
+
+app.include_router(router_for(lambda request: v2_runtime(v2_username(request)), v2_stream_access))
 
 # A built frontend can be served by the same local process; API routes above take precedence.
 frontend_dist = FRONTEND_DIST

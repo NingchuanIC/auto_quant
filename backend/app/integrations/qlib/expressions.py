@@ -31,11 +31,13 @@ def validate_expression(expression: str, asset_type: str = 'stock') -> str:
     except the literal operator parameters checked below.
     """
     supported = available_fields(asset_type)
-    if not expression or len(expression) > 1000:
+    if not expression or len(expression) > 4000:
         raise UnsafeExpression('因子表达式为空或过长')
     fields = _FIELD_PATTERN.findall(expression)
-    if not fields or any(field.lower() not in supported for field in fields):
-        raise UnsafeExpression('因子表达式含未支持的数据字段')
+    if not fields:
+        raise UnsafeExpression('因子表达式须使用已注册的数据字段')
+    if missing := sorted({field.lower() for field in fields} - supported):
+        raise UnsafeExpression('当前市场不支持字段 ' + '、'.join(missing))
     replaced = _FIELD_PATTERN.sub(lambda m: 'FIELD_' + m.group(0)[1:].lower(), expression)
     try:
         tree = ast.parse(replaced, mode='eval')
@@ -93,7 +95,7 @@ def validate_expression(expression: str, asset_type: str = 'stock') -> str:
             if name == 'TResample':
                 raise UnsafeExpression('TResample 与当前日频数据索引不兼容，暂不可用')
             if name not in SUPPORTED_OPERATORS:
-                raise UnsafeExpression('因子表达式包含不支持的函数')
+                raise UnsafeExpression(f'当前 Qlib 日频表达式不支持函数 {name}')
             expected = 1 if name in UNARY else 2 if name in PAIR | ROLLING | {'ChangeInstrument', 'Mask'} else 3
             if len(args) != expected:
                 raise UnsafeExpression('因子表达式函数参数不正确')
@@ -122,3 +124,24 @@ def validate_expression(expression: str, asset_type: str = 'stock') -> str:
     except RecursionError:
         raise UnsafeExpression('因子表达式嵌套过深') from None
     return expression
+
+
+class QlibUnaryOperators(ast.NodeTransformer):
+    def visit_UnaryOp(self, node):
+        self.generic_visit(node)
+        if isinstance(node.operand, ast.Constant):
+            return node
+        if isinstance(node.op, ast.USub):
+            return ast.Call(func=ast.Name(id='Mul', ctx=ast.Load()), args=[ast.Constant(-1), node.operand], keywords=[])
+        return node.operand
+
+
+def compile_expression(expression: str, asset_type: str = 'stock') -> str:
+    """Lower unary signs on Qlib expression objects to supported operations."""
+    expression = validate_expression(expression, asset_type)
+    fields = _FIELD_PATTERN.sub(lambda m: 'FIELD_' + m.group()[1:].lower(), expression)
+    tree = ast.parse(fields, mode='eval')
+    if not any(isinstance(node, ast.UnaryOp) and not isinstance(node.operand, ast.Constant) for node in ast.walk(tree)):
+        return expression
+    lowered = ast.unparse(QlibUnaryOperators().visit(tree))
+    return re.sub(r'\bFIELD_([A-Za-z_][A-Za-z0-9_]*)\b', r'$\1', lowered)

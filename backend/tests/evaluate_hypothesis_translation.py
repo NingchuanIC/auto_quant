@@ -5,6 +5,8 @@ Only the natural-language input is sent to the provider. Numerical agreement on
 synthetic data is a screening tool, not a mathematical equivalence proof.
 """
 import asyncio
+import argparse
+import getpass
 import json
 import os
 import re
@@ -24,8 +26,8 @@ from app.modules.hypothesis.contracts import HypothesisInput
 from app.modules.hypothesis.llm import LLMHypothesis
 
 
-def cases():
-    text = Path(__file__).with_name('qlib_30_advanced_factor_test_cases.txt').read_text(encoding='utf-8')
+def cases(path=None):
+    text = (path or Path(__file__).with_name('qlib_30_advanced_factor_test_cases.txt')).read_text(encoding='utf-8-sig')
     pattern = r'(?m)^(\d+) \| ([^\n]+)\n类型：[^\n]+\n自然语言：([^\n]+)\n目标表达式：([^\n]+)'
     result = [(int(n), name, request, target) for n, name, request, target in re.findall(pattern, text)]
     if len(result) != 30:
@@ -108,8 +110,12 @@ def compare(actual, target, *, edge=False, include_edge=True):
 
 
 async def main():
-    key = os.environ.get('RESEARCH_TRANSLATION_KEY')
-    if not key: raise SystemExit('Set RESEARCH_TRANSLATION_KEY in the environment.')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cases', type=Path)
+    options = parser.parse_args()
+    key = os.environ.get('RESEARCH_TRANSLATION_KEY') or getpass.getpass('DeepSeek API key (hidden): ').strip()
+    if not key:
+        raise SystemExit('DeepSeek API key required.')
     limit = asyncio.Semaphore(8)
     async def run(case):
         number, name, text, target = case
@@ -127,11 +133,14 @@ async def main():
             except Exception as exc:
                 return {'id': number, 'name': name, 'result': 'error', 'error': str(exc)[:300], 'expression': expression}
     results = []
-    for task in asyncio.as_completed([run(case) for case in cases()]):
+    for task in asyncio.as_completed([run(case) for case in cases(options.cases)]):
         result = await task
         results.append(result)
         print(json.dumps(result, ensure_ascii=False), flush=True)
-    print('MATCHES', sum(r['result'] == 'matches_sampled_values' for r in results), '/ 30', flush=True)
+    matches = sum(r['result'] == 'matches_sampled_values' for r in results)
+    print('MATCHES', matches, '/ 30', flush=True)
+    if matches < 20:
+        raise SystemExit(1)
 
 
 if __name__ == '__main__': asyncio.run(main())

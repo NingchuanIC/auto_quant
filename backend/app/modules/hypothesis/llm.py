@@ -1,6 +1,7 @@
 import json
 import re
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 from pydantic import ValidationError, Field, model_validator
 from app.contracts.base import Contract, ExecutionContext
@@ -11,8 +12,21 @@ from app.llm.providers.deepseek import DeepSeekError
 from app.modules.hypothesis import HypothesisModule
 from app.integrations.qlib.feature_catalog import feature_guidance, available_fields
 from app.integrations.qlib.expressions import validate_expression, UnsafeExpression, SUPPORTED_OPERATORS
-from app.integrations.qlib.preparation import canonical
+from app.integrations.qlib.preparation import canonical, label_base, label_uses_default
 from app.modules.hypothesis.settings_llm import parse_experiment_settings
+
+
+class HypothesisBlockedError(DeepSeekError):
+    pass
+
+
+class BlockReason(Contract):
+    reason: Literal['unsupported_operator', 'unsupported_feature', 'unsupported_label', 'unclear_hypothesis']
+    detail: str = Field(min_length=1, max_length=500)
+
+
+class BlockedHypothesis(Contract):
+    blocked: BlockReason
 
 class ParsedHypothesis(Contract):
     hypothesis_description: str = Field(min_length=1)
@@ -85,10 +99,19 @@ class LLMHypothesis(HypothesisModule):
         if require_executable:
             request.system_prompt += ("\n每轮因子必须提供完整、受支持的 QLIB_EXPRESSION，"
                                       "禁止 CUSTOM_PYTHON；条件与筛选只能使用允许的 Qlib 算子。"
-                                      "不得自行改变已给出的因子定义；无法实现时不得伪造表达式。")
+                                      "不得自行改变已给出的因子定义。")
+        request.system_prompt += (
+            '\n如果原假设依赖缺失的特征、不支持的算子或标签，或无法确定关键计算口径，'
+            '返回唯一字段 blocked，例如 {"blocked":{"reason":"unsupported_feature","detail":"缺少某个字段，无法计算某一步"}}。'
+            'reason 可选 unsupported_operator、unsupported_feature、unsupported_label、unclear_hypothesis。'
+            'detail 须指明缺失字段、算子、标签或待确认条件。可用白名单内算子等价展开的复杂逻辑必须翻译，不能仅因为复杂而拒绝。'
+            '序列取负写 Mul(-1,X)；负数常量可直接写 -1。')
         for attempt in range(3 if require_executable else 1):
             response = await self.gateway.generate(request)
             try:
+                if 'blocked' in response.response:
+                    blocked = BlockedHypothesis.model_validate(response.response).blocked
+                    raise HypothesisBlockedError(blocked.detail)
                 parsed = ParsedHypothesis.model_validate(response.response)
                 if require_executable:
                     for factor in parsed.factor_specifications:
@@ -107,11 +130,21 @@ class LLMHypothesis(HypothesisModule):
                         used = {field.lower() for field in re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", factor.qlib_expression)}
                         if not declared or not declared.issubset(available_fields(asset_type)) or declared != used:
                             raise ValueError("因子字段必须是注册 Feature 且与表达式一致")
+                for requirement in parsed.data_requirements:
+                    if label_base(requirement.name) and not label_uses_default(requirement.name, requirement.description):
+                        raise ValueError(f'「{requirement.name}」和当前支持的 t+1 收盘至 t+2 收盘单日收益标签不一致。'
+                                         '若用户未指定标签，使用该默认区间；若用户明确要求其他标签，返回 blocked 并说明具体口径。')
                 break
-            except (ValidationError, ValueError, UnsafeExpression):
+            except (ValidationError, ValueError) as exc:
+                if isinstance(exc, ValidationError):
+                    detail = '、'.join('.'.join(map(str, error['loc'])) + ' ' + error['msg'] for error in exc.errors()[:4])
+                    summary = '研究假设格式未通过校验。'
+                else:
+                    detail = str(exc)
+                    summary = '研究假设内容未通过校验。'
                 if attempt == 2:
-                    raise DeepSeekError("研究方案格式或内容不符合限制：因子必须仅使用已注册 Feature，并提供与声明字段一致的受支持 Qlib 表达式；无法实现的需求不能执行。") from None
-                request.system_prompt += "\n上次输出不符合约束，请重新生成全部因子，每个因子提供有效 Qlib 表达式。"
+                    raise HypothesisBlockedError(summary + detail[:500]) from None
+                request.system_prompt += f'\n上次校验失败：{detail[:500]}。请重新生成方案，保留原始计算口径。'
         settings = await parse_experiment_settings(self.gateway, input_data.experiment_settings_request, context, asset_type=asset_type)
         # Ignore any settings accidentally returned by the hypothesis-only request.
         data = parsed.model_dump(exclude={"experiment_settings", "model_interpretation", "data_interpretation"})

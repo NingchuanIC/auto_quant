@@ -9,8 +9,9 @@ from app.services.worker_job import protect
 
 class EvaluationError(Exception): pass
 class QlibEvaluationBackend:
-    def __init__(self, events):
+    def __init__(self, events, *, isolate_recorder=False):
         self.events=events
+        self.isolate_recorder = isolate_recorder
         self.processes={}
         self.cancelled=set()
     def stop(self, run_id):
@@ -26,6 +27,8 @@ class QlibEvaluationBackend:
         settings=experiment.training_metadata.get('settings')
         if not settings: raise EvaluationError('缺少实验配置，无法回测')
         payload={'run_id':context.run_id,'iteration_id':context.iteration_id,'settings':settings,'groups':experiment.group_results}
+        if self.isolate_recorder or inp.evaluation_criteria.get('isolate_recorder') is True:
+            payload['isolate_recorder'] = True
         process=await asyncio.create_subprocess_exec(sys.executable,'-X','utf8','-u','-m','app.integrations.qlib.evaluation_worker',cwd=str(Path(__file__).resolve().parents[3]),stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
         await protect(process)
         self.processes[context.run_id] = process
