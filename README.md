@@ -43,6 +43,8 @@ py -3.12 -m venv .venv
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
+仅运行 A 股基础行情研究时，可在已安装后端依赖的环境运行 `python scripts/install_stock_sample.py`，下载并校验公开日线样本，再生成默认的 250 只股票开发池。覆盖区间和字段见[股票样本安装说明](docs/data-distribution.md#用公开日线样本运行股票研究)。
+
 收到 `auto-agent-datasets.zip` 后，使用下面的命令校验并解压到一个**空目录**。`datasets` 默认位于项目内且被 Git 忽略；也可以放在项目外，并在 `.env` 中设置 `QUANT_DATASETS_ROOT=D:/quant-data`。
 
 ```powershell

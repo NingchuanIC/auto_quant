@@ -24,6 +24,19 @@
 
 行情可以由多人共享读取，个人状态和计算产物必须分别配置。数据导入和开发池重建是显式维护操作，会写行情目录；不要与研究计算同时修改数据。
 
+## 用公开日线样本运行股票研究
+
+在仓库根目录，用已安装后端依赖的 Python 执行以下命令。第一条命令下载约 197 MB 的历史行情，核对 SHA-256 后安装到配置的股票数据目录（默认 `datasets/stock`）。第二条检查开发池的每只股票、每个字段和每个交易日。
+
+```shell
+python scripts/install_stock_sample.py
+python backend/scripts/verify_test250.py
+```
+
+也可以从[上游 Qlib 日线快照](https://github.com/SunsetWolf/qlib_dataset/releases/download/v2/qlib_data_cn_1d_latest.zip)取得 ZIP，再用 `python scripts/install_stock_sample.py --archive <ZIP路径>` 离线安装。脚本会保留已有行情目录。需要并存时，用 `--target` 指定新目录，再将 `QUANT_STOCK_DATA_ROOT` 指向它。
+
+样本包含复权开高低收、成交量、日涨跌幅和复权因子。它保留上游交易日历和股票池，并生成供默认设置使用的 `test250`。开发池取 2017-07-03 至 2019-04-26 全部交易日基础字段均完整的 A 股，按代码的稳定哈希排序选 250 只。这个事后筛选有存续偏差，适合验证研究流程。涉及估值、流通股本或期货的研究需要另行提供对应数据。
+
 ## 行情包内容
 
 ```text
