@@ -2,13 +2,15 @@
 
 from datetime import date
 from typing import Literal
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_serializer, model_validator
+from app.integrations.qlib.labels import LabelHorizon
 from app.contracts.base import Contract
 from app.modules.hypothesis.contracts import HypothesisOutput
 
 
 class PreparationSettings(Contract):
     asset_type: Literal['stock', 'future'] = 'stock'
+    label_horizon_days: LabelHorizon = 1
     baseline_factor_ids: list[str] | None = None
     baseline_factors: list[dict] | None = None
     model: Literal["LightGBM", "XGBoost", "LinearModel", "MLP"] = "LightGBM"
@@ -36,6 +38,21 @@ class PreparationSettings(Contract):
     valid_end: date = date(2018, 9, 28)
     test_start: date = date(2018, 10, 8)
     test_end: date = date(2019, 4, 26)
+    @field_validator('label_horizon_days', mode='before')
+    @classmethod
+    def valid_horizon(cls, value):
+        if type(value) is not int or value not in (1, 5):
+            raise ValueError('预测目标仅支持 1 或 5 个交易日')
+        return value
+
+    @model_serializer(mode='wrap')
+    def preserve_legacy_defaults(self, serialize):
+        result = serialize(self)
+        # Frozen preflight payloads from earlier versions omitted the implicit one-day target.
+        if 'label_horizon_days' not in self.model_fields_set:
+            result.pop('label_horizon_days', None)
+        return result
+
     @model_validator(mode="before")
     @classmethod
     def future_date_defaults(cls, values):
@@ -48,6 +65,8 @@ class PreparationSettings(Contract):
     def chronological(self):
         if (self.asset_type == 'future') != (self.market == 'main_dev'):
             raise ValueError('研究类型与股票池或期货池不匹配')
+        if self.asset_type == 'future' and self.label_horizon_days != 1:
+            raise ValueError('目前期货模拟仅支持一日标签，五日标签可用于股票研究')
         if self.asset_type == 'future' and self.instrument_limit is not None:
             raise ValueError('期货动态主力池不支持固定标的数量上限')
         if self.linear_estimator in ('ols', 'nnls') and self.linear_alpha != 0:

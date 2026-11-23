@@ -10,6 +10,9 @@ def merge_experiment_settings(current: dict | None, proposed: dict | None) -> di
     for key, value in sorted(proposed.items(), key=lambda item: item[0] != "linear_estimator"):
         if key not in PreparationSettings.model_fields or key in ('asset_type', 'baseline_factor_ids', 'baseline_factors') or (key == 'market' and settings.get('asset_type') == 'future') or value is None or key.endswith(("_start", "_end")):
             continue
+        if key == 'label_horizon_days':
+            settings = PreparationSettings.model_validate({**settings, key: value}).model_dump(mode='json')
+            continue
         try:
             settings = PreparationSettings.model_validate({**settings, key: value}).model_dump(mode="json")
         except (ValueError, TypeError):

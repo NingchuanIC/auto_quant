@@ -16,6 +16,7 @@ from app.integrations.qlib.evaluation import QlibEvaluationBackend
 from app.integrations.qlib.experiment import QlibExperimentBackend
 from app.integrations.qlib.expressions import UnsafeExpression, validate_expression
 from app.integrations.qlib.feature_catalog import available_fields, list_available_features
+from app.integrations.qlib.labels import label_expression, label_description
 from app.integrations.qlib.preparation import LABEL_EXPRESSION
 from app.modules.evaluation.contracts import EvaluationInput
 from app.modules.experiment.contracts import ExperimentInput
@@ -91,7 +92,10 @@ def inspect_dataset(market):
         available.append(metadata)
     defaults = PreparationSettings(asset_type=market, market=pools[0])
     return {'pools': available, 'fields': list_available_features(market), 'frequency': 'day',
-            'label': LABEL_EXPRESSION, 'training_defaults': defaults.model_dump(mode='json', exclude={'baseline_factors'})}
+            'label': LABEL_EXPRESSION,
+            'label_options': [{'label_horizon_days': value, 'expression': label_expression(value), 'description': label_description(value)}
+                              for value in ((1,) if market == 'future' else (1, 5))],
+            'training_defaults': defaults.model_dump(mode='json', exclude={'baseline_factors'})}
 
 
 def verify_windows(windows, dates, minimum):
@@ -282,11 +286,13 @@ def train_precheck(action, params):
         (settings.train_start, settings.train_end), (settings.valid_start, settings.valid_end),
         (settings.test_start, settings.test_end),
     )]
-    verify_windows(windows, dates, 3)
+    verify_windows(windows, dates, settings.label_horizon_days + 2)
     respect_holdout(action.session, settings.valid_end)
     if action.session['holdout_start'] and settings.test_start.isoformat() != action.session['holdout_start']:
         raise ResearchError('DATA_LEAKAGE_RISK', '当前会话的保留测试集起始日期已冻结')
     action.metadata.update(dataset=data, baseline=baseline, holdout=windows[-1].model_dump(mode='json'))
+    if settings.label_horizon_days != 1 or (action.frozen or {}).get('label_expression'):
+        action.metadata['label_expression'] = label_expression(settings.label_horizon_days)
 
 
 def recorder_files(groups, names):
@@ -335,7 +341,7 @@ async def train(action, params):
     result = PredictionSet(experiment=experiment, window=window,
                            fit_window=Window(start=segments['train'][0], end=segments['train'][1]),
                            reserved_holdout=Window(start=settings.test_start, end=settings.test_end),
-                           label=LABEL_EXPRESSION, **verified)
+                           label=label_expression(settings.label_horizon_days), **verified)
     return Result(result, recorder_files(experiment.group_results,
                                          ('model.pkl', 'dataset_config.pkl', 'pred.pkl', 'label.pkl')),
                   {'validation_window': window.model_dump(mode='json'), **verified})

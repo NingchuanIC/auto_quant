@@ -230,11 +230,15 @@ class BranchRecord(BranchEnd):
 
 
 class ResearchError(Exception):
-    def __init__(self, code: str, message: str, http_status=422, retryable=False):
+    def __init__(self, code: str, message: str, http_status=422, retryable=False, *, reason: str | None = None):
         super().__init__(message)
         self.code = code
         self.http_status = http_status
         self.retryable = retryable
+        self.reason = reason
 
     def detail(self):
-        return {'code': self.code, 'message': str(self), 'retryable': self.retryable}
+        result = {'code': self.code, 'message': str(self), 'retryable': self.retryable}
+        if self.reason:
+            result['reason'] = self.reason
+        return result

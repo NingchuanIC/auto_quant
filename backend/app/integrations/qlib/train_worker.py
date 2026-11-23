@@ -9,6 +9,7 @@ def emit(kind, **payload):
     print(json.dumps({"kind": kind, **payload}, ensure_ascii=False, allow_nan=False), flush=True)
 
 def main():
+    from app.integrations.qlib.labels import label_expression, last_signal_day, label_fingerprint
     data = json.loads(sys.stdin.readline())
     # Qlib 0.9.7 uses MLflow's local file recorder; newer MLflow requires opt-in.
     os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
@@ -49,20 +50,22 @@ def main():
     for factor in baseline: validate_factor(factor['name'], factor['expression'], factor['required_fields'], settings.asset_type)
     base_expr = [compile_expression(factor['expression'], settings.asset_type) for factor in baseline]
     base_names = [f'BASE_{i+1}' for i in range(len(baseline))]
-    # Label uses prices t+1 and t+2. Purge the last two trading days of every split.
+    # Never let a signal use an exit price beyond its own split.
     def purged_end(start, end):
         dates = D.calendar(start_time=str(start), end_time=str(end), freq="day")
-        if len(dates) < 3: raise ValueError("训练或验证区间交易日不足，无法留出标签时间")
-        return str(dates[-3].date())
+        return str(last_signal_day(dates, settings.label_horizon_days).date())
     train_end = purged_end(settings.train_start, settings.train_end)
     valid_end = purged_end(settings.valid_start, settings.valid_end)
     prediction_segment = (str(settings.valid_start), valid_end) if inp.research_validation_only else (
         str(settings.test_start), purged_end(settings.test_start, settings.test_end))
-    data_end = settings.valid_end if inp.research_validation_only else settings.test_end
+    # Ref extends the loader's final timestamp to fetch the exit close. Giving it the
+    # final signal day bounds even its raw price reads within the approved window.
+    data_end = prediction_segment[1]
     # Qlib SignalRecord asks for the "test" alias. In V2 it receives only validation rows.
     segments = {"train":(str(settings.train_start), train_end), "valid":(str(settings.valid_start), valid_end), "test":prediction_segment}
-    emit("log", message="各使用区间末尾剔除两个交易日以保留标签边界。")
+    emit("log", message=f"各区间末尾剔除 {settings.label_horizon_days + 1} 个信号交易日，避免使用区间外收盘价。")
     group_results = []
+    sample_fingerprint = None
     instruments = settings.market
     if settings.instrument_limit:
         instruments = D.list_instruments(D.instruments(settings.market), start_time=str(settings.train_start), end_time=str(data_end), freq="day", as_list=True)[:settings.instrument_limit]
@@ -76,7 +79,7 @@ def main():
         # index even when they are missing; drop new columns only after loading.
         loader_expr = list(base_expr) + new_expr
         loader_names = list(base_names) + [f"NEW_{i+1}" for i in range(len(new_expr))]
-        loader = QlibDataLoader(config={"feature":[loader_expr, loader_names], "label":[["Ref($close, -2)/Ref($close, -1)-1"],["LABEL0"]]})
+        loader = QlibDataLoader(config={"feature":[loader_expr, loader_names], "label":[[label_expression(settings.label_horizon_days)],["LABEL0"]]})
         processors = ([] if include_new else [ControlFeatureSelector(len(new_expr))]) + [RobustZScoreNorm(str(settings.train_start), train_end, fields_group="feature"), Fillna(fields_group="feature")]
         handler = DataHandlerLP(instruments=instruments, start_time=str(settings.train_start), end_time=str(data_end), data_loader=loader, infer_processors=processors, learn_processors=[DropnaLabel()])
         dataset = DatasetH(handler=handler, segments=segments)
@@ -148,11 +151,16 @@ def main():
                     best_metrics[f"{split}_rmse"] = float(history[best-1])
                 elif isinstance(history, float) and math.isfinite(history):
                     best_metrics[f"{split}_mse"] = history
-            R.save_objects(**{"model.pkl":model, "dataset_config.pkl":{"segments":segments,"features":expr,"feature_names":names,"settings":settings.model_dump(mode="json")}})
+            R.save_objects(**{"model.pkl":model, "dataset_config.pkl":{"segments":segments,"features":expr,"feature_names":names,"settings":settings.model_dump(mode="json"),"label_expression":label_expression(settings.label_horizon_days)}})
             SignalRecord(model, dataset, recorder).generate()
+            label_data = recorder.load_object('label.pkl').iloc[:, 0]
+            fingerprint = label_fingerprint(label_data, settings.label_horizon_days)
+            if sample_fingerprint is not None and sample_fingerprint != fingerprint:
+                raise ValueError('两组的标签、日期或标的不同，不能比较')
+            sample_fingerprint = fingerprint
             group_results.append({"group":group,"experiment_id":recorder.experiment_id,"recorder_id":recorder.id,"best_iteration":best,"best_metrics":best_metrics,"model_artifact":"model.pkl","dataset_config_artifact":"dataset_config.pkl","prediction_artifact":"pred.pkl","label_artifact":"label.pkl"})
             emit("group", group=group, message="训练完成" if settings.model == 'LinearModel' else f"训练完成，最佳{'步数' if settings.model == 'MLP' else '轮次'} {best}")
-    emit("result", groups=group_results, tracking_uri=tracking.as_uri(), segments=segments)
+    emit("result", groups=group_results, tracking_uri=tracking.as_uri(), segments=segments, sample_fingerprint=sample_fingerprint)
 
 if __name__ == "__main__":
     try: main()

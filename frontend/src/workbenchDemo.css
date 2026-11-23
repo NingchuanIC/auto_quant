@@ -1,0 +1,91 @@
+.workbench-demo-result {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  color: var(--aq-ink);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.workbench-demo-summary { margin: 0; font-size: 14px; }
+.workbench-demo-formula { display: grid; gap: 4px; }
+.workbench-demo-formula span, .workbench-demo-facts dt { color: var(--aq-quiet); font-size: 12px; }
+.workbench-demo-formula code {
+  padding: 9px 12px;
+  background: var(--aq-surface);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.workbench-demo-facts { margin: 0; }
+.workbench-demo-facts > div {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: minmax(70px, 32%) 1fr;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--aq-line);
+}
+.workbench-demo-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.workbench-demo-table { overflow-x: auto; }
+.workbench-demo-table table { width: 100%; font-size: 12px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.workbench-demo-table caption { padding-bottom: 6px; font-weight: 650; text-align: left; }
+.workbench-demo-table th, .workbench-demo-table td { padding: 5px 7px; text-align: end; border-bottom: 1px solid var(--aq-line); }
+.workbench-demo-table th:first-child { text-align: start; }
+.workbench-demo-table thead th { background: var(--aq-surface); font-weight: 550; }
+
+[data-workflow-demo] .v2-workspace-title { display: flex; gap: 8px; align-items: baseline; }
+.v2-demo-label {
+  flex: none;
+  color: var(--aq-quiet);
+  font-size: 11px;
+  font-weight: 600;
+}
+.v2-demo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 4px var(--workspace-pad) 8px;
+  color: var(--aq-body);
+  background: var(--panel);
+}
+.v2-demo-state {
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.v2-demo-actions { display: inline-flex; align-items: center; gap: 6px; }
+.v2-demo-controls .ant-btn { border-radius: 16px; }
+.v2-demo-controls .v2-error { flex-basis: 100%; }
+
+.demo-comparison {
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid #ddd;
+  border-radius: 12px;
+  background: #fafafa;
+}
+
+.demo-comparison figcaption {
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+
+.demo-compare-row {
+  display: grid;
+  grid-template-columns: 5.5em minmax(20px, 1fr) 4.5em;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.demo-compare-row b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.demo-compare-track { position: relative; height: 12px; }
+.demo-compare-bar { position: absolute; inset-block: 2px; background: #333; border-radius: 2px; }
+.demo-compare-row:last-child .demo-compare-bar { background: #909090; }
+.demo-compare-zero { position: absolute; inset-block: 0; width: 1px; background: #666; }

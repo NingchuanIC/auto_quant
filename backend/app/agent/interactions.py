@@ -2,6 +2,7 @@
 import hashlib
 import json
 
+from app.integrations.qlib.labels import label_description, label_expression
 from app.modules.preparation.contracts import PreparationSettings
 
 
@@ -42,8 +43,8 @@ def interaction_for(state, factors, *, recoverable=True):
                 'schema': PreparationSettings.model_json_schema(), 'factors': factors.list(asset),
                 'market_options': markets,
                 'model_options': PreparationSettings.model_json_schema()['properties']['model']['enum'],
-                'label': 'Ref($close, -2)/Ref($close, -1)-1',
-                'label_description': 't+1 收盘至 t+2 收盘的一日收益；该标签不可在当前研究内更改。'}
+                'label': label_expression(settings.label_horizon_days),
+                'label_description': label_description(settings.label_horizon_days)}
     if state.get('run_status') == 'QUEUED' or (state.get('run_status') == 'RUNNING' and state.get('current_stage') in ('experiment', 'evaluation')):
         return {**base, 'type': 'stop', 'stage': state.get('current_stage'), 'queue_position': state.get('queue_position')}
     return {**base, 'type': 'none'}

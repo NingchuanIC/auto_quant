@@ -3,6 +3,7 @@ import json
 import sys
 import re
 from pathlib import Path
+from app.integrations.qlib.labels import label_expression
 from app.contracts.base import ArtifactReference
 from app.contracts.research import ExperimentInput, ExperimentOutput
 from app.integrations.qlib.expressions import UnsafeExpression, validate_expression
@@ -66,7 +67,7 @@ class QlibExperimentBackend:
             groups = result["groups"]
             ref = lambda group, kind, artifact: ArtifactReference(uri=f"qlib://{group['experiment_id']}/{group['recorder_id']}/{artifact}", kind=kind, availability="existing")
             primary = groups[-1]
-            return ExperimentOutput(experiment_ref=ref(primary,"experiment", ""), recorder_ref=ref(primary,"recorder", ""), model_artifact=ref(primary,"model","model.pkl"), dataset_config_artifact=ref(primary,"dataset_config","dataset_config.pkl"), prediction_artifact=ref(primary,"predictions","pred.pkl"), label_artifact=ref(primary,"labels","label.pkl"), training_metadata={"model":inp.preparation.settings.model, "tracking_uri":result["tracking_uri"], "segments":result["segments"], "settings":inp.preparation.settings.model_dump(mode="json"), "trained":True}, execution_status="COMPLETED", group_results=groups)
+            return ExperimentOutput(experiment_ref=ref(primary,"experiment", ""), recorder_ref=ref(primary,"recorder", ""), model_artifact=ref(primary,"model","model.pkl"), dataset_config_artifact=ref(primary,"dataset_config","dataset_config.pkl"), prediction_artifact=ref(primary,"predictions","pred.pkl"), label_artifact=ref(primary,"labels","label.pkl"), training_metadata={"model":inp.preparation.settings.model, "tracking_uri":result["tracking_uri"], "segments":result["segments"], "settings":inp.preparation.settings.model_dump(mode="json"), "trained":True, "label_expression":label_expression(inp.preparation.settings.label_horizon_days), "sample_fingerprint":result["sample_fingerprint"]}, execution_status="COMPLETED", group_results=groups)
         finally:
             if process.returncode is None:
                 try: process.kill()

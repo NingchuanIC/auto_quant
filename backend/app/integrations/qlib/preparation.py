@@ -6,6 +6,7 @@ from pathlib import Path
 from app.core.config import STOCK_DATA_ROOT, FUTURE_DATA_ROOT
 from app.contracts.base import ExecutionContext
 from app.contracts.research import PreparationInput, PreparationOutput, PreparedFactor, PreparedRequirement
+from app.integrations.qlib.labels import label_description, label_expression, last_signal_day
 from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT, available_fields, load_catalog
 from app.integrations.qlib.expressions import compile_expression
 from app.integrations.qlib.feature_store import feature_provider_config
@@ -19,7 +20,7 @@ INSTRUMENT_ALIASES = {"期货池列表", "期货池", "期货合约池", "期货
 CALENDAR_ALIASES = {"交易日历", "交易日", "交易日期", "trading calendar", "trading days", "calendar"}
 INSTRUMENT_CALENDAR_ALIASES = {"股票池与交易日历", "股票池和交易日历", "股票池及交易日历", "标的列表与交易日历", "标的和交易日历", "股票池与交易日", "股票池和交易日", "universe and trading calendar"}
 LABEL_ALIASES = {"未来收益标签", "未来收益率标签", "前瞻收益标签", "未来收益", "预测目标", "收益标签", "future return label", "forward return label"}
-LABEL_EXPRESSION = "Ref($close, -2)/Ref($close, -1)-1"
+LABEL_EXPRESSION = label_expression(1)
 
 def missing_stock_feature_files(feature_root, instruments, fields):
     """Find absent fields for instruments having local close data.
@@ -63,41 +64,55 @@ def metadata_kind(value: str) -> str | None:
 def label_base(name: str) -> str | None:
     """Recognize an exact label name, optionally followed by a parenthesized qualifier."""
     value = unicodedata.normalize('NFKC', name).strip().lower()
-    if value == 'forward_return_t1_t2': return 'forward return label'
+    if value in ('forward_return_t1_t2', 'forward_return_t1_t6'): return 'forward return label'
     if re.fullmatch(r'future_return_\d+d', value): return 'future return label'
     if value in LABEL_ALIASES: return value
     match = re.fullmatch(r'([^()]+)\(([^()]+)\)', value)
     if not match or match.group(1).strip() not in LABEL_ALIASES: return None
     qualifier = re.sub(r'\s+', '', match.group(2))
-    if not re.fullmatch(r'(?:默认|默认标签|默认收益|(?:默认)?(?:单日|一日|1日|1个交易日|五日|5日)(?:收益(?:率)?(?:标签)?)?|t\+\d+(?:日)?收盘(?:价)?(?:至|到|[-~—])t\+\d+(?:日)?收盘(?:价)?(?:(?:的)?(?:单日|一日|1日|1个交易日|五日|5日)收益(?:率)?(?:标签)?)?)', qualifier):
+    if not re.fullmatch(r'(?:默认|默认标签|默认收益|(?:默认)?(?:单日|一日|1日|1个交易日|五日|5日|[五5]个交易日)(?:收益(?:率)?(?:标签)?)?|t\+\d+(?:日)?收盘(?:价)?(?:至|到|[-~—])t\+\d+(?:日)?收盘(?:价)?(?:(?:的)?(?:单日|一日|1日|1个交易日|五日|5日|[五5]个交易日)收益(?:率)?(?:标签)?)?)', qualifier):
         return None
     return match.group(1).strip()
 
 
-def label_uses_default(name: str, description: str) -> bool:
+def label_matches_horizon(name: str, description: str, horizon_days: int) -> bool:
     base = label_base(name)
-    if not base: return False
-    normalized_name = unicodedata.normalize('NFKC', name).strip().lower()
-    named_horizon = re.fullmatch(r'future_return_(\d+)d', normalized_name)
-    if named_horizon:
-        if int(named_horizon.group(1)) != 1: return False
-        normalized_name = base
-    if normalized_name == 'forward_return_t1_t2': normalized_name = base
-    qualifier = normalized_name[len(base):].strip().strip('()')
-    if re.search(r'(?:五|5)日', qualifier): return False
-    text = unicodedata.normalize('NFKC', qualifier + ' ' + description).lower().replace(' ', '')
-    # A statement that an unsupported label is *not* supported is not a request for it.
+    if not base or horizon_days not in (1, 5):
+        return False
+    name = unicodedata.normalize('NFKC', name).strip().lower()
+    named = re.fullmatch(r'future_return_(\d+)d', name)
+    if named:
+        if int(named.group(1)) != horizon_days:
+            return False
+        name = base
+    if name.startswith('forward_return_t1_t'):
+        if name != f'forward_return_t1_t{horizon_days + 1}':
+            return False
+        name = base
+    qualifier = name[len(base):].strip(' ()')
+    text = re.sub(r'\s+', '', unicodedata.normalize('NFKC', qualifier + ' ' + description).lower())
     text = re.sub(r'(?:不支持|不使用|不采用|不要求)(?:五|5)日(?:收益(?:率)?(?:标签)?|标签)', '', text)
-    # The supported interval may appear inside a longer natural-language description.
-    text = re.sub(r't\+1(?:日)?收盘(?:价)?(?:至|到|[-~—])t\+2(?:日)?收盘(?:价)?(?:(?:的)?(?:单日|一日|1日|1个交易日)收益(?:率)?(?:标签)?)?', '', text)
-    text = re.sub(r'\$?close_\{?t\+2\}?/\$?close_\{?t\+1\}?-1(?![\d.])', '', text)
     unspecified = any(term in text for term in ('持有期未指定', '持有期待确认', '周期未指定', '周期待确认', '期限未指定', '期限待确认'))
     if unspecified:
         text = re.sub(r'(?:例如|比如|举例).*?(?=但|却|仍|要求|必须|[;；。.!！？?]|$)', '', text)
-    # Explicit horizon or execution timing requires a separately configured label.
-    if re.search(r't[+-]\d+|\d+\s*(?:个交易日|个?日|天|周|月)', text) or any(term in text for term in ('次日', '翌日', '隔日', '当日', '下周', '下月', '明日', '明天', '当天', '开盘', '收盘后', '一日', '一天', '五日', '五天', '二十日')):
-        return False
-    return True
+    end = 1 + horizon_days
+    text = text.replace(label_expression(horizon_days).lower().replace(' ', ''), '')
+    text = re.sub(rf't\+1(?:日)?(?:的)?(?:收盘(?:价)?|close)(?:至|到|[-~—→]|to)t\+{end}(?:日)?(?:的)?(?:收盘(?:价)?|close)', '', text)
+    text = re.sub(rf'\$?close_\{{?t\+{end}\}}?/\$?close_\{{?t\+1\}}?-1(?![\d.])', '', text)
+    number = '(?:1|一|单)' if horizon_days == 1 else '(?:5|五)'
+    word = 'one' if horizon_days == 1 else 'five'
+    if horizon_days == 5:
+        text = re.sub(r'(?:未来|接下来|随后)(?:的)?(?:一|1)周|下(?:一)?个?交易周|next(?:trading)?week', '', text)
+    text = re.sub(rf'(?<![\d一二三四五六七八九十百]){number}(?:个?交易日|日|天)', '', text)
+    text = re.sub(rf'(?<!\d)(?:{word}|{horizon_days})[- ]?(?:trading)?days?', '', text)
+    # Anything still specifying a horizon or execution time conflicts with this target.
+    return not re.search(r't[+-]\d+|(?:\d+|[一二三四五六七八九十百]+)(?:个?交易日|日|天|个?周|个?月|(?:trading)?days?)'
+                         r'|次日|翌日|隔日|当日|下周|下月|明日|明天|当天|开盘|收盘后|open|week|month', text)
+
+
+def label_uses_default(name: str, description: str) -> bool:
+    return label_matches_horizon(name, description, 1)
+
 
 class QlibPreparationBackend:
     def __init__(self, events=None, data_dir=DATA_DIR):
@@ -156,7 +171,7 @@ class QlibPreparationBackend:
             fieldsets.append((factor.factor_name, "新因子", fields, factor.qlib_expression))
         requirements = [(item.name, label_base(item.name) or canonical(item.name, asset_type), item.description) for item in inp.hypothesis.data_requirements]
         global_fields = {field for name, field, _ in requirements if not metadata_kind(field) and field not in LABEL_ALIASES}
-        if any(field in LABEL_ALIASES for _, field, _ in requirements): global_fields.add('$close')
+        global_fields.add('$close')
         # Qlib Exchange uses $change to apply its price-limit approximation.
         needs_trading_rules = any(metadata_kind(field) and any(term in desc for term in ('涨跌停', '停牌', '可交易')) for _, field, desc in requirements)
         if needs_trading_rules: global_fields.update({'$close', '$change', '$volume', '$factor'})
@@ -221,13 +236,13 @@ class QlibPreparationBackend:
                         probe = (sample, str(sample_dates[-min(10, len(sample_dates))].date()), str(end))
                 for field in supported_fields:
                     checked[field] = checked[field] and data is not None and field in data and bool(data[field].notna().any())
-                if any(field in LABEL_ALIASES for _, field, _ in requirements):
-                    dates = D.calendar(start_time=str(start), end_time=str(end), freq='day')
-                    if len(dates) < 3:
-                        label_ok = False
-                    else:
-                        label = D.features(sample, [LABEL_EXPRESSION], start_time=str(start), end_time=str(dates[-3].date()), freq='day')
-                        label_ok = label_ok and not label.empty and bool(label.iloc[:, 0].notna().any())
+                dates = D.calendar(start_time=str(start), end_time=str(end), freq='day')
+                if len(dates) < settings.label_horizon_days + 2:
+                    label_ok = False
+                else:
+                    label = D.features(sample, [label_expression(settings.label_horizon_days)], start_time=str(start),
+                                       end_time=str(last_signal_day(dates, settings.label_horizon_days).date()), freq='day')
+                    label_ok = label_ok and not label.empty and bool(label.iloc[:, 0].notna().any())
             field_ok.update(checked)
             for field in missing_files:
                 field_ok[field] = False
@@ -279,15 +294,19 @@ class QlibPreparationBackend:
                 if not is_ready: detail = '交易日历、股票池或交易所需行情未就绪'
                 checked_requirements.append(PreparedRequirement(name=name, kind='instruments_and_calendar' if both else 'calendar', status='READY' if is_ready else 'MISSING', detail=detail))
             elif field in LABEL_ALIASES:
-                compatible = label_uses_default(name, description)
+                compatible = label_matches_horizon(name, description, settings.label_horizon_days)
                 is_ready = compatible and label_ok and field_ok.get('$close', False)
-                detail = '已抽样检查默认标签：以 t+1 收盘价至 t+2 收盘价计算 1 个交易日收益；持有期原未指定，使用默认值。'
-                if not compatible: detail = '当前仅支持 t+1 收盘至 t+2 收盘的一日收益标签，不支持五日收益及其他期限或执行时间的标签；请调整研究要求。'
-                elif not is_ready: detail = '无法在所有区间生成默认收益标签，请检查收盘价和交易日范围。'
+                target = '默认单日标签' if settings.label_horizon_days == 1 else '五日标签'
+                detail = '已抽样检查' + target + '：' + label_description(settings.label_horizon_days) + '。'
+                if not compatible: detail = '此标签需求与已选口径不一致：' + label_description(settings.label_horizon_days) + '。'
+                elif not is_ready: detail = '无法在所有区间生成选定的收益标签，请检查收盘价和交易日范围。'
                 checked_requirements.append(PreparedRequirement(name=name, kind='label', status='READY' if is_ready else 'MISSING', detail=detail))
             else:
                 is_ready = field_ok.get(field, False)
                 checked_requirements.append(PreparedRequirement(name=name, kind="field" if field in supported else "unknown", status="READY" if is_ready else "MISSING", detail="字段已通过抽样检查" if is_ready else "该数据未提供或无法确认"))
+        if not any(item.kind == 'label' for item in checked_requirements) and not label_ok:
+            checked_requirements.append(PreparedRequirement(name='未来收益标签', kind='label', status='MISSING',
+                detail='该区间无法生成完整标签：' + label_description(settings.label_horizon_days) + '。'))
         missing_global = [item.name for item in checked_requirements if item.status != "READY"]
         if missing_global: data_detail += " 未就绪的共同数据需求：" + "、".join(missing_global) + "。"
         ready = model_status == "READY" and bool(names) and bool(factors) and all(f.status == "READY" for f in factors) and bool(field_ok) and all(field_ok.values()) and not missing_global

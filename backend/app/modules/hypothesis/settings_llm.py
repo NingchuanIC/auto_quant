@@ -47,6 +47,9 @@ async def parse_experiment_settings(gateway: LLMGateway, text: str, context: Exe
                                 '资产类型、时间区间、默认值的同义词按上述规则解释，务必保留真正不支持的要求。')
                     continue
                 raise DeepSeekError("实验设置包含暂不支持的要求：" + "；".join(result.unsupported_requirements))
+            horizon = result.experiment_settings.get('label_horizon_days', 1)
+            if type(horizon) is not int or horizon not in ((1,) if asset_type == 'future' else (1, 5)):
+                raise DeepSeekError('收益期限设置无效：股票支持 1 或 5 个交易日，期货支持 1 个交易日。')
             if asset_type == 'future' and (result.experiment_settings.get('market', 'main_dev') != 'main_dev' or result.experiment_settings.get('instrument_limit') is not None):
                 raise DeepSeekError('期货研究仅支持动态主力开发池，不支持股票池或固定标的上限')
             return result.model_dump(exclude={"unsupported_requirements"})

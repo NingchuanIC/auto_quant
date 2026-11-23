@@ -237,9 +237,9 @@ async def test_unsupported_experiment_settings_are_reported():
     from app.llm.gateway import LLMResponse
     class Provider:
         async def generate(self, request):
-            return LLMResponse(request_id=request.request_id, model='test', response={'experiment_settings': {}, 'unsupported_requirements': ['五日收益标签']})
-    with pytest.raises(DeepSeekError, match='五日收益'):
-        await parse_experiment_settings(LLMGateway(Provider(), InMemoryEventBus()), '使用五日收益标签', ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+            return LLMResponse(request_id=request.request_id, model='test', response={'experiment_settings': {}, 'unsupported_requirements': ['十日收益标签']})
+    with pytest.raises(DeepSeekError, match='十日收益'):
+        await parse_experiment_settings(LLMGateway(Provider(), InMemoryEventBus()), '使用十日收益标签', ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
 
 
 @pytest.mark.asyncio
@@ -259,3 +259,51 @@ async def test_settings_parser_rechecks_an_asset_type_mistaken_for_an_unsupporte
     context = ExecutionContext(run_id='r', iteration_id='i', correlation_id='c')
     result = await parse_experiment_settings(LLMGateway(Provider(), InMemoryEventBus()), 'A 股 test250，80 只股票', context)
     assert result['experiment_settings'] == {'market': 'test250', 'instrument_limit': 80}
+
+
+@pytest.mark.asyncio
+async def test_weekly_momentum_recovery_uses_original_question_and_correct_target():
+    from copy import deepcopy
+    from types import SimpleNamespace
+    from app.integrations.qlib.labels import label_description
+
+    question = '过去 10 个交易日涨幅靠前的股票，接下来一周的收益是否更高？'
+    rewritten = '使用 Ref($close,10)/$close - 1'
+    seen = []
+
+    class Gateway:
+        async def generate(self, request):
+            body = json.loads(request.user_prompt)
+            assert body['research_request'] == question
+            assert body['proposed_interpretation'] == rewritten
+            seen.append(request.system_prompt)
+            answer = deepcopy(EXAMPLE)
+            factor = answer['factor_specifications'][0]
+            factor.update(expression_type='qlib', implementation_type='QLIB_EXPRESSION',
+                          qlib_expression='Ref($close,10)/$close - 1' if len(seen) == 1 else '$close/Ref($close,10)-1')
+            horizon = 1 if len(seen) <= 2 else 5
+            answer['label_horizon_days'] = horizon
+            answer['data_requirements'].append(dict(name='未来收益标签', description=label_description(horizon),
+                                                    frequency='日', source='收盘价'))
+            return SimpleNamespace(response=answer)
+
+    inp = HypothesisInput(research_request=rewritten, context={'user_input': {'original_question': question}},
+                          iteration_id='i')
+    out = await LLMHypothesis(Gateway()).execute(inp, ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+    assert len(seen) == 3 and '分子分母颠倒' in seen[1] and '五个交易日' in seen[2]
+    assert out.experiment_settings['label_horizon_days'] == 5
+    assert out.factor_specifications[0].qlib_expression == '$close/Ref($close,10)-1'
+    assert out.data_requirements[-1].description == label_description(5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('market', 'has_fields', 'reason'), [
+    ('stock', False, 'unsupported_feature'), ('future', True, 'unsupported_label'),
+])
+async def test_weekly_momentum_reports_market_blocker_before_model(monkeypatch, market, has_fields, reason):
+    from app.modules.hypothesis.llm import HypothesisBlockedError
+    monkeypatch.setattr('app.modules.hypothesis.llm.available_fields', lambda market: {'$close'} if has_fields else set())
+    inp = HypothesisInput(research_request='接下来一周的收益是否更高？', context={'asset_type': market}, iteration_id='i')
+    with pytest.raises(HypothesisBlockedError) as exc:
+        await LLMHypothesis(None).execute(inp, ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+    assert exc.value.reason == reason

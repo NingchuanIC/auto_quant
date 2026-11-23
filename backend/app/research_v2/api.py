@@ -2,8 +2,9 @@ import asyncio
 import json
 from typing import Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
 from app.core.config import ARTIFACT_ROOT
 
@@ -11,18 +12,60 @@ from .contracts import CreateSession, Decision, EditProposal, Message, ResearchE
 from .runtime import file_record
 from .registered_stages import save_stage_factor
 from .store import public_artifact
+from .workbench_demo import TOTAL, advance_demo, start_demo, start_example
+
+
+class StartWorkflowDemo(BaseModel):
+    source_id: str | None = Field(default=None, min_length=1, max_length=160)
+    restart_of: str | None = Field(default=None, min_length=1, max_length=160)
+
+
+class AdvanceWorkflowDemo(BaseModel):
+    expected_step: int = Field(ge=0, le=TOTAL, strict=True)
+
+
+class StartExample(BaseModel):
+    restart_of: str | None = Field(default=None, min_length=1, max_length=160)
+
+
+def demo_router_for(runtime_for):
+    api = APIRouter(prefix='/api/research/workflow-demo', tags=['research-v2'])
+
+    @api.post('')
+    async def start(request: Request, body: StartWorkflowDemo):
+        return start_demo(runtime_for(request), body.source_id, body.restart_of)
+
+    @api.post('/{session_id}/advance')
+    async def advance(request: Request, session_id: str, body: AdvanceWorkflowDemo):
+        return advance_demo(runtime_for(request), session_id, body.expected_step)
+
+    return api
 
 
 def router_for(runtime_for, stream_allowed):
-    api = APIRouter(prefix='/api/research/sessions', tags=['research-v2'])
+    async def guard_demo_writes(request: Request):
+        session_id = request.path_params.get('session_id', '')
+        if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and session_id.startswith('workbench-demo-'):
+            if (request.method == 'DELETE' and session_id.startswith('workbench-demo-example-')
+                    and request.url.path.endswith('/' + session_id)):
+                return
+            runtime_for(request)
+            raise ResearchError('DEMO_ACTION_ONLY', '请用演示栏的控件推进模拟研究。', 409)
+
+    api = APIRouter(prefix='/api/research/sessions', tags=['research-v2'], dependencies=[Depends(guard_demo_writes)])
 
     @api.get('')
     async def sessions(request: Request):
-        return runtime_for(request).store.sessions()
+        return [s for s in runtime_for(request).store.sessions()
+                if not s.get('workflow_demo') or s['workflow_demo'].get('example_id')]
 
     @api.post('', status_code=201)
     async def create(request: Request, body: CreateSession):
         return runtime_for(request).create_session(body)
+
+    @api.post('/examples/{example_id}', status_code=201)
+    async def example(request: Request, example_id: str, body: StartExample | None = None):
+        return start_example(runtime_for(request), example_id, body.restart_of if body else None)
 
     @api.get('/model-access')
     async def model_access(request: Request):
@@ -31,6 +74,10 @@ def router_for(runtime_for, stream_allowed):
     @api.get('/{session_id}')
     async def snapshot(request: Request, session_id: str):
         return runtime_for(request).store.snapshot(session_id)
+
+    @api.delete('/{session_id}', status_code=204)
+    async def delete_session(request: Request, session_id: str):
+        runtime_for(request).delete_session(session_id)
 
     @api.post('/{session_id}/status/{status}')
     async def status(request: Request, session_id: str, status: Literal['active', 'archived']):
@@ -149,7 +196,13 @@ def router_for(runtime_for, stream_allowed):
             yield ': connected\n\n'
             while allowed() and not await request.is_disconnected():
                 with store.transaction(session_id, write=False) as records:
-                    batch = records.events(cursor)
+                    exists = records.conn.execute(
+                        "SELECT 1 FROM records WHERE session_id=? AND kind='session'", (session_id,),
+                    ).fetchone()
+                    batch = records.events(cursor) if exists else []
+                if not exists:
+                    yield 'event: session.deleted\ndata: {}\n\n'
+                    return
                 if batch:
                     idle = 0
                     for event in batch:

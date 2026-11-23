@@ -34,6 +34,7 @@ CODE_FILES = (
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'evaluation_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'preparation.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'expressions.py',
+    Path(__file__).parents[1] / 'integrations' / 'qlib' / 'labels.py',
 )
 CODE_VERSION = hashlib.sha256(b''.join(path.read_bytes() for path in CODE_FILES)).hexdigest()
 
@@ -100,6 +101,8 @@ class ResearchRuntime:
 
     def _restore(self):
         for session in self.store.sessions():
+            if session.get('workflow_demo'):
+                continue
             session_id = session['id']
             with self.store.transaction(session_id) as records:
                 if session['active_turn']:
@@ -113,6 +116,8 @@ class ResearchRuntime:
 
     def resume(self):
         for session in self.store.sessions():
+            if session.get('workflow_demo'):
+                continue
             with self.store.transaction(session['id'], write=False) as records:
                 queued = [run for run in records.items('execution') if run['status'] == 'queued']
             for run in queued:
@@ -189,6 +194,21 @@ class ResearchRuntime:
         try:
             params = capability.input_schema.model_validate(draft.parameters)
             capability.preconditions(action, params)
+            if draft.capability_id == 'stage.hypothesis' and not artifacts and session.get('brief'):
+                # Bind the user's words to the approval, even when another tab sends a later message.
+                if frozen is not None:
+                    question = frozen['stage_input']['context'].get('user_input')
+                else:
+                    question = {'original_question': session['brief']}
+                    row = records.conn.execute(
+                        "SELECT json_extract(body,'$.content') FROM records WHERE session_id=? "
+                        "AND kind='message' AND json_extract(body,'$.role')='user' ORDER BY rowid DESC LIMIT 1",
+                        (records.session_id,),
+                    ).fetchone()
+                    if row and row[0] != session['brief']:
+                        question['latest_clarification'] = row[0]
+                if question:
+                    action.metadata['stage_input']['context']['user_input'] = question
         except ValidationError as exc:
             issues = ['.'.join(map(str, detail['loc'])) + ' ' + detail['msg'] for detail in exc.errors()]
             raise ResearchError('INVALID_PARAMETERS', '；'.join(issues)[:1200]) from None
@@ -338,7 +358,7 @@ class ResearchRuntime:
     def _schedule(self, session_id, execution_id):
         if self.closing or execution_id in self.jobs:
             return
-        task = asyncio.create_task(self._execute(session_id, execution_id))
+        task = asyncio.create_task(self._execute(session_id, execution_id), name=f'research:{session_id}')
         self.jobs[execution_id] = task
         task.add_done_callback(lambda done: self._done(self.jobs, execution_id, done))
 
@@ -487,6 +507,9 @@ class ResearchRuntime:
                 return records.get('proposal', execution['retry_proposal_id'])
             if execution['status'] not in ('failed', 'canceled'):
                 raise ResearchError('INVALID_RETRY', '只有失败或取消的操作可以重试', 409)
+            error = execution.get('error') or {}
+            if execution['status'] == 'failed' and (error.get('code') == 'HYPOTHESIS_BLOCKED' or not error.get('retryable')):
+                raise ResearchError('REVISION_REQUIRED', '本次需要修改方案。请在失败步骤中点击「起草修订方案」。', 409)
             previous = records.get('proposal', execution['proposal_id'])
             proposal = self._proposal(records, self._proposal_draft(previous))
             proposal['retry_of'] = execution_id
@@ -494,6 +517,36 @@ class ResearchRuntime:
             records.put('execution', {**execution, 'retry_proposal_id': proposal['id']}, update=True)
             records.event('proposal.created', proposal, proposal_id=proposal['id'])
             return proposal
+
+    def delete_session(self, session_id):
+        with self.store.transaction(session_id) as records:
+            if records.was_deleted():
+                return
+            session = records.session()
+            if session.get('workflow_demo') and not session['workflow_demo'].get('example_id'):
+                raise ResearchError('DEMO_ACTION_ONLY', '关联演示会随其来源研究一同删除。', 409)
+            if session['active_turn']:
+                raise ResearchError('SESSION_BUSY', '研究助手正在思考。请在对话中点击「停止规划」，或等回复完成后再删除。', 409, retryable=True)
+            unfinished = records.conn.execute(
+                """SELECT 1 FROM records WHERE session_id=? AND kind='execution'
+                   AND json_extract(body,'$.status') IN ('queued','running') LIMIT 1""", (session_id,),
+            ).fetchone()
+            if unfinished and not session.get('workflow_demo'):
+                raise ResearchError('SESSION_BUSY', '研究还有排队或执行中的任务。请等任务结束，或取消执行后再删除。', 409, retryable=True)
+            # A canceled task can still be unwinding after its durable status has changed.
+            draining = any(not task.done() and task.get_name() == f'research:{session_id}'
+                           for task in (*self.turns.values(), *self.jobs.values()))
+            if draining:
+                raise ResearchError('SESSION_BUSY', '任务正在收尾，请稍候再删除。', 409, retryable=True)
+            demo_ids = records.conn.execute(
+                """SELECT session_id FROM records WHERE kind='session'
+                   AND json_extract(body,'$.workflow_demo.source_id')=?""", (session_id,),
+            ).fetchall()
+            ids = [(session_id,), *demo_ids]
+            records.conn.executemany('DELETE FROM events WHERE session_id=?', ids)
+            records.conn.executemany('DELETE FROM records WHERE session_id=?', ids)
+            records.conn.execute('INSERT INTO deleted_sessions (id) VALUES (?)', (session_id,))
+        self.keys.pop(session_id, None)
 
     def archive(self, session_id, archived):
         with self.store.transaction(session_id) as records:
@@ -572,7 +625,7 @@ class ResearchRuntime:
         self._launch_turn(session_id, turn)
 
     def _launch_turn(self, session_id, turn):
-        task = asyncio.create_task(self._run_turn(session_id, turn))
+        task = asyncio.create_task(self._run_turn(session_id, turn), name=f'research:{session_id}')
         self.turns[turn['id']] = task
         task.add_done_callback(lambda done: self._done(self.turns, turn['id'], done))
 

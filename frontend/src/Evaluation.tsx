@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import {ResponsiveContainer,LineChart,Line,CartesianGrid,XAxis,YAxis,Tooltip,Legend} from 'recharts';
 import {api,type CurvePoint,type Run} from './api';
+import {curveStyle} from './theme';
 
 type Group={group:string;metrics:Record<string,number|null>};
 type Result={groups:Group[];warnings:string[];metadata:{benchmark:string;method:string}};
@@ -13,6 +14,21 @@ export function Evaluation({run,running,loadSeries=api.series}:{run:Run;running:
  useEffect(()=>{setSeries(null);setError('');if(!result?.groups?.length)return;let live=true;loadSeries(run.run_id,run.iteration_number).then(x=>{if(live)setSeries(x)}).catch(()=>{if(live)setError('回测曲线暂时无法读取。')});return()=>{live=false}},[run.run_id,run.iteration_number,!!result?.groups?.length,loadSeries]);
  const rows=useMemo(()=>{const map=new Map<string,Row>();for(const group of ['control','experiment'] as const)for(const p of series?.[group]??[]){const row=map.get(p.date)??{date:p.date}; row[group]=p;map.set(p.date,row)}return [...map.values()].sort((a,b)=>a.date.localeCompare(b.date))},[series]);
  if(!result)return <div className="waiting-card"><span>◷</span><h3>{running?'正在回测':'等待回测结果'}</h3><p>Qlib 完成信号分析与回测后，结果会显示在这里。</p></div>;
- function chart(title:string,key:keyof CurvePoint,benchmark=false){return <div className="chart-card"><h3>{title}</h3><div className="chart-wrap"><ResponsiveContainer width="100%" height={250}><LineChart data={rows} margin={{top:10,right:15,bottom:5,left:5}}><CartesianGrid stroke="#edf1ee" strokeDasharray="3 3"/><XAxis dataKey="date" tick={{fontSize:10,fill:'#89998f'}} minTickGap={40}/><YAxis tick={{fontSize:10,fill:'#89998f'}} tickFormatter={v=>`${(Number(v)*100).toFixed(0)}%`}/><Tooltip formatter={(value)=>fmt(value,true)} labelFormatter={v=>`日期：${v}`}/><Legend/><Line type="monotone" dataKey={`experiment.${key}`} name="实验组" stroke="#23825b" dot={false} connectNulls={false} isAnimationActive={false}/><Line type="monotone" dataKey={`control.${key}`} name="对照组" stroke="#6086b0" dot={false} connectNulls={false} isAnimationActive={false}/>{benchmark&&<Line type="monotone" dataKey="control.benchmark_return" name="基准" stroke="#a8aeb0" dot={false} isAnimationActive={false}/>}</LineChart></ResponsiveContainer></div></div>}
+ function chart(title: string, key: keyof CurvePoint, benchmark = false) {
+   return <div className="chart-card"><h3>{title}</h3><div className="chart-wrap">
+     <ResponsiveContainer width="100%" height={250}>
+       <LineChart data={rows} margin={{top: 10, right: 15, bottom: 5, left: 5}}>
+         <CartesianGrid stroke="#e3e3e3" strokeDasharray="3 4" />
+         <XAxis dataKey="date" tick={{fontSize: 11, fill: '#616161'}} minTickGap={40} />
+         <YAxis tick={{fontSize: 11, fill: '#616161'}} tickFormatter={v => `${(Number(v) * 100).toFixed(0)}%`} />
+         <Tooltip formatter={value => fmt(value, true)} labelFormatter={v => `日期：${v}`} />
+         <Legend iconType="plainline" iconSize={22} />
+         <Line type="monotone" dataKey={`experiment.${key}`} name="实验组" {...curveStyle.experiment} dot={false} isAnimationActive={false} />
+         <Line type="monotone" dataKey={`control.${key}`} name="对照组" {...curveStyle.control} dot={false} isAnimationActive={false} />
+         {benchmark && <Line type="monotone" dataKey="control.benchmark_return" name="基准" {...curveStyle.benchmark} dot={false} isAnimationActive={false} />}
+       </LineChart>
+     </ResponsiveContainer>
+   </div></div>;
+ }
  return <div className="evaluation-page"><div className="factor-heading"><div><h2>{run.asset_type === 'future' ? '期货研究性收益模拟' : '回测表现'}</h2><p>实验组与对照组 · 测试区间 · 基准 {result.metadata.benchmark}</p></div></div><div className="evaluation-groups">{result.groups.map(g=><article className="evaluation-card" key={g.group}><span className="group-badge">{g.group==='experiment'?'实验组':'对照组'}</span><div className="metric-grid">{metrics.map(([key,label,pct])=><div key={key}><span>{label}</span><strong>{fmt(g.metrics[key],pct)}</strong></div>)}</div></article>)}</div>{error&&<p className="error">{error}</p>}{rows.length>0&&<div className="charts">{chart(run.asset_type === 'future' ? '累计模拟收益（未计成本）' : '累计收益（扣交易成本）','cumulative_return',run.asset_type !== 'future')}{run.asset_type !== 'future' && chart('累计相对基准收益','relative_return')}{chart('回撤','drawdown')}{chart(run.asset_type === 'future' ? '每日模拟收益（未计成本）' : '每日收益（扣交易成本）','daily_return')}</div>}<div className="evaluation-note"><p>{result.metadata.method}</p>{result.warnings.map(x=><p key={x}>{x}</p>)}{run.asset_type !== 'future' && <p>收益风险比为 Qlib 的复利模式收益与波动之比，未扣除无风险利率；超额信息比率按 Qlib 算术超额收益计算。相对基准曲线为两条累计收益曲线之差。</p>}</div></div>;
 }

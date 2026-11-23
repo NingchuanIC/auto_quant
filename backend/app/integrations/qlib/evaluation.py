@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from app.contracts.base import ArtifactReference
 from app.contracts.research import EvaluationInput, EvaluationOutput
+from app.integrations.qlib.labels import label_expression, label_description
 from app.integrations.qlib.experiment import ExperimentCancelled
 from app.services.worker_job import protect
 
@@ -26,6 +27,13 @@ class QlibEvaluationBackend:
         if experiment.execution_status != 'COMPLETED' or len(experiment.group_results) != 2: raise EvaluationError('缺少两组有效的训练结果，无法回测')
         settings=experiment.training_metadata.get('settings')
         if not settings: raise EvaluationError('缺少实验配置，无法回测')
+        horizon = settings.get('label_horizon_days', 1)
+        expected_label = label_expression(horizon)
+        recorded_label = experiment.training_metadata.get('label_expression', label_expression(1))
+        if recorded_label != expected_label:
+            raise EvaluationError('实验记录中的收益标签与评估目标不一致，请重新核对训练产物。')
+        if horizon != 1 and settings.get('asset_type') == 'future':
+            raise EvaluationError('期货收益模拟仅支持一日预测标签。')
         payload={'run_id':context.run_id,'iteration_id':context.iteration_id,'settings':settings,'groups':experiment.group_results}
         if self.isolate_recorder or inp.evaluation_criteria.get('isolate_recorder') is True:
             payload['isolate_recorder'] = True
@@ -62,6 +70,8 @@ class QlibEvaluationBackend:
         warnings=['示例行情数据、交易约束及费用假设可能影响结果；不代表实盘表现。','相关性与一次回测不能证明因果。']
         if settings.get('asset_type') == 'future':
             warnings = ['期货研究性收益模拟，不是期货交易回测：未模拟保证金、乘数、逐日结算、换月交易、交易成本和到期。', '每个信号日按预测值选择前 20% 合约，等权平均可获得的 t+1 至 t+2 收盘收益；缺失标签被排除，可能产生样本选择偏差。', '收益按信号日排列，未验证实际可成交性；不得解释为实盘收益。']
+        if horizon == 5:
+            warnings.append('信号 IC 使用五日收益，相邻信号的持有区间会重叠。组合曲线来自逐日换仓策略，不能视为每笔固定持有五日的收益。')
         if settings.get('instrument_limit') and settings['instrument_limit'] <= 50:
             warnings.append('标的数量不超过策略持仓数 50，实验组与对照组可能持有相同股票，回测难以区分因子效果。')
-        return EvaluationOutput(signal_analysis_results={},portfolio_analysis_results={},benchmark_comparison={},evaluation_artifacts=artifacts,metadata={'mode':'FUTURE_RESEARCH_SIMULATION' if settings.get('asset_type') == 'future' else 'QLIB','benchmark':result['benchmark'],'strategy':result['config'],'chart_iteration':context.iteration_id,'method':'期货信号日等权收益研究性模拟，未计交易成本。' if settings.get('asset_type') == 'future' else '累计收益使用复利；风险指标来自 Qlib；交易成本已计入。','label':'t+1 收盘至 t+2 收盘的单日收益','label_expression':'Ref($close, -2)/Ref($close, -1)-1','label_segments':experiment.training_metadata.get('segments',{}),'test_start':settings['test_start'],'test_end':settings['test_end'],'market':settings['market'],'instrument_limit':settings.get('instrument_limit')},warnings=warnings,evaluation_status='COMPLETED',groups=result['groups'])
+        return EvaluationOutput(signal_analysis_results={},portfolio_analysis_results={},benchmark_comparison={},evaluation_artifacts=artifacts,metadata={'mode':'FUTURE_RESEARCH_SIMULATION' if settings.get('asset_type') == 'future' else 'QLIB','benchmark':result['benchmark'],'strategy':result['config'],'chart_iteration':context.iteration_id,'method':'期货信号日等权收益研究性模拟，未计交易成本。' if settings.get('asset_type') == 'future' else '累计收益使用复利；风险指标来自 Qlib；交易成本已计入。','label':label_description(horizon),'label_expression':expected_label,'label_horizon_days':horizon,'sample_fingerprint':experiment.training_metadata.get('sample_fingerprint'),'label_segments':experiment.training_metadata.get('segments',{}),'test_start':settings['test_start'],'test_end':settings['test_end'],'market':settings['market'],'instrument_limit':settings.get('instrument_limit')},warnings=warnings,evaluation_status='COMPLETED',groups=result['groups'])

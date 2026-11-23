@@ -120,6 +120,9 @@ def preparation_preflight(action, params):
     prior = artifact['metadata']['stage_input'].get('context', {}).get('previous_settings')
     settings = merge_experiment_settings(prior or default.model_dump(mode='json'), hypothesis.experiment_settings)
     overrides = params.settings.model_dump(mode='json', exclude_unset=True) if params.settings else {}
+    requested_horizon = hypothesis.experiment_settings.get('label_horizon_days')
+    if requested_horizon and overrides.get('label_horizon_days', requested_horizon) != requested_horizon:
+        raise ResearchError('INCOMPATIBLE_LABEL', f'已确认的研究假设使用 {requested_horizon} 日收益。请先修改研究假设，再改变标签期限。')
     if overrides.get('baseline_factors') is not None:
         raise ResearchError('INVALID_FACTOR_POOL', '请引用因子库中的因子 ID，基准因子定义由系统加载')
     settings = PreparationSettings.model_validate({**settings, **overrides})
@@ -237,7 +240,7 @@ async def run_hypothesis(action, params):
     try:
         output = await LLMHypothesis(gateway(action)).execute(inp, action.context)
     except HypothesisBlockedError as exc:
-        raise ResearchError('HYPOTHESIS_BLOCKED', str(exc)) from None
+        raise ResearchError('HYPOTHESIS_BLOCKED', str(exc), reason=exc.reason) from None
     except DeepSeekError as exc:
         raise ResearchError('MODEL_STAGE_FAILED', str(exc), retryable=True) from None
     checked_hypothesis(output, action.session['market'])

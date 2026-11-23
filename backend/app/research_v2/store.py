@@ -56,7 +56,12 @@ class Records:
     def session(self):
         return self.get('session', self.session_id)
 
+    def was_deleted(self):
+        return self.conn.execute('SELECT 1 FROM deleted_sessions WHERE id=?', (self.session_id,)).fetchone() is not None
+
     def create_session(self, title, market, brief=None, *, approval_mode='manual', maximum_iterations=None):
+        if self.was_deleted():
+            raise ResearchError('SESSION_DELETED', '这项研究已删除，请使用新的请求开始研究。', 410)
         timestamp = now()
         self.put('session', {
             'id': self.session_id, 'title': title, 'market': market, 'status': 'active',
@@ -117,6 +122,8 @@ class SessionStore:
                 seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
                 type TEXT NOT NULL, timestamp TEXT NOT NULL, payload TEXT NOT NULL, related TEXT NOT NULL)''')
             records.conn.execute('CREATE INDEX IF NOT EXISTS session_events ON events (session_id,seq)')
+            # Retain only the original idempotency key so late creation retries cannot restore a deleted study.
+            records.conn.execute('CREATE TABLE IF NOT EXISTS deleted_sessions (id TEXT PRIMARY KEY NOT NULL)')
 
     @contextmanager
     def transaction(self, session_id='', *, write=True):

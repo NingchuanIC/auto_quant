@@ -1,11 +1,18 @@
 import type {ApprovalMode, AssetType, CurvePoint} from './api';
 
 type Data = Record<string, unknown>;
-export type ResearchError = {code: string; message: string; retryable: boolean};
+export type ResearchError = {code: string; message: string; retryable: boolean; reason?: string};
+export type ResearchExampleId = 'momentum' | 'volume' | 'stability';
+export type WorkflowDemo = {
+  session_id: string; source_id: string | null; step: number; total_steps: number;
+  completed_stages: number; stage: string; phase: 'origin' | 'pending' | 'running' | 'completed'; finished: boolean;
+  source_brief?: string | null; example_brief?: string; example_id?: ResearchExampleId;
+};
 export type ResearchSession = {
   id: string; title: string | null; market: AssetType; status: 'active' | 'archived';
   brief: string | null; active_turn: string | null; updated_at: string; holdout_start: string | null;
   approval_mode?: ApprovalMode; maximum_iterations?: number | null;
+  workflow_demo?: WorkflowDemo | null;
   plan: {summary: string; next_question: string; open_questions: string[]} | null;
 };
 export type Proposal = {
@@ -39,8 +46,8 @@ export type ResearchState = {
   artifacts: ResearchArtifact[]; executions: Execution[]; agent_error: ResearchError | null;
   evidence: {id: string; artifact_id: string; kind: string; observations: Data}[];
   activity: {name: string; skill?: string; status: string; turn_id: string}[];
-  messages: {id: string; role: 'user' | 'assistant'; content: string; created_at: string}[];
-  approvals: {id: string; proposal_id: string; version: number; decision: string; created_at: string; feedback: string; source?: ApprovalMode}[];
+  messages: {id: string; turn_id?: string; role: 'user' | 'assistant'; content: string; created_at: string}[];
+  approvals: {id: string; proposal_id: string; version: number; decision: string; created_at: string; feedback: string; source?: ApprovalMode | 'demo'}[];
 };
 
 type ResearchSnapshotResponse = Omit<ResearchState, 'evidence'> & {
@@ -51,6 +58,14 @@ type ResearchSnapshotResponse = Omit<ResearchState, 'evidence'> & {
 const root = '/api/research/sessions';
 const sessionUrl = (id: string) => `${root}/${encodeURIComponent(id)}`;
 
+export class ResearchHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method, ...(body === undefined ? {} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}),
@@ -58,13 +73,20 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
   if (!response.ok) {
     const detail = await response.json().catch(() => null);
     const message = detail?.error?.message ?? detail?.detail?.[0]?.msg;
-    throw new Error(message ?? `请求失败（${response.status}）`);
+    throw new ResearchHttpError(response.status, message ?? `请求失败（${response.status}）`);
   }
   return response.status === 204 ? undefined as T : response.json();
 }
 
 export const researchApi = {
+  openExample: (example: ResearchExampleId, restartOf?: string) =>
+    request<ResearchSession>(`${root}/examples/${example}`, 'POST', restartOf ? {restart_of: restartOf} : undefined),
+  startWorkflowDemo: (sourceId: string | null, restartOf?: string) =>
+    request<WorkflowDemo>('/api/research/workflow-demo', 'POST', {source_id: sourceId, restart_of: restartOf}),
+  advanceWorkflowDemo: (id: string, expectedStep: number) =>
+    request<WorkflowDemo>(`/api/research/workflow-demo/${encodeURIComponent(id)}/advance`, 'POST', {expected_step: expectedStep}),
   list: () => request<ResearchSession[]>(root),
+  deleteSession: (id: string) => request<void>(sessionUrl(id), 'DELETE'),
   modelAccess: () => request<{server_key_configured: boolean}>(`${root}/model-access`),
   create: (hypothesis: string, market: AssetType, deepseek_api_key: string, approval_mode: ApprovalMode,
     maximum_iterations?: number, request_id?: string) =>
@@ -75,8 +97,8 @@ export const researchApi = {
     return {...snapshot, evidence: evidence ?? evidences ?? []};
   },
   status: (id: string, status: ResearchSession['status']) => request(`${sessionUrl(id)}/status/${status}`, 'POST'),
-  message: (id: string, message: string, deepseek_api_key: string) =>
-    request(`${sessionUrl(id)}/messages`, 'POST', {request_id: crypto.randomUUID?.() ?? `turn-${Date.now()}-${Math.random()}`,
+  message: (id: string, message: string, deepseek_api_key: string, request_id: string) =>
+    request(`${sessionUrl(id)}/messages`, 'POST', {request_id,
       message, deepseek_api_key: deepseek_api_key || undefined}),
   cancelTurn: (id: string, turnId: string) => request(`${sessionUrl(id)}/turns/${turnId}/cancel`, 'POST'),
   decide: (id: string, proposal: Proposal, action: 'approve' | 'reject', feedback: string, key: string) =>

@@ -18,7 +18,7 @@ from app.contracts.research import PreparationSettings
 from app.core.config import STATE_ROOT, CHARTS_ROOT, FRONTEND_DIST
 from app.integrations.qlib.feature_catalog import list_available_features
 from app.agent.conversation import ConversationStore
-from app.research_v2.api import router_for
+from app.research_v2.api import demo_router_for, router_for
 from app.research_v2.contracts import ResearchError
 from app.research_v2.runtime import ResearchRuntime
 from app.research_v2.store import SessionStore
@@ -537,7 +537,12 @@ async def close_v2():
     research_runtimes.clear()
 
 
-app.include_router(router_for(lambda request: v2_runtime(v2_username(request)), v2_stream_access))
+def research_runtime_for(request):
+    return v2_runtime(v2_username(request))
+
+
+app.include_router(router_for(research_runtime_for, v2_stream_access))
+app.include_router(demo_router_for(research_runtime_for))
 
 # A built frontend can be served by the same local process; API routes above take precedence.
 frontend_dist = FRONTEND_DIST

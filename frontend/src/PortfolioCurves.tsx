@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react';
 import {CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
 import type {CurvePoint} from './api';
 import {researchApi} from './researchApi';
+import {curveStyle} from './theme';
 
 export default function PortfolioCurves({id, artifactId}: {id: string; artifactId: string}) {
   const [series, setSeries] = useState<Record<string, CurvePoint[]>>({});
@@ -29,12 +30,12 @@ export default function PortfolioCurves({id, artifactId}: {id: string; artifactI
     </select>
   </figcaption><ResponsiveContainer width="100%" height={240}>
     <LineChart data={[...dates.values()].sort((a, b) => String(a.date).localeCompare(String(b.date)))}>
-      <CartesianGrid stroke="#e6e9ee" strokeDasharray="2 3" />
+      <CartesianGrid stroke="#e3e3e3" strokeDasharray="2 3" />
       <XAxis dataKey="date" minTickGap={48} tick={{fontSize: 11}} />
       <YAxis tickFormatter={x => `${(x * 100).toFixed(1)}%`} width={60} tick={{fontSize: 11}} />
-      <Tooltip formatter={x => `${(Number(x) * 100).toFixed(3)}%`} /><Legend />
-      <Line dataKey="control" name="对照组" stroke="#647b9d" dot={false} isAnimationActive={false} />
-      <Line dataKey="experiment" name="实验组" stroke="#12655a" dot={false} isAnimationActive={false} />
+      <Tooltip formatter={x => `${(Number(x) * 100).toFixed(3)}%`} /><Legend iconType="plainline" iconSize={22} />
+      <Line dataKey="control" name="对照组" {...curveStyle.control} dot={false} isAnimationActive={false} />
+      <Line dataKey="experiment" name="实验组" {...curveStyle.experiment} dot={false} isAnimationActive={false} />
     </LineChart>
   </ResponsiveContainer></figure>;
 }

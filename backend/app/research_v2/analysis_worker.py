@@ -131,8 +131,8 @@ def volatility_regimes(frame, payload):
 
 
 def analyze(payload):
-    import hashlib
     import pandas as pd
+    from app.integrations.qlib.labels import label_fingerprint
 
     frame = load_predictions(payload['experiment'])
     dates = frame.index.get_level_values('datetime')
@@ -141,7 +141,7 @@ def analyze(payload):
         if dates.min() < pd.Timestamp(window['start']) or dates.max() > pd.Timestamp(window['end']):
             raise ValueError('Recorder 预测超出已批准的验证区间')
         return {'rows': len(frame), 'instruments': frame.index.get_level_values('instrument').nunique(),
-                'sample_fingerprint': hashlib.sha256(pd.util.hash_pandas_object(frame.label).values.tobytes()).hexdigest()}
+                'sample_fingerprint': label_fingerprint(frame.label, payload['experiment']['training_metadata']['settings'].get('label_horizon_days', 1))}
     window = payload['window']
     frame = frame[(dates >= pd.Timestamp(window['start'])) & (dates <= pd.Timestamp(window['end']))]
     result = {'window': window, 'overall': measure(frame)}

@@ -1,0 +1,77 @@
+.research-note {
+  border-block-start: 2px solid var(--aq-strong);
+  color: var(--aq-ink);
+  overflow-wrap: anywhere;
+}
+
+.research-note-heading {
+  padding-block: 10px 9px;
+  border-block-end: 1px solid var(--aq-line);
+}
+
+.research-note-heading h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.research-note-heading .anticon { color: var(--aq-quiet); }
+
+.research-note-source figcaption,
+.research-note-holdout {
+  color: var(--aq-quiet);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.research-note-source {
+  margin: 0;
+  padding-block: clamp(14px, 5cqw, 23px) 17px;
+}
+
+.research-note-source blockquote {
+  margin: 0;
+  max-width: 40em;
+  font-family: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", SimSun, Georgia, serif;
+  font-size: clamp(17px, 5.5cqw, 22px);
+  line-height: 1.75;
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+
+.research-note-source figcaption { margin-top: 13px; }
+.research-note time { font-variant-numeric: tabular-nums; }
+
+.research-note-plan {
+  display: grid;
+  gap: 10px;
+  padding-block: 14px;
+  border-block-start: 1px solid var(--aq-line);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--aq-body);
+}
+
+.research-note-plan h3 { color: var(--aq-ink); font-size: 14px; font-weight: 650; }
+.research-note-plan h4 { color: var(--aq-quiet); font-size: 12px; font-weight: 600; margin-bottom: 3px; }
+.research-note-plan p { white-space: pre-wrap; }
+.research-note-plan ul { margin: 0; padding-inline-start: 1.25em; list-style: disc; }
+.research-note-plan li + li { margin-top: 4px; }
+.research-note-holdout { border-block-start: 1px solid var(--aq-line); padding-top: 10px; }
+.research-note-empty { padding-block: 17px; color: var(--aq-quiet); font-size: 13px; line-height: 1.7; }
+
+.research-records {
+  margin-top: 18px;
+  border-block-start: 1px solid var(--aq-line);
+  font-size: 12px;
+  color: var(--aq-quiet);
+}
+
+.research-records > summary { padding-block: 10px; font-weight: 570; }
+.research-records summary { cursor: pointer; overflow-wrap: anywhere; }
+.research-records > section { padding-block: 4px 10px; }
+.research-records h3 { color: var(--aq-strong); font-size: 12px; font-weight: 650; margin-bottom: 5px; }
+.research-records li + li { margin-top: 3px; }
+.research-records section details > summary { padding-block: 4px; }
