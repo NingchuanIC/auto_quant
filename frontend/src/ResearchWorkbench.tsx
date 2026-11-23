@@ -654,7 +654,7 @@ export default function ResearchWorkbench() {
         onRetry={history.refresh} onDelete={deleteResearch} onConfigure={() => setKeyDialog(true)} onNew={newResearch} owner={owner} onLogout={logout} />
       <div className="shell-main" ref={content}>
         <div className="new-research-route" hidden={!home}>
-          <NewResearch key={draftId} {...access} onCreated={created} onDemo={() => openDemo()} onOpenExample={openExample} />
+          <NewResearch key={draftId} {...access} onCreated={created} onDemo={() => openDemo()} />
         </div>
         <Suspense fallback={<p className="route-status">正在加载…</p>}>
           {demoEntry ? <DemoEntrance sourceId={sourceId} restartOf={query.get('restart') || undefined} onReady={showDemo} onExit={() => exitDemo(sourceId)} /> :

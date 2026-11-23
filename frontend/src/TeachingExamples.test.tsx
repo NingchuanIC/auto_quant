@@ -6,11 +6,41 @@ import type {ResearchExampleId, ResearchSession} from './researchApi';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
 
-const examples = [
-  ['momentum', '价格动量'], ['volume', '成交量变化'], ['stability', '波动与风险'],
-] as const;
+test('fills three distinct editable hypotheses and submits the chosen draft only on start', async () => {
+  const writes: {url: string; body: Record<string, unknown>}[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      writes.push({url, body: JSON.parse(String(init.body))});
+      return {ok: false, status: 503, json: async () => ({error: {message: '测试提交'}})};
+    }
+    const data = url.endsWith('/model-access') ? {server_key_configured: true} : url.endsWith('/sessions') ? [] : {};
+    return {ok: true, status: 200, json: async () => data};
+  }));
+  render(<ResearchWorkbench />);
+  const draft = screen.getByRole('textbox', {name: '研究假设'}) as HTMLTextAreaElement;
+  const values = new Set<string>();
+  for (const name of ['价格动量', '成交量变化', '波动与风险']) {
+    fireEvent.click(screen.getByRole('button', {name: `填入${name}假设`}));
+    expect(draft.value).toContain('股票');
+    expect(document.activeElement).toBe(draft);
+    values.add(draft.value);
+  }
+  expect(values.size).toBe(3);
+  fireEvent.click(screen.getByRole('button', {name: '研究市场：股票'}));
+  fireEvent.click(await screen.findByRole('menuitem', {name: '期货'}));
+  fireEvent.click(screen.getByRole('button', {name: '填入成交量变化假设'}));
+  expect(draft.value).toContain('期货品种');
+  const edited = draft.value + ' 请分年份比较。';
+  fireEvent.change(draft, {target: {value: edited}});
+  expect(writes).toEqual([]);
+  expect(window.location.hash).toBe('');
+  fireEvent.click(await screen.findByRole('button', {name: '开始研究'}));
+  await screen.findByRole('alert');
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({url: '/api/research/sessions', body: {hypothesis: edited, market: 'future', approval_mode: 'manual'}});
+});
 
-function serve(example: ResearchExampleId, firstAttempt?: Promise<void>, failOnce = false) {
+function serve(example: ResearchExampleId) {
   const title = '股票示例研究';
   const history: ResearchSession[] = [];
   let nextId = 1;
@@ -24,8 +54,6 @@ function serve(example: ResearchExampleId, firstAttempt?: Promise<void>, failOnc
     if (init?.method === 'POST') {
       writes.push({url, body: init.body as string | undefined});
       if (url !== endpoint + '/examples/' + example) throw Error('错误的示例接口');
-      if (writes.length === 1 && firstAttempt) await firstAttempt;
-      if (writes.length === 1 && failOnce) return json({error: {message: '示例服务暂时不可用'}}, 503);
       if (history.length && !init.body) return json(history[0], 201);
       const id = 'example-' + nextId++;
       const session: ResearchSession = {id, title, market: 'stock', status: 'active', active_turn: null,
@@ -42,44 +70,18 @@ function serve(example: ResearchExampleId, firstAttempt?: Promise<void>, failOnc
       messages: [], evidence: [], activity: [], agent_error: null});
     return json({}, 404);
   }));
-  return {writes, title};
+  return {writes, title, openSaved: () => fetch(endpoint + '/examples/' + example, {method: 'POST'})};
 }
 
-test.each(examples)('launches the %s teaching example into a persistent research URL without credentials', async (id, name) => {
-  const {writes, title} = serve(id);
+test('can reopen and restart a previously saved teaching example', async () => {
+  const {writes, title, openSaved} = serve('volume');
+  await openSaved();
+  window.location.hash = '#research/example-1';
   render(<ResearchWorkbench />);
-  const card = screen.getByRole('button', {name: '运行' + name + '示例'});
-  const draft = screen.getByRole('textbox', {name: '研究假设'});
-  fireEvent.change(draft, {target: {value: '保留我的问题'}});
-  fireEvent.click(card);
   const main = await screen.findByRole('main', {name: ''});
   await within(main).findByRole('heading', {name: title});
-  expect(window.location.hash).toBe('#research/example-1');
-  expect(writes).toEqual([{url: '/api/research/sessions/examples/' + id, body: undefined}]);
   expect(within(main).getByText('教学模拟数据')).toBeTruthy();
-  expect(await within(screen.getByRole('region', {name: '研究记录'})).findByRole('link', {name: title})).toBeTruthy();
   fireEvent.click(within(main).getByRole('button', {name: '重新演示'}));
   await waitFor(() => expect(window.location.hash).toBe('#research/example-2'));
   expect(JSON.parse(writes[1].body!)).toEqual({restart_of: 'example-1'});
-  fireEvent.click(screen.getByRole('button', {name: '退出演示'}));
-  await screen.findByRole('heading', {name: '新建研究'});
-  expect((screen.getByRole('textbox', {name: '研究假设'}) as HTMLTextAreaElement).value).toBe('保留我的问题');
-});
-
-test('keeps the stock examples clearly labelled in the futures view, blocks repeated clicks and lets the user retry', async () => {
-  let release!: () => void;
-  const {writes, title} = serve('volume', new Promise<void>(resolve => {release = resolve;}), true);
-  render(<ResearchWorkbench />);
-  fireEvent.click(screen.getByRole('button', {name: '研究市场：股票'}));
-  fireEvent.click(await screen.findByRole('menuitem', {name: '期货'}));
-  const area = screen.getByRole('region', {name: '运行股票示例'});
-  expect(within(area).getByText('教学模拟数据')).toBeTruthy();
-  const card = within(area).getByRole('button', {name:'运行成交量变化示例'}) as HTMLButtonElement;
-  fireEvent.click(card); fireEvent.click(card);
-  expect(card.disabled).toBe(true); expect(writes.length).toBe(1);
-  release();
-  expect((await screen.findByRole('alert')).textContent).toContain('示例服务暂时不可用');
-  fireEvent.click(card);
-  await screen.findByRole('heading', {name:title});
-  expect(writes.length).toBe(2);
 });
