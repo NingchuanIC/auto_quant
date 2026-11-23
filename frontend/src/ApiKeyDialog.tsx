@@ -22,10 +22,10 @@ export function ApiKeyDialog({open, value, onSave, onClear, onClose}: Props) {
 
   return <Modal open={open} centered width={450} destroyOnHidden onCancel={onClose}
     title={<span className="key-dialog-title"><KeyOutlined /> DeepSeek API Key</span>}
-    footer={<div className="key-dialog-actions">
+    footer={<>
       <Button disabled={!value} onClick={() => { onClear(); setDraft(''); }}>清除已缓存 Key</Button>
       <Button type="primary" disabled={!draft.trim()} onClick={save}>保存到当前标签页</Button>
-    </div>}>
+    </>}>
     <p className="key-dialog-help">密钥保存在当前标签页，刷新后仍可使用。关闭标签页或手动清除后，需要重新配置。</p>
     <label className="key-dialog-label" htmlFor="api-key-dialog-input">API Key</label>
     <Input id="api-key-dialog-input" autoFocus type="password" autoComplete="off" value={draft}

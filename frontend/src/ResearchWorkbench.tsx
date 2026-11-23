@@ -498,8 +498,10 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
           proposal={proposal} apiKey={apiKey} busy={busy} mutate={mutate} onDiscuss={openConversation}
           demoActions={demo && <>
             <p className="v2-demo-approval-note">{playback.playing ? '演示会自动批准这一步，你也可以现在批准或暂停。' : '演示已暂停。批准这一步后，将显示模拟执行过程。'}</p>
-            <Button type="primary" disabled={playback.advancing} onClick={() => void playback.advance()}>批准并运行（演示）</Button>
-            <Button onClick={() => playback.pause(playback.playing)}>{playback.playing ? '暂停演示' : '继续演示'}</Button>
+            <div className="v2-demo-approval-buttons">
+              <Button type="primary" disabled={playback.advancing} onClick={() => void playback.advance()}>批准并运行（演示）</Button>
+              <Button onClick={() => playback.pause(playback.playing)}>{playback.playing ? '暂停演示' : '继续演示'}</Button>
+            </div>
             {playback.error && <p role="alert">{playback.error}</p>}
           </>} />)}
       </div>
@@ -646,7 +648,7 @@ export default function ResearchWorkbench() {
     void fetch('/api/session', {method: 'DELETE'}).then(() => window.location.assign('/'));
   }
 
-  return <ConfigProvider locale={zhCN} theme={workbenchTheme} button={{autoInsertSpace: false}}>
+  return <ConfigProvider locale={zhCN} theme={workbenchTheme} modal={{classNames: {footer: 'workbench-dialog-actions'}}} button={{autoInsertSpace: false}}>
     <div className="v2 research-shell">
       <ResearchSidebar hash={baseHash === '#demo' ? '#' : baseHash} sessions={history.sessions} loading={history.loading} error={history.error}
         onRetry={history.refresh} onDelete={deleteResearch} onConfigure={() => setKeyDialog(true)} onNew={newResearch} owner={owner} onLogout={logout} />

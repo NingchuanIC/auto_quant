@@ -177,7 +177,8 @@ async def test_instrument_list_is_checked_as_global_requirement(monkeypatch, tmp
     h.data_requirements[0].description = '未来 5 日收益'
     out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)
     assert out.status == 'FAILED' and out.requirements[0].status == 'MISSING'
-    assert '不支持五日' in out.requirements[0].detail
+    assert '已选口径不一致' in out.requirements[0].detail
+    assert 't+1 收盘至 t+2 收盘的单日收益' in out.requirements[0].detail
 
     h.data_requirements = [DataRequirement(name='future_return_1d', description='默认未来收益标签：t+1收盘至t+2收盘的单日收益，仅用于标签而非t时点特征；其他持有期未指定，当前系统不支持五日标签。', frequency='day', source='由$close派生')]
     out = await QlibPreparationBackend(data_dir=tmp_path).prepare(PreparationInput(hypothesis=h, settings=stock_settings), ctx)

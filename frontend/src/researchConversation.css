@@ -36,6 +36,8 @@
 }
 
 .v2-message {
+  /* Keep the visually hidden timestamp inside the scrolling message. */
+  position: relative;
   min-width: 0;
   padding: 0;
   border: 0;

@@ -104,7 +104,7 @@
 .modal-close{width:30px;height:30px;border:0;background:var(--aq-paper);color:var(--aq-body);border-radius:7px;font-size:21px;line-height:1}
 .modal-description,.api-key-dialog>p{margin:12px 0 0;color:var(--aq-quiet);font-size:12px;line-height:1.6}
 .modal-body{min-height:0;overflow-y:auto;overflow-x:hidden;margin:16px -8px 0;padding:0 8px}
-.modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px;padding-top:14px;border-top:1px solid var(--aq-line)}
+.modal-actions{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:9px;margin-top:18px;padding-top:14px;border-top:1px solid var(--aq-line)}
 .modal-actions button{padding:9px 13px;border-radius:7px;font-size:12px;font-weight:600}
 .chat-editor .baseline-picker{margin:0;padding:0;border:0;box-shadow:none}
 .chat-editor .chat-settings-form{margin:0}
