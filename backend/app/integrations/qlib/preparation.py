@@ -61,11 +61,16 @@ def metadata_kind(value: str) -> str | None:
         if any(part in INSTRUMENT_ALIASES for part in parts) and any(part in CALENDAR_ALIASES for part in parts): return 'instruments_and_calendar'
     return None
 
+def named_return_days(value: str) -> str | None:
+    match = re.fullmatch(r'future_(?:return_([0-9]+)d|([0-9]+)d_return)', value)
+    return (match[1] or match[2]) if match else None
+
+
 def label_base(name: str) -> str | None:
     """Recognize an exact label name, optionally followed by a parenthesized qualifier."""
     value = unicodedata.normalize('NFKC', name).strip().lower()
     if value in ('forward_return_t1_t2', 'forward_return_t1_t6'): return 'forward return label'
-    if re.fullmatch(r'future_return_\d+d', value): return 'future return label'
+    if named_return_days(value) is not None: return 'future return label'
     if value in LABEL_ALIASES: return value
     match = re.fullmatch(r'([^()]+)\(([^()]+)\)', value)
     if not match or match.group(1).strip() not in LABEL_ALIASES: return None
@@ -80,9 +85,9 @@ def label_matches_horizon(name: str, description: str, horizon_days: int) -> boo
     if not base or horizon_days not in (1, 5):
         return False
     name = unicodedata.normalize('NFKC', name).strip().lower()
-    named = re.fullmatch(r'future_return_(\d+)d', name)
-    if named:
-        if int(named.group(1)) != horizon_days:
+    named_days = named_return_days(name)
+    if named_days is not None:
+        if named_days.lstrip('0') != str(horizon_days):
             return False
         name = base
     if name.startswith('forward_return_t1_t'):

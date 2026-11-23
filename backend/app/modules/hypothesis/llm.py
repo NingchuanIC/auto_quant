@@ -61,7 +61,7 @@ def requests_weekly_return(text: str) -> bool:
     compact = re.sub(r'\s+', '', text)
     if re.search(r'不要|不看|改为|改成|而非|或者|改用|不再|放弃|次日收益|单日收益|[一1]个交易日的?收益', compact):
         return False
-    return bool(re.search(r'(?:(?:接下来|未来|随后|之后)(?:的)?(?:[一1]周|[五5]个交易日)|下周)(?:的)?(?:累计|平均|持有期)?收益', compact))
+    return bool(re.search(r'(?:(?:接下来|未来|随后|之后)(?:的)?(?:[一1]周|[五5]个交易日)|下周)(?:的)?(?:(?:累计|平均|持有期)?收益|出现亏损时[，,]?平均跌幅)', compact))
 
 
 def check_return_direction(expression: str, source_text: str) -> None:
@@ -147,11 +147,17 @@ class LLMHypothesis(HypothesisModule):
             'reason 可选 unsupported_operator、unsupported_feature、unsupported_label、unclear_hypothesis。'
             'detail 须指明缺失字段、算子、标签或待确认条件。可用白名单内算子等价展开的复杂逻辑必须翻译，不能仅因为复杂而拒绝。'
             '序列取负写 Mul(-1,X)；负数常量可直接写 -1。')
+        request.system_prompt += '\n在 data_requirements 中将目标统一命名为「未来收益标签」，在 description 中写明持有期和收盘价区间。'
         for attempt in range(3 if require_executable else 1):
             response = await self.gateway.generate(request)
             try:
                 if 'blocked' in response.response:
                     blocked = BlockedHypothesis.model_validate(response.response).blocked
+                    if (attempt == 0 and blocked.reason == 'unsupported_operator'
+                            and re.search(r'前\s*\d+%|五分之一|分组', source_text)
+                            and re.search(r'横截面|截面排名|跨股票', blocked.detail)):
+                        raise ValueError('请分别核对单个标的的原始分数与同日分组的比较规则。若单标的信号可计算，'
+                                         '生成该表达式并保留评价条件；若信号本身必须使用不支持的算子，仍返回 blocked。')
                     raise HypothesisBlockedError(blocked.detail, blocked.reason)
                 parsed = ParsedHypothesis.model_validate(response.response)
                 if require_executable:

@@ -50,6 +50,10 @@ async def generate_report(gateway, inp: ReportInput, context) -> ReportOutput:
     system = (skill + '\n使用中文。仅返回 JSON，字段为 summary、findings、limitations。'
               'findings 中每项只有 metric 和 interpretation。metric 必须是输入中实际存在且有值的指标键，不能重复。'
               'interpretation 和 summary 描述方向与意义，报告系统会填入原始数值。')
+    valid_metrics = sorted(key for key in inp.control.keys() | inp.experiment.keys()
+                           if inp.control.get(key) is not None or inp.experiment.get(key) is not None)
+    system += ('\n只输出符合此 JSON Schema 的对象：' + json.dumps(ReportDraft.model_json_schema(), ensure_ascii=False)
+               + '\nmetric 请逐字选用以下键：' + ', '.join(valid_metrics))
     for _ in range(2):
         request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name='report',
                              model='deepseek-flash', system_prompt=system,
@@ -57,14 +61,22 @@ async def generate_report(gateway, inp: ReportInput, context) -> ReportOutput:
         response = await gateway.generate(request)
         try:
             report = ReportDraft.model_validate(response.response)
-            keys = {item.metric for item in report.findings}
-            if len(keys) != len(report.findings) or any(inp.control.get(key) is None and inp.experiment.get(key) is None for key in keys):
-                raise ValueError('invalid or duplicate metric')
-        except (ValidationError, ValueError):
-            system += '\n上次输出不符合格式或引用了无值、重复的指标；请严格使用本次证据中的键。'
+            keys = [item.metric for item in report.findings]
+            if set(keys) - set(valid_metrics):
+                raise ValueError('findings.metric 含有未提供有效数值的指标，请使用列出的指标键。')
+            if len(set(keys)) != len(keys):
+                raise ValueError('findings.metric 重复，请把同一指标的解读合并为一条。')
+        except ValidationError as exc:
+            detail = '、'.join(f"{'.'.join(map(str, err['loc']))} {err['msg']}"
+                              for err in exc.errors(include_input=False)[:5])
+            system += f'\n上次输出未通过格式校验，请修正这些字段：{detail}'
+            continue
+        except ValueError as exc:
+            detail = str(exc)
+            system += f'\n上次输出未通过指标校验：{detail}'
             continue
         findings = [Finding(**item.model_dump(), control=inp.control.get(item.metric),
                             experiment=inp.experiment.get(item.metric)) for item in report.findings]
         return ReportOutput(evaluation_id=inp.evaluation_id, test_window=inp.test_window, summary=report.summary,
                             findings=findings, limitations=report.limitations, evaluation_warnings=inp.warnings)
-    raise ResearchError('REPORT_VALIDATION_FAILED', '报告没有返回可关联到本轮评估的有效指标，请重试。', retryable=True)
+    raise ResearchError('REPORT_VALIDATION_FAILED', f'报告校验失败：{detail} 请重试。', retryable=True)

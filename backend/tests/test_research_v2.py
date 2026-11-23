@@ -257,17 +257,19 @@ async def test_analysis_report_uses_only_the_evaluation_numbers():
     from app.contracts.base import ExecutionContext
     from app.research_v2.report import ReportInput, generate_report
 
-    class Gateway:
-        def __init__(self):
-            self.metrics = iter(('fabricated', 'rank_ic'))
+    seen = []
 
+    class Gateway:
         async def generate(self, request):
+            seen.append(request.system_prompt)
+            key = 'fabricated' if len(seen) == 1 else 'rank_ic'
             return SimpleNamespace(response={'summary': '两组信号方向不同。', 'limitations': ['单次回测'],
-                                             'findings': [{'metric': next(self.metrics), 'interpretation': '实验组较高。'}]})
+                                             'findings': [{'metric': key, 'interpretation': '实验组较高。'}]})
 
     inp = ReportInput(evaluation_id='evaluation', market='stock', test_window='2018-07-02 至 2018-08-31',
                       control={'rank_ic': -0.02}, experiment={'rank_ic': 0.01}, warnings=['示例行情'])
     output = await generate_report(Gateway(), inp, ExecutionContext(run_id='report', iteration_id='iteration-1', correlation_id='test'))
+    assert len(seen) == 2 and 'rank_ic' in seen[0] and 'findings.metric' in seen[1]
     assert output.evaluation_id == 'evaluation' and output.evaluation_warnings == ['示例行情']
     finding, = output.findings
     assert (finding.metric, finding.control, finding.experiment) == ('rank_ic', -0.02, 0.01)
@@ -470,3 +472,26 @@ async def test_event_stream_resumes_after_cursor_without_replaying_execution(tmp
     assert second['type'] == 'node.created'
     assert runtime.approve(session_id, proposal['id'], decision)['id'] == execution['id']
     assert len(store.snapshot(session_id)['executions']) == 1
+
+
+@pytest.mark.asyncio
+async def test_report_schema_retry_identifies_the_invalid_field_and_keeps_raw_values_private():
+    from types import SimpleNamespace
+    from app.contracts.base import ExecutionContext
+    from app.research_v2.contracts import ResearchError
+    from app.research_v2.report import ReportInput, generate_report
+
+    seen = []
+
+    class Gateway:
+        async def generate(self, request):
+            seen.append(request.system_prompt)
+            return SimpleNamespace(response={'summary': 'x' * 501, 'limitations': ['单次回测'],
+                                             'findings': [{'metric': 'ic', 'interpretation': '方向一致。'}]})
+
+    inp = ReportInput(evaluation_id='e', market='stock', test_window='2018', control={'ic': 0.1},
+                      experiment={'ic': 0.2}, warnings=[])
+    with pytest.raises(ResearchError, match='summary') as exc:
+        await generate_report(Gateway(), inp, ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+    assert exc.value.code == 'REPORT_VALIDATION_FAILED'
+    assert len(seen) == 2 and 'summary' in seen[1] and 'x' * 501 not in seen[1]

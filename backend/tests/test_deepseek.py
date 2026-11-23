@@ -261,6 +261,52 @@ async def test_settings_parser_rechecks_an_asset_type_mistaken_for_an_unsupporte
     assert result['experiment_settings'] == {'market': 'test250', 'instrument_limit': 80}
 
 
+@pytest.mark.parametrize(('text', 'weekly'), [
+    ('过去 10 个交易日涨幅排名前 20% 的股票，未来 5 个交易日的平均收益是否高于其余股票？', True),
+    ('当日成交量超过此前 20 个交易日均量两倍的股票，未来 5 个交易日的平均收益是否高于其余股票？', True),
+    ('按过去 20 个交易日的日收益率标准差分组，波动最低的五分之一股票，在未来 5 个交易日出现亏损时，平均跌幅是否小于其余股票？', True),
+    ('按过去 5 个交易日的波动分组，未来 1 个交易日出现亏损时，平均跌幅是否更小？', False),
+    ('不要比较未来 5 个交易日的平均收益，改为一天。', False),
+])
+def test_homepage_templates_keep_the_forward_horizon_separate_from_the_lookback(text, weekly):
+    from app.modules.hypothesis.llm import requests_weekly_return
+    assert requests_weekly_return(text) is weekly
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('can_compute', [True, False])
+async def test_cross_section_grouping_rechecks_signal_and_preserves_genuine_blockers(can_compute):
+    from copy import deepcopy
+    from types import SimpleNamespace
+    from app.modules.hypothesis.llm import HypothesisBlockedError
+
+    question = '过去 10 个交易日涨幅排名前 20% 的股票，未来 5 个交易日的平均收益是否高于其余股票？'
+    blocked = {'blocked': {'reason': 'unsupported_operator', 'detail': '横截面排名无法作为单标的表达式计算'}}
+    seen = []
+
+    class Gateway:
+        async def generate(self, request):
+            seen.append(request.system_prompt)
+            if len(seen) == 1 or not can_compute:
+                return SimpleNamespace(response=blocked)
+            answer = deepcopy(EXAMPLE)
+            answer['factor_specifications'][0].update(
+                expression_type='qlib', implementation_type='QLIB_EXPRESSION', qlib_expression='$close/Ref($close,10)-1')
+            answer['label_horizon_days'] = 5
+            return SimpleNamespace(response=answer)
+
+    inp = HypothesisInput(research_request=question, iteration_id='i')
+    operation = LLMHypothesis(Gateway()).execute(inp, ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+    if can_compute:
+        result = await operation
+        assert result.factor_specifications[0].qlib_expression == '$close/Ref($close,10)-1'
+        assert result.experiment_settings['label_horizon_days'] == 5
+    else:
+        with pytest.raises(HypothesisBlockedError, match='横截面排名'):
+            await operation
+    assert len(seen) == 2 and '分别核对' in seen[1]
+
+
 @pytest.mark.asyncio
 async def test_weekly_momentum_recovery_uses_original_question_and_correct_target():
     from copy import deepcopy

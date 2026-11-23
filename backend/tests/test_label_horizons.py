@@ -40,6 +40,14 @@ def test_horizons_are_explicit_and_old_frozen_settings_keep_their_original_shape
     assert [o['label_horizon_days'] for o in inspect_dataset('future')['label_options']] == [1]
 
 
+def test_saved_five_day_return_alias_respects_horizon_and_price_timing():
+    description = '未来 5 日收益标签，由未来收盘价派生，仅用于评价，不进入当前特征；按 t+1 收盘至 t+6 收盘计算。'
+    assert label_matches_horizon('future_5d_return', description, 5)
+    assert not label_matches_horizon('future_5d_return', '', 1)
+    assert not label_matches_horizon('future_5d_return', description.replace('t+6', 't+5'), 5)
+    assert not label_matches_horizon('past_5d_return', description, 5)
+
+
 @pytest.mark.parametrize('horizon', [1, 5])
 def test_native_qlib_label_on_known_prices_and_boundaries_of_all_three_splits(monkeypatch, horizon):
     from qlib.config import C
