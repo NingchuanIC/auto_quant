@@ -31,7 +31,7 @@ test('keeps retries separate, switches comparison baseline and opens the exact a
   expect(within(dialog).getAllByText('查看评估')).toHaveLength(3);
   expect(within(dialog).getByText('Δ +2.00 个百分点')).toBeTruthy();
   expect(within(dialog).getByText('测试终点不同')).toBeTruthy();
-  fireEvent.change(within(dialog).getByRole('combobox'),{target:{value:'retry'}});
+  fireEvent.change(within(dialog).getByRole('combobox',{name:'比较基准'}),{target:{value:'retry'}});
   expect(within(dialog).getByText('Δ -2.00 个百分点')).toBeTruthy();
   fireEvent.click(within(dialog).getAllByText('查看评估')[1]);
   expect(inspect).toHaveBeenCalledWith('node-retry');

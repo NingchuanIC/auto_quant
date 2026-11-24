@@ -23,3 +23,5 @@
 .trend-plot text {font:11px system-ui;fill:#4a6271}
 .trend-legend {display:flex;gap:18px;margin-bottom:8px;font-size:13px;font-weight:600}
 .assessment-trends>small {display:block;margin-top:8px;color:#516775}
+
+.trend-picker{display:flex;align-items:center;gap:10px;font-weight:600;margin:0 0 12px}.trend-picker select{border:1px solid #bdd2d2;border-radius:6px;padding:5px 10px;color:#174c49;background:white}.trend-plot svg{height:auto;max-height:245px}
