@@ -1,4 +1,5 @@
 import type {ApprovalMode, AssetType, CurvePoint} from './api';
+import type {MeasurementEstimate} from './Measurement';
 
 type Data = Record<string, unknown>;
 export type ResearchError = {code: string; message: string; retryable: boolean; reason?: string};
@@ -8,11 +9,39 @@ export type WorkflowDemo = {
   completed_stages: number; stage: string; phase: 'origin' | 'pending' | 'running' | 'completed'; finished: boolean;
   source_brief?: string | null; example_brief?: string; example_id?: ResearchExampleId;
 };
+export type ActivityStatus = 'planning' | 'pending_review' | 'queued' | 'running' | 'blocked' | 'idle' | 'archived' | 'concluded';
+export type CriterionReceipt = {
+  criterion_id: string; evidence_id: string; iteration: number | null; kind: 'success' | 'failure'; index: number;
+  text: string; source_sha256: string; status: CriterionStatus;
+  author_status: CriterionStatus; independent_status: CriterionStatus;
+  stop_scope: 'none' | 'line' | 'study' | 'as_written' | 'undetermined';
+  evidence_refs: string[]; independent_evidence_refs: string[];
+  observations: CriterionObservation[]; independent_observations: CriterionObservation[];
+  verification_issues?: Partial<Record<'assessor' | 'verifier', {code: string; message: string}>>;
+  logic?: {operator: 'and' | 'or'; premise: string; consequence: string; atoms: CriterionAtom[]};
+};
+export type CriterionObservation = {evidence_id: string; path: string; value: unknown};
+export type CriterionStatus = 'met' | 'not_met' | 'undetermined';
+export type CriterionAtom = {
+  atom_id: string; text: string; status: CriterionStatus; assessor_status: CriterionStatus; verifier_status: CriterionStatus;
+  method: 'numeric_threshold' | 'paired_reading' | 'unresolved';
+  observations: CriterionObservation[]; independent_observations: CriterionObservation[];
+  comparison?: {op: 'lt' | 'le' | 'gt' | 'ge' | 'eq'; threshold: number; unit: string};
+};
+export type CriterionCheck = {criteria: CriterionReceipt[]; stop_refs: string[]};
+export type ResearchConclusion = {
+  outcome: 'supported' | 'contradicted' | 'mixed' | 'inconclusive'; answer: string; stop_reason: string;
+  evidence_refs: string[]; limitations: string[]; turn_id: string; created_at: string;
+  validation?: {measurement_check: {comparisons: (MeasurementEstimate & {evidence_id: string})[]} | null;
+    criterion_check?: CriterionCheck | null};
+};
 export type ResearchSession = {
+  activity_status?: ActivityStatus; latest_stage_title?: string | null;
   id: string; title: string | null; market: AssetType; status: 'active' | 'archived';
   brief: string | null; active_turn: string | null; updated_at: string; holdout_start: string | null;
-  approval_mode?: ApprovalMode; maximum_iterations?: number | null;
+  approval_mode?: ApprovalMode; maximum_iterations?: number | null; research_preferences?: string;
   workflow_demo?: WorkflowDemo | null;
+  conclusion?: ResearchConclusion | null;
   plan: {summary: string; next_question: string; open_questions: string[]} | null;
 };
 export type Proposal = {
@@ -26,7 +55,7 @@ export type Proposal = {
 export type ResearchNode = {
   id: string; title: string; status: string; capability_id: string; execution_id: string; proposal_id: string;
   input_artifact_ids: string[]; output_artifact_ids: string[]; parent_node_ids: string[];
-  updated_at: string; branch_ended?: boolean;
+  updated_at: string; created_at?: string; branch_ended?: boolean;
   iteration?: number | null;
 };
 export type ResearchArtifact = {
@@ -43,6 +72,9 @@ export type ResearchEvent = {sequence: number; type: string; timestamp: string; 
 export type ResearchState = {
   session: ResearchSession; cursor: number; nodes: ResearchNode[]; proposals: Proposal[];
   proposal_history?: Proposal[];
+  conclusion_versions?: (ResearchConclusion & {version: number})[];
+  conclusion_revision?: {status: string; error: ResearchError | null} | null;
+  retryable_event_turn_id?: string | null;
   artifacts: ResearchArtifact[]; executions: Execution[]; agent_error: ResearchError | null;
   evidence: {id: string; artifact_id: string; kind: string; observations: Data}[];
   activity: {name: string; skill?: string; status: string; turn_id: string}[];
@@ -57,6 +89,7 @@ type ResearchSnapshotResponse = Omit<ResearchState, 'evidence'> & {
 
 const root = '/api/research/sessions';
 const sessionUrl = (id: string) => `${root}/${encodeURIComponent(id)}`;
+export const artifactSeriesUrl = (id: string, artifactId: string) => `${sessionUrl(id)}/artifacts/${encodeURIComponent(artifactId)}/series`;
 
 export class ResearchHttpError extends Error {
   readonly status: number;
@@ -78,7 +111,13 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
   return response.status === 204 ? undefined as T : response.json();
 }
 
+export type StageDefinition = {
+  id: string; name: string; category: string; when: string; review: string; inputs: string[]; description: string; skill: string; artifact_type: string;
+  input_schema: Data; module_input_schema: Data; output_schema: Data; executor: string; preflight: string;
+  result_card: string; approval_card: string;
+};
 export const researchApi = {
+  stageCatalog: () => request<StageDefinition[]>(root + '/stage-catalog'),
   openExample: (example: ResearchExampleId, restartOf?: string) =>
     request<ResearchSession>(`${root}/examples/${example}`, 'POST', restartOf ? {restart_of: restartOf} : undefined),
   startWorkflowDemo: (sourceId: string | null, restartOf?: string) =>
@@ -87,19 +126,23 @@ export const researchApi = {
     request<WorkflowDemo>(`/api/research/workflow-demo/${encodeURIComponent(id)}/advance`, 'POST', {expected_step: expectedStep}),
   list: () => request<ResearchSession[]>(root),
   deleteSession: (id: string) => request<void>(sessionUrl(id), 'DELETE'),
-  modelAccess: () => request<{server_key_configured: boolean}>(`${root}/model-access`),
+  modelAccess: () => request<{server_key_configured: boolean; trial_mode?: boolean; compute_slots?: number}>(`${root}/model-access`),
   create: (hypothesis: string, market: AssetType, deepseek_api_key: string, approval_mode: ApprovalMode,
-    maximum_iterations?: number, request_id?: string) =>
-    request<ResearchSession>(root, 'POST', {hypothesis, market, request_id, approval_mode, maximum_iterations,
+    maximum_iterations?: number, request_id?: string, research_preferences?: string) =>
+    request<ResearchSession>(root, 'POST', {hypothesis, market, request_id, approval_mode, maximum_iterations, research_preferences,
       deepseek_api_key: deepseek_api_key || undefined}),
   snapshot: async (id: string): Promise<ResearchState> => {
     const {evidence, evidences, ...snapshot} = await request<ResearchSnapshotResponse>(sessionUrl(id));
     return {...snapshot, evidence: evidence ?? evidences ?? []};
   },
+  updatePolicy: (id: string, approval_mode: ApprovalMode, maximum_iterations?: number) =>
+    request<ResearchSession>(`${sessionUrl(id)}/policy`, 'PATCH', {approval_mode, maximum_iterations}),
   status: (id: string, status: ResearchSession['status']) => request(`${sessionUrl(id)}/status/${status}`, 'POST'),
   message: (id: string, message: string, deepseek_api_key: string, request_id: string) =>
     request(`${sessionUrl(id)}/messages`, 'POST', {request_id,
       message, deepseek_api_key: deepseek_api_key || undefined}),
+  retryTurn: (id: string, turnId: string, apiKey: string) =>
+    request(`${sessionUrl(id)}/turns/${encodeURIComponent(turnId)}/retry`, 'POST', {deepseek_api_key: apiKey || undefined}),
   cancelTurn: (id: string, turnId: string) => request(`${sessionUrl(id)}/turns/${turnId}/cancel`, 'POST'),
   decide: (id: string, proposal: Proposal, action: 'approve' | 'reject', feedback: string, key: string) =>
     request(`${sessionUrl(id)}/proposals/${proposal.id}/${action}`, 'POST',
@@ -110,7 +153,7 @@ export const researchApi = {
   cancel: (id: string, executionId: string) => request(`${sessionUrl(id)}/executions/${executionId}/cancel`, 'POST'),
   retry: (id: string, executionId: string) => request(`${sessionUrl(id)}/executions/${executionId}/retry`, 'POST'),
   logs: (id: string, executionId: string) => request<ResearchEvent[]>(`${sessionUrl(id)}/executions/${executionId}/events`),
-  series: (id: string, artifactId: string) => request<Record<string, CurvePoint[]>>(`${sessionUrl(id)}/artifacts/${artifactId}/series`),
+  series: (id: string, artifactId: string) => request<Record<string, CurvePoint[]>>(artifactSeriesUrl(id, artifactId)),
   saveStageFactor: (id: string, artifactId: string, factorId: string) =>
     request<{id: string}>(`${sessionUrl(id)}/artifacts/${artifactId}/factors/${encodeURIComponent(factorId)}`, 'POST'),
   stream: (id: string, after: number) => new EventSource(`${sessionUrl(id)}/stream?after=${after}`),

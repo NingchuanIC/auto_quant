@@ -83,7 +83,7 @@ type Playback = ReturnType<typeof useDemoPlayback>;
 export function DemoControls({demo, playback, onReplay}: {demo: WorkflowDemo; playback: Playback; onReplay: () => void}) {
   return <div className="v2-demo-controls" aria-label="演示播放控制" role="group">
     <span className="v2-demo-state" role="status" aria-atomic="true">
-      {demo.finished ? '演示完成' : playback.playing ? '演示播放中' : '演示已暂停'} · 已完成 {demo.completed_stages} / 7 个阶段
+      {demo.finished ? '演示完成' : playback.playing ? '演示播放中' : '演示已暂停'} · 已完成 {demo.completed_stages} 个模拟阶段
     </span>
     {demo.finished ? <Button size="small" icon={<ReloadOutlined aria-hidden="true" />} onClick={onReplay}>重新演示</Button> : <div className="v2-demo-actions">
       <Button size="small" icon={playback.playing ? <PauseOutlined aria-hidden="true" /> : <CaretRightOutlined aria-hidden="true" />}

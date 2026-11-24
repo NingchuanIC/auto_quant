@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -8,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.core.config import ARTIFACT_ROOT
 
-from .contracts import CreateSession, Decision, EditProposal, Message, ResearchError
+from .contracts import CreateSession, Decision, EditProposal, Message, ResearchError, ResearchPolicy, RetryPlanning, ReviseConclusion
 from .runtime import file_record
 from .registered_stages import save_stage_factor
 from .store import public_artifact
@@ -56,8 +57,7 @@ def router_for(runtime_for, stream_allowed):
 
     @api.get('')
     async def sessions(request: Request):
-        return [s for s in runtime_for(request).store.sessions()
-                if not s.get('workflow_demo') or s['workflow_demo'].get('example_id')]
+        return runtime_for(request).store.experiment_register()
 
     @api.post('', status_code=201)
     async def create(request: Request, body: CreateSession):
@@ -67,13 +67,24 @@ def router_for(runtime_for, stream_allowed):
     async def example(request: Request, example_id: str, body: StartExample | None = None):
         return start_example(runtime_for(request), example_id, body.restart_of if body else None)
 
+    @api.get('/stage-catalog')
+    async def stage_catalog(request: Request):
+        stages = (stage for stage in runtime_for(request).registry.entries.values() if stage.stage)
+        return [stage.describe() for stage in sorted(stages, key=lambda item: item.stage.get('order', 100))]
+
     @api.get('/model-access')
     async def model_access(request: Request):
-        return {'server_key_configured': bool(runtime_for(request).server_key)}
+        runtime = runtime_for(request)
+        return {'server_key_configured': bool(runtime.server_key), 'trial_mode': os.environ.get('QUANT_TRIAL_MODE') == '1',
+                'compute_slots': runtime.queue.capacity}
 
     @api.get('/{session_id}')
     async def snapshot(request: Request, session_id: str):
         return runtime_for(request).store.snapshot(session_id)
+
+    @api.patch('/{session_id}/policy')
+    async def set_policy(request: Request, session_id: str, body: ResearchPolicy):
+        return runtime_for(request).set_policy(session_id, body)
 
     @api.delete('/{session_id}', status_code=204)
     async def delete_session(request: Request, session_id: str):
@@ -87,9 +98,17 @@ def router_for(runtime_for, stream_allowed):
     async def message(request: Request, session_id: str, body: Message):
         return runtime_for(request).send(session_id, body)
 
+    @api.post('/{session_id}/conclusion-revisions', status_code=202)
+    async def revise_conclusion(request: Request, session_id: str, body: ReviseConclusion):
+        return runtime_for(request).revise_conclusion(session_id, body)
+
     @api.post('/{session_id}/turns/{turn_id}/cancel', status_code=204)
     async def cancel_turn(request: Request, session_id: str, turn_id: str):
         runtime_for(request).cancel_turn(session_id, turn_id)
+
+    @api.post('/{session_id}/turns/{turn_id}/retry', status_code=202)
+    async def retry_planning(request: Request, session_id: str, turn_id: str, body: RetryPlanning | None = None):
+        return runtime_for(request).retry_planning(session_id, turn_id, body.deepseek_api_key if body else None)
 
     @api.get('/{session_id}/graph')
     async def graph(request: Request, session_id: str):
@@ -139,7 +158,7 @@ def router_for(runtime_for, stream_allowed):
         with runtime_for(request).store.transaction(session_id, write=False) as records:
             artifact = records.get('artifact', artifact_id)
         if artifact['type'] not in ('BacktestResult', 'StageEvaluation') or len(artifact['files']) != 1:
-            raise ResearchError('NOT_FOUND', '此产物没有回测曲线', 404)
+            raise ResearchError('NOT_FOUND', '此产物没有逐日数据', 404)
         stored = artifact['files'][0]
         path = ARTIFACT_ROOT / stored['path']
         try:
@@ -147,7 +166,7 @@ def router_for(runtime_for, stream_allowed):
                 return json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             pass
-        raise ResearchError('INCOMPATIBLE_ARTIFACT', '曲线文件已丢失或发生变化', 409)
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '逐日数据文件已丢失或发生变化', 409)
 
     def get_record(request, session_id, kind, identifier):
         with runtime_for(request).store.transaction(session_id, write=False) as records:

@@ -1,0 +1,3512 @@
+{
+  "session_id": "93bec722-41dc-4243-a118-a109ceda814f",
+  "brief": "最近放量的股票之后会不会表现更好",
+  "evidence_sha256": "4c8254e8ac10803a378c93f71dceb0354953738f50cff8a372a55702d078cc60",
+  "versions": [
+    {
+      "sequence": 1062,
+      "type": "research.concluded",
+      "timestamp": "2026-11-24T03:20:46.637774+00:00",
+      "payload": {
+        "answer": "就本研究可检验的范围（A 股 stock 市场、test250 池、2018-07-02 至 2018-09-28 共 62 个信号日 15500 个标的-日，t+1 收盘至 t+2 收盘的 1 日收益标签），未发现「最近放量的股票之后表现更好」的截面证据。三种独立构造的放量度量给出方向一致且均不显著的结果：(1) 原始量比 5日均量/20日均量，IC −0.0249（95%CI −0.0579~+0.0081）、Rank IC −0.0175、最高减低组 −0.00015；(2) Std 标准化偏离 (Mean5−Mean20)/Std20，IC −0.0066（−0.0381~+0.0250）、Rank IC −0.0196、最高减低 −0.00045；(3) Log+MAD 稳健偏离 (MeanLog10−MeanLog60)/Mad60，IC −0.0139（−0.0397~+0.0119）、Rank IC −0.0198、最高减低 +0.00006。所有区间均含 0，五分位收益在三轮中均非单调（中间组常高于两端组，如第三轮组4 −0.00105 高于组1 −0.00139 与组5 −0.00134）。由于三种归一化方式（简单比率、标准差、MAD 稳健尺度）结果一致，可以排除「分母口径或重尾失真导致信号被掩盖」这一解释；点估计整体略偏负，但幅度小且不显著。需要强调，这是观察性统计，收益未扣交易成本，且样本仅 62 个交易日，对弱信号功效有限，因此结论是「该窗口内不可检测」，而非「放量效应在 A 股不存在」。",
+        "created_at": "2026-11-24T03:20:46.637614+00:00",
+        "evidence_refs": [
+          "dc2b9898-a17c-44b3-bc24-1ec74585fc18",
+          "0a2c8639-88a7-4801-b02d-5334c158a02d",
+          "85481ada-19b6-474c-9bc2-8d6b682d63e7",
+          "5373d223-85f7-4623-a615-d50129b3e9a0",
+          "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+          "6b604309-ea74-42a4-9ca6-e3c290b80449",
+          "62678cc0-ee45-414a-967b-96c98e395ec1",
+          "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+          "6cb1fe38-2b7c-49cf-b464-d580325d6e82"
+        ],
+        "limitations": [
+          "持有期仅覆盖 1 个交易日；用户未指定期限，5 个交易日的效应未检验，不能由 1 日结果外推。",
+          "样本为 2018-07-02 至 2018-09-28 的 62 个信号日、test250 池 250 只标的，共 15500 个标的-日；对弱信号检验功效有限。",
+          "收益未扣交易成本，且为观察性截面统计，不能识别因果关系。",
+          "标签缺失剔除可能带来样本偏差；每日截面分组后按有效日等权平均，非连续组合回测。",
+          "95% 区间为日度统计均值的 Newey–West 渐近区间，不是多重比较校正后的显著性结论。",
+          "测试集 2018-10-08 至 2019-04-26 未使用，本研究不对样本外表现作任何断言。",
+          "只检验了成交量的相对放大幅度，未区分放量伴随的价格方向（放量上涨/放量下跌），混合效应抵消仍是未验证的假设。"
+        ],
+        "outcome": "contradicted",
+        "stop_reason": "三轮独立因子构造在同一样本、标签、分组口径下得到一致的零结果（证据 0a2c8639、9988822c、e25d2ace），归一化解释已被排除；反思提出的下一因子（取 |偏离| 的负值衡量成交量稳定度）已改变研究问题本身，不再检验用户假设，继续在同一 62 日样本上迭代缺乏增量价值。测试集（2018-10-08 至 2019-04-26）保持未读取状态，留给将来持有期或股票池条件明确后的独立实验。",
+        "turn_id": "4f87d636-5a07-41c3-86ba-fc119269f5db"
+      },
+      "related": {}
+    },
+    {
+      "sequence": 1159,
+      "type": "research.concluded",
+      "timestamp": "2026-11-24T03:42:55.142994+00:00",
+      "payload": {
+        "answer": "结论：「最近放量的股票之后表现更好」在唯一验证期（test250，2018-07-02 至 2018-09-28，标签 Ref($close,-2)/Ref($close,-1)-1 即 1 日持有，5 等频分组）上 **未获支持**；三轮构造的方向性指标 95% 区间均跨零，只能判定「未检测到方向明确的关系」，而非机制被证伪。按第三轮预设失败判据，研究在此终止，不进入训练阶段。\n\n一、证据概览\n1) 首轮 量比 Mean($volume,5)/(Mean($volume,20)+1e-12)（0a2c8639）：ic -0.0249（区间 -0.0579~0.0081）、rank_ic -0.0175（-0.0453~0.0104）、high_minus_low -0.000150（-0.001949~0.001648）、high_minus_rest -0.000440（-0.001809~0.000930）；分组均值 G1..G5 为 -0.00128/-0.00107/-0.00112/-0.00048/-0.00143。\n2) 第二轮 20日标准差标准化 (Mean5-Mean20)/(Std20+1e-12)（9988822c）：ic -0.0066（-0.0381~0.0250）、rank_ic -0.0196（-0.0498~0.0106）、high_minus_low -0.000448（-0.002412~0.001516）、high_minus_rest -0.000599（-0.001982~0.000784）；分组 -0.00111/-0.00134/-0.00095/-0.00043/-0.00156。\n3) 第三轮 对数成交量+MAD 稳健尺度、10/60日（e25d2ace）：ic -0.0139（-0.0397~0.0119）、rank_ic -0.0198（-0.0451~0.0056）、high_minus_low +0.000057（-0.001185~0.001299）、high_minus_rest -0.000325（-0.001283~0.000633）；分组 -0.00139/-0.00095/-0.00065/-0.00105/-0.00134。\n\n二、判断依据\n- 上述 12 项被引用比较（3 轮 × ic/rank_ic/high_minus_low/high_minus_rest）的 95% 区间逐一核对后均包含零，按预设方向性判据既不能认定显著为正，也不足判定显著为负，故判为方向不确定。\n- 三轮 ic 与 rank_ic 点估计一致为负（-0.0066 至 -0.0249），与假设预期的正向横截面关系方向相反，但区间含零，统计上不能拒绝「无横截面预测关系」。\n- 多空差 high_minus_low / high_minus_rest 点估计介于 -0.0006 与 +0.00006 之间（相对 1 日收益），区间跨零，经济幅度不可用；第三轮 high_minus_low 符号翻正但仅 5.7e-5。\n- 三轮的 5 分组收益序列均非单调，最高量能组（G5）在首轮、第二轮均为各组最低收益（-0.00143、-0.00156），第三轮 G5 为 -0.00134 而非末尾但同样低于 G2/G3/G4，故也无「放量后更好」的机制侧证据。\n- 首轮与第二轮的 success_criteria（区间整体位于零一侧）未达成；第三轮 failure_criteria 中「IC、Rank IC、high_minus_low 区间均含 0 且分组非单调」被明确触发；同时三轮样本口径可比（各 62 个信号日、15500 配对行、250 只标的），不构成口径不可比的情形。\n\n三、适用范围\n- 仅适用于 test250 池、2018-07-02 至 2018-09-28（信号窗至 2018-09-26）约 62 个信号日、1 日持有期、纯量价放量构造、未扣成本、未做行业/市值中性化的观察性截面检验。\n- 结论仅表述为「该设定下未检测到方向明确的关系」；不构成对机制的证伪，也不可外推至更长持有期、其他标的池或其他市场状态。\n\n四、停止理由\n第三轮预设失败判据全部触发（三项方向性指标区间均含零、分组非单调），且样本口径与前两轮可比，停止并非因数据缺口。按预设规则不再在同一机制上变换因子形状（窗口、标准化尺度、重尾处理），研究终止，不进入训练阶段。",
+        "created_at": "2026-11-24T03:42:55.141739+00:00",
+        "evidence_refs": [
+          "0a2c8639-88a7-4801-b02d-5334c158a02d",
+          "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+          "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+          "dc2b9898-a17c-44b3-bc24-1ec74585fc18",
+          "5373d223-85f7-4623-a615-d50129b3e9a0",
+          "62678cc0-ee45-414a-967b-96c98e395ec1"
+        ],
+        "evidence_sha256": "4c8254e8ac10803a378c93f71dceb0354953738f50cff8a372a55702d078cc60",
+        "limitations": [
+          "验证期仅为 2018-07-02 至 2018-09-28 的单一季度，三轮均为 62 个信号日、15500 个配对行（250 只标的），且该季度各分组日均收益普遍为负，属普跌区间，无法排除市场状态导致的结论偏移，也不足以宣称机制被证伪。",
+          "仅检验 1 日持有标签（t+1 收盘至 t+2 收盘），更长持有期或事件窗口未检验；短期无信号不代表中期无效应。",
+          "收益未扣交易成本，为观察性分析，不能识别因果关系；95% 区间为渐近 Newey–West 区间（Bartlett 权重、重叠期限调整），非精确推断；区间含零支持的是方向不确定，而非等价性结论。",
+          "标的池为 test250（250 只），池构成与流动性分布直接影响量能类因子截面表现，外部普适性未验证。",
+          "仅检验 3 种纯量价放大型构造（均量比率、20日标准差标准化、对数+MAD 稳健尺度），未含量价交互、行业/市值中性化或波动率控制。",
+          "缺失标签剔除可能引入样本偏差；每日按平均秩分组且同值保持同组，可能造成组内构成不均（各组 assigned_rows 均为 3100）。"
+        ],
+        "measurement_basis": {
+          "comparisons": [
+            {
+              "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+              "metric": "ic"
+            },
+            {
+              "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+              "metric": "rank_ic"
+            },
+            {
+              "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+              "metric": "high_minus_low"
+            },
+            {
+              "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+              "metric": "high_minus_rest"
+            },
+            {
+              "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+              "metric": "ic"
+            },
+            {
+              "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+              "metric": "rank_ic"
+            },
+            {
+              "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+              "metric": "high_minus_low"
+            },
+            {
+              "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+              "metric": "high_minus_rest"
+            },
+            {
+              "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+              "metric": "ic"
+            },
+            {
+              "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+              "metric": "rank_ic"
+            },
+            {
+              "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+              "metric": "high_minus_low"
+            },
+            {
+              "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+              "metric": "high_minus_rest"
+            }
+          ],
+          "context": null,
+          "expected_direction": "positive",
+          "inference": "directional_association"
+        },
+        "outcome": "inconclusive",
+        "stop_reason": "第三轮预设失败判据触发：IC、Rank IC、high_minus_low 的 95% 区间均含 0，且三轮 5 分组收益均非单调；三轮 ic/rank_ic 点估计一致为负但区间跨零，只能判为方向不确定、假设未获支持。三轮样本口径可比（各 62 信号日、15500 配对行、250 标的），停止非因口径不可比；按预设规则不再在同一机制上微调因子形状，研究终止，不进入训练阶段。",
+        "supersedes_turn_id": "4f87d636-5a07-41c3-86ba-fc119269f5db",
+        "turn_id": "f750833b-a4e3-42b7-99d3-3a5fa68d2ff7",
+        "validation": {
+          "calls": [
+            {
+              "attempt": 3,
+              "input_sha256": "1778fcc8b9f10b93ee0eec37c68e06dd04e36fd9d39f87add138e9d7abd2fe57",
+              "instruction_sha256": "a9ef88b51d39fe9377d537809176c05eb588f80c6ffc0fd95c46232ae4c9a1f5",
+              "model": "deepseek-flash",
+              "response_id": "984b3dfb-cf50-4c36-8f8c-5e91c69e35d4",
+              "reused_submission_sha256": "a8259971adaa7c0f351b2d19bb6b05f80add08bbc0cccf55264e87ab45de09c2",
+              "role": "author",
+              "source_event": 1148,
+              "source_turn_id": "f23e0907-7303-4b67-a073-e5ab1d4eb4f7",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 640
+                },
+                "input_tokens": 7387,
+                "output_tokens": 2177,
+                "total_tokens": 9564
+              }
+            },
+            {
+              "attempt": 1,
+              "format_attempt": 1,
+              "input_sha256": "abb981479e0e31a5897b61aae08571ca1133ae2bbabf66f7d66464b68979ee45",
+              "instruction_sha256": "bb1ff55652132f83eb8039ff16ea0a22899f3331e0cedefdd95c5d5f4dec06df",
+              "model": "deepseek-flash",
+              "response_id": "7ac2a682-dc70-4f8d-826e-caf2a737bcf7",
+              "role": "independent_reader",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 768
+                },
+                "input_tokens": 6959,
+                "output_tokens": 2715,
+                "total_tokens": 9674
+              }
+            },
+            {
+              "attempt": 2,
+              "format_attempt": 1,
+              "input_sha256": "e07036c73c9853f9c2012236281073c7b7b2757494900e87754196bedb319c56",
+              "instruction_sha256": "a9ef88b51d39fe9377d537809176c05eb588f80c6ffc0fd95c46232ae4c9a1f5",
+              "model": "deepseek-flash",
+              "response_id": "6c928856-17b1-4a19-b40a-63aeabc862ae",
+              "role": "author",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 640
+                },
+                "input_tokens": 7147,
+                "output_tokens": 2276,
+                "total_tokens": 9423
+              }
+            },
+            {
+              "attempt": 2,
+              "format_attempt": 1,
+              "input_sha256": "f157f460862cd7b9fb1355461e46a9cfd3acc7d0c59c6cf97d50412831aebc11",
+              "instruction_sha256": "bb1ff55652132f83eb8039ff16ea0a22899f3331e0cedefdd95c5d5f4dec06df",
+              "model": "deepseek-flash",
+              "response_id": "d2841f98-46db-4c84-a540-f5bdb7eb7c7d",
+              "role": "independent_reader",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 4736
+                },
+                "input_tokens": 7059,
+                "output_tokens": 2343,
+                "total_tokens": 9402
+              }
+            }
+          ],
+          "evidence_sha256": "4c8254e8ac10803a378c93f71dceb0354953738f50cff8a372a55702d078cc60",
+          "measurement_check": {
+            "comparisons": [
+              {
+                "artifact_id": "2646f08d-b990-4ca7-8cbf-1c1fbb9422ee",
+                "ci95_high": 0.008055604052870754,
+                "ci95_low": -0.05787751262927303,
+                "days": 62,
+                "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.02491095428820114,
+                "metric": "ic",
+                "rows": 15500
+              },
+              {
+                "artifact_id": "2646f08d-b990-4ca7-8cbf-1c1fbb9422ee",
+                "ci95_high": 0.010361853364231684,
+                "ci95_low": -0.04529162295045557,
+                "days": 62,
+                "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.017464884793111944,
+                "metric": "rank_ic",
+                "rows": 15500
+              },
+              {
+                "artifact_id": "2646f08d-b990-4ca7-8cbf-1c1fbb9422ee",
+                "ci95_high": 0.0016482938384224214,
+                "ci95_low": -0.0019490862171864197,
+                "days": 62,
+                "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.00015039618938199917,
+                "metric": "high_minus_low",
+                "rows": 6200
+              },
+              {
+                "artifact_id": "2646f08d-b990-4ca7-8cbf-1c1fbb9422ee",
+                "ci95_high": 0.0009300739313814188,
+                "ci95_low": -0.001809192220098381,
+                "days": 62,
+                "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.0004395591443584811,
+                "metric": "high_minus_rest",
+                "rows": 15500
+              },
+              {
+                "artifact_id": "8f7230fe-6d15-4719-b975-1ff7e695b3ae",
+                "ci95_high": 0.025037887956399794,
+                "ci95_low": -0.03814494408579531,
+                "days": 62,
+                "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.006553528064697758,
+                "metric": "ic",
+                "rows": 15500
+              },
+              {
+                "artifact_id": "8f7230fe-6d15-4719-b975-1ff7e695b3ae",
+                "ci95_high": 0.010595407636007179,
+                "ci95_low": -0.049847602558837203,
+                "days": 62,
+                "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.019626097461415012,
+                "metric": "rank_ic",
+                "rows": 15500
+              },
+              {
+                "artifact_id": "8f7230fe-6d15-4719-b975-1ff7e695b3ae",
+                "ci95_high": 0.0015163876485166476,
+                "ci95_low": -0.0024119560885540363,
+                "days": 62,
+                "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.00044778422001869446,
+                "metric": "high_minus_low",
+                "rows": 6200
+              },
+              {
+                "artifact_id": "8f7230fe-6d15-4719-b975-1ff7e695b3ae",
+                "ci95_high": 0.0007841088259263073,
+                "ci95_low": -0.0019816555079764583,
+                "days": 62,
+                "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.0005987733410250755,
+                "metric": "high_minus_rest",
+                "rows": 15500
+              },
+              {
+                "artifact_id": "81689cda-15af-4c04-aee2-ef6724ee5052",
+                "ci95_high": 0.011928038714980368,
+                "ci95_low": -0.03968683445305262,
+                "days": 62,
+                "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.013879397869036126,
+                "metric": "ic",
+                "rows": 15500
+              },
+              {
+                "artifact_id": "81689cda-15af-4c04-aee2-ef6724ee5052",
+                "ci95_high": 0.005552100499291189,
+                "ci95_low": -0.04510854638107973,
+                "days": 62,
+                "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.01977822294089427,
+                "metric": "rank_ic",
+                "rows": 15500
+              },
+              {
+                "artifact_id": "81689cda-15af-4c04-aee2-ef6724ee5052",
+                "ci95_high": 0.0012989423780420872,
+                "ci95_low": -0.0011852264832814628,
+                "days": 62,
+                "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": 5.685794738031218e-05,
+                "metric": "high_minus_low",
+                "rows": 6200
+              },
+              {
+                "artifact_id": "81689cda-15af-4c04-aee2-ef6724ee5052",
+                "ci95_high": 0.0006325272887280618,
+                "ci95_low": -0.0012833180166356734,
+                "days": 62,
+                "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.00032539536395380587,
+                "metric": "high_minus_rest",
+                "rows": 15500
+              }
+            ],
+            "context": null,
+            "design": "observational_cross_section",
+            "expected_direction": "positive",
+            "inference": "directional_association",
+            "measured_outcome": "inconclusive",
+            "null_value": 0
+          },
+          "submission_sha256": "90b0ab7872f7796684470ab145fe5dee4dc58101889d026dddf6bbf9531c43f5",
+          "text_check": {
+            "design_claims": [],
+            "discrepancies": [
+              {
+                "assessment": "confirmed",
+                "discrepancy": "核对三轮 measurement 的 estimates：ic 区间分别为 [-0.0579,0.0081]、[-0.0381,0.0250]、[-0.0397,0.0119]；rank_ic [-0.0453,0.0104]、[-0.0498,0.0106]、[-0.0451,0.0056]；high_minus_low [-0.001949,0.001648]、[-0.002412,0.001516]、[-0.001185,0.001299]；high_minus_rest 亦全部跨零。12 项均含 0，判为方向不确定成立。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "三轮构造的方向性指标 95% 区间均跨零，只能判定「未检测到方向明确的关系」，而非机制被证伪",
+                "field": "answer"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "首轮 ic 点估计 -0.024911、区间 [-0.05788, 0.00806] 与记录一致。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "excerpt": "ic -0.0249（区间 -0.0579~0.0081）",
+                "field": "answer"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "首轮 groups mean_return 依次 -0.001279/-0.001075/-0.001122/-0.000483/-0.001429，逐组吻合。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "excerpt": "分组均值 G1..G5 为 -0.00128/-0.00107/-0.00112/-0.00048/-0.00143",
+                "field": "answer"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "第二轮 groups 依次 -0.001109/-0.001343/-0.000954/-0.000426/-0.001557，吻合。",
+                "evidence_refs": [
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1"
+                ],
+                "excerpt": "分组 -0.00111/-0.00134/-0.00095/-0.00043/-0.00156",
+                "field": "answer"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "第三轮 high_minus_low 5.686e-05 [-0.001185,0.001299]、high_minus_rest -3.254e-04 [-0.001283,0.000633]、groups -0.001395/-0.000950/-0.000651/-0.001055/-0.001338，吻合。",
+                "evidence_refs": [
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "high_minus_low +0.000057（-0.001185~0.001299）；high_minus_rest -0.000325（-0.001283~0.000633）；分组 -0.00139/-0.00095/-0.00065/-0.00105/-0.00134",
+                "field": "answer"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "首轮 G5 -0.001429 为五组最低，第二轮 G5 -0.001557 亦为最低；第三轮 G5 -0.001338 高于 G1(-0.001395)，故非末尾，且低于 G2/G3/G4(-0.000950/-0.000651/-0.001055)？G4 为 -0.001055，G5 更低，成立。唯一疑点是 G5 是否低于 G1：-0.001338 > -0.001395，故 G5 确非末位。叙述准确。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "最高量能组（G5）在首轮、第二轮均为各组最低收益（-0.00143、-0.00156），第三轮 G5 为 -0.00134 而非末尾但同样低于 G2/G3/G4",
+                "field": "answer"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "第三轮 failure_criteria 原文为「IC、Rank IC、high_minus_low 的95%区间均含0或分组收益非单调」。记录中三项指标区间均含零，且三轮分组收益均非单调（首轮最低在 G5、第二轮 G5 最低、第三轮最低在 G1），判据触发成立。",
+                "evidence_refs": [
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "第三轮预设失败判据触发：IC、Rank IC、high_minus_low 的 95% 区间均含 0，且三轮 5 分组收益均非单调",
+                "field": "stop_reason"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "三轮 statistics 均为 days=62、paired_rows=15500、instruments=250、signal_days=62，口径可比成立，不触发第三轮 failure_criteria 中「有效日<50视为不可比」的口径条款。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "三轮样本口径可比（各 62 信号日、15500 配对行、250 标的）",
+                "field": "stop_reason"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "预期方向为正与研究假设 expected_direction（横截面方向为正）一致；inference 标为 directional_association 而非 equivalence，与「区间含零只支持方向不确定」的表述一致，未作出等效性主张。",
+                "evidence_refs": [
+                  "dc2b9898-a17c-44b3-bc24-1ec74585fc18",
+                  "5373d223-85f7-4623-a615-d50129b3e9a0",
+                  "62678cc0-ee45-414a-967b-96c98e395ec1"
+                ],
+                "excerpt": "\"expected_direction\":\"positive\",\"inference\":\"directional_association\"",
+                "field": "measurement_basis"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "与 measurement limitations 中区间方法描述一致，且正确避免了将不显著解释为等价，无等价性或机制排除主张。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "95% 区间为渐近 Newey–West 区间（Bartlett 权重、重叠期限调整），非精确推断；区间含零支持的是方向不确定，而非等价性结论。",
+                "field": "limitations"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "三轮所有分组 mean_return 均为负值（约 -0.0004 至 -0.0016），描述与记录一致。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "该季度各分组日均收益普遍为负，属普跌区间",
+                "field": "limitations"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "第三轮 failure_criteria 的两个条件（区间含零、分组非单调）均成立，且口径条款（有效日<50）未触发，停止理由与预设规则一致。",
+                "evidence_refs": [
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "第三轮预设失败判据全部触发（三项方向性指标区间均含零、分组非单调），且样本口径与前两轮可比，停止并非因数据缺口。",
+                "field": "answer"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "三轮各组 assigned_rows 均为 3100（3100×5=15500），与记录一致。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "各组 assigned_rows 均为 3100",
+                "field": "limitations"
+              }
+            ],
+            "position": "undetermined"
+          },
+          "version": 1
+        },
+        "version": 2
+      },
+      "related": {}
+    },
+    {
+      "sequence": 1319,
+      "type": "research.concluded",
+      "timestamp": "2026-11-24T05:10:00.830716+00:00",
+      "payload": {
+        "answer": "在 2018-07-02 至 2018-09-28（62 个信号日、250 只股票、validation 样本）的观测中，没有证据支持\"最近放量的股票之后表现更好\"。三种放量口径（5/20 量比、5/20 量比 z-score、10/60 对数成交量稳健 z-score）给出的横截面 IC/rank IC 点估计均为小幅负值（ic 分别为 -0.0249、-0.0066、-0.0139；rank_ic 为 -0.0175、-0.0196、-0.0198），但 95% Newey–West 区间全部跨 0（例如首个口径 ic 区间 [-0.0579, 0.0081]）。分位组合同样无单调性：五组平均收益全为负（约 -0.043% 至 -0.143%/日），最高组并未优于最低组——high_minus_low 分别为 -1.50bp（[-19.5, +16.5]）、-4.48bp（[-24.1, +15.2]）、+0.57bp（[-11.9, +13.0]），high_minus_rest 为 -4.40bp、-5.99bp、-3.25bp，区间同样全部包含 0。因此本区间内放量因子既未显示正的选股方向，也不能确认为显著反向；结论是\"无显著关联/证据不足\"，而非\"放量后表现更差\"。另需注意整个市场在该窗口普遍下跌（各组收益均为负），任何未做市场中性化的水平比较都会混入市场效应。",
+        "created_at": "2026-11-24T05:10:00.829325+00:00",
+        "evidence_refs": [
+          "0a2c8639-88a7-4801-b02d-5334c158a02d",
+          "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+          "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+        ],
+        "evidence_sha256": "4c8254e8ac10803a378c93f71dceb0354953738f50cff8a372a55702d078cc60",
+        "limitations": [
+          "样本窗口极短且单一（62 个信号日，约 3 个月，2018 年 Q3 的一段普遍下跌行情），无法外推到其他市场状态（如上行市、高波动期）。",
+          "股票池仅 250 只（test250），横截面宽度有限，统计功效低，区间普遍很宽（多数量级为 ±10~25bp），无法排除经济上有意义的小幅效应。",
+          "标签为 1 日前瞻收益（Ref($close,-2)/Ref($close,-1)-1），仅检验极短周期；若放量效应需数日到数周才体现，本研究无法识别。",
+          "顺序检验了三种因子变体（5/20 量比、其 z-score、10/60 对数稳健 z-score），存在多重比较问题，名义区间未做多重性校正。",
+          "全部为观察性、未扣交易成本的毛收益；high_minus_rest 等水平差未做市场/beta 中性化，而窗口内各组收益一律为负，说明市场下行主导了收益水平。",
+          "结论不能识别因果（关注度、流动性冲击或过度反应等机制均未被区分），也不能排除结果受遗漏变量（规模、波动率、行业、公告事件）驱动。",
+          "两端分位组（5 组中的高/低组）各仅约 3100 行、62 天，极端组统计最不稳定，精确度最低。"
+        ],
+        "measurement_basis": {
+          "comparisons": [
+            {
+              "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+              "metric": "high_minus_low"
+            },
+            {
+              "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+              "metric": "high_minus_low"
+            },
+            {
+              "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+              "metric": "high_minus_low"
+            }
+          ],
+          "context": null,
+          "expected_direction": "positive",
+          "inference": "directional_association"
+        },
+        "outcome": "inconclusive",
+        "stop_reason": "三个递进迭代（量比、量比 z-score、对数稳健 z-score）在 62 个交易日的 validation 样本上给出一致但方向相反的图景：IC 与分位差点估计略偏负，而所有 95% 区间均跨 0，且不同口径下极值组位置不一致（最高收益组分别落在第 4、4、3 组），说明信号不存在稳定的横截面排序能力，属于\"无显著效应\"而非可用因子。继续在同一短窗口内增加变体（更多量能窗口、更多分位、更多变换）只会加剧多重比较与过拟合风险，且样本窗口本身（2018 Q3 单一行情、250 只股票、1 日标签）限制了任何更强的结论。只有在更长时间、多市场状态、市场中性化与含成本框架下重测，才可能区分真实小效应与噪声，因此在此结束本轮研究。\n\n第 3 轮失败判据 1（已满足）\n「IC、Rank IC、high_minus_low 的95%区间均含0或分组收益非单调，则判定第三轮构造仍未给出可检测信号，不再在同一机制上继续微调因子形状」",
+        "supersedes_turn_id": "f750833b-a4e3-42b7-99d3-3a5fa68d2ff7",
+        "turn_id": "24931ea2-b699-49aa-bf69-94a5191a9702",
+        "validation": {
+          "calls": [
+            {
+              "attempt": 1,
+              "base_input_sha256": "33ed39cdb9256a2919014e90dec44d5db24b1b9dbcb6b0cf79e27816a699fd3a",
+              "format_attempt": 1,
+              "input_sha256": "33ed39cdb9256a2919014e90dec44d5db24b1b9dbcb6b0cf79e27816a699fd3a",
+              "instruction_sha256": "c3c86e5e31c51488259730ac53dd87bde5f320a15dd1889cd84d213b2bd065af",
+              "model": "deepseek-flash",
+              "response_id": "3552c3b9-5ef8-4f45-9220-8e44a174beb1",
+              "reused": true,
+              "role": "criterion_assessor",
+              "schema_sha256": "ebb27fc27429c2212e7a1e0140ed112db007eaece77fd5f7fddbb7a0d82a4c39",
+              "source_event": 1244,
+              "source_reading_event": 1245,
+              "source_turn_id": "94066568-ecf9-4714-9802-e6c9590c5f97",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 4992
+                },
+                "input_tokens": 5160,
+                "output_tokens": 652,
+                "total_tokens": 5812
+              }
+            },
+            {
+              "attempt": 1,
+              "base_input_sha256": "7e3ffa74bf3644d1baa9b699dbf0609cacb74dfd7e13ca221d9a46902bb2e899",
+              "format_attempt": 1,
+              "input_sha256": "7e3ffa74bf3644d1baa9b699dbf0609cacb74dfd7e13ca221d9a46902bb2e899",
+              "instruction_sha256": "c3c86e5e31c51488259730ac53dd87bde5f320a15dd1889cd84d213b2bd065af",
+              "model": "deepseek-flash",
+              "response_id": "7339dcda-2f84-42a7-9f39-da5febdaafed",
+              "reused": true,
+              "role": "criterion_assessor",
+              "schema_sha256": "ebb27fc27429c2212e7a1e0140ed112db007eaece77fd5f7fddbb7a0d82a4c39",
+              "source_event": 1246,
+              "source_reading_event": 1247,
+              "source_turn_id": "94066568-ecf9-4714-9802-e6c9590c5f97",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 4992
+                },
+                "input_tokens": 5176,
+                "output_tokens": 669,
+                "total_tokens": 5845
+              }
+            },
+            {
+              "attempt": 1,
+              "base_input_sha256": "a2e703ceafc6d9a01d461ca19c36c7045b35e7787f94e157a688a52b99b33d55",
+              "format_attempt": 1,
+              "input_sha256": "a2e703ceafc6d9a01d461ca19c36c7045b35e7787f94e157a688a52b99b33d55",
+              "instruction_sha256": "c3c86e5e31c51488259730ac53dd87bde5f320a15dd1889cd84d213b2bd065af",
+              "model": "deepseek-flash",
+              "response_id": "9de5eb45-d550-4bb5-8737-01f23d4a54a9",
+              "reused": true,
+              "role": "criterion_assessor",
+              "schema_sha256": "ebb27fc27429c2212e7a1e0140ed112db007eaece77fd5f7fddbb7a0d82a4c39",
+              "source_event": 1248,
+              "source_reading_event": 1249,
+              "source_turn_id": "94066568-ecf9-4714-9802-e6c9590c5f97",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 5120
+                },
+                "input_tokens": 5334,
+                "output_tokens": 1317,
+                "total_tokens": 6651
+              }
+            },
+            {
+              "attempt": 1,
+              "base_input_sha256": "33ed39cdb9256a2919014e90dec44d5db24b1b9dbcb6b0cf79e27816a699fd3a",
+              "format_attempt": 1,
+              "input_sha256": "33ed39cdb9256a2919014e90dec44d5db24b1b9dbcb6b0cf79e27816a699fd3a",
+              "instruction_sha256": "c3c86e5e31c51488259730ac53dd87bde5f320a15dd1889cd84d213b2bd065af",
+              "model": "deepseek-flash",
+              "response_id": "25d09100-43ac-4c48-ada8-9d125a83bbc7",
+              "reused": true,
+              "role": "criterion_verifier",
+              "schema_sha256": "ebb27fc27429c2212e7a1e0140ed112db007eaece77fd5f7fddbb7a0d82a4c39",
+              "source_event": 1250,
+              "source_reading_event": 1251,
+              "source_turn_id": "94066568-ecf9-4714-9802-e6c9590c5f97",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 4992
+                },
+                "input_tokens": 5160,
+                "output_tokens": 746,
+                "total_tokens": 5906
+              }
+            },
+            {
+              "attempt": 3,
+              "base_input_sha256": "7e3ffa74bf3644d1baa9b699dbf0609cacb74dfd7e13ca221d9a46902bb2e899",
+              "format_attempt": 2,
+              "input_sha256": "ae4acd45543e5fb192f9c0e6e3c43118a017649e6eb92bb132d1f242ff68429e",
+              "instruction_sha256": "c3c86e5e31c51488259730ac53dd87bde5f320a15dd1889cd84d213b2bd065af",
+              "model": "deepseek-flash",
+              "response_id": "f7073383-b487-48f6-bc66-f62708f48505",
+              "reused": true,
+              "role": "criterion_verifier",
+              "schema_sha256": "ebb27fc27429c2212e7a1e0140ed112db007eaece77fd5f7fddbb7a0d82a4c39",
+              "source_event": 1259,
+              "source_reading_event": 1260,
+              "source_turn_id": "94066568-ecf9-4714-9802-e6c9590c5f97",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 1920
+                },
+                "input_tokens": 6911,
+                "output_tokens": 1988,
+                "total_tokens": 8899
+              }
+            },
+            {
+              "attempt": 1,
+              "base_input_sha256": "a2e703ceafc6d9a01d461ca19c36c7045b35e7787f94e157a688a52b99b33d55",
+              "format_attempt": 1,
+              "input_sha256": "a2e703ceafc6d9a01d461ca19c36c7045b35e7787f94e157a688a52b99b33d55",
+              "instruction_sha256": "c3c86e5e31c51488259730ac53dd87bde5f320a15dd1889cd84d213b2bd065af",
+              "model": "deepseek-flash",
+              "response_id": "3dd91499-bd8f-4d32-8f5b-de43db10956a",
+              "reused": true,
+              "role": "criterion_verifier",
+              "schema_sha256": "ebb27fc27429c2212e7a1e0140ed112db007eaece77fd5f7fddbb7a0d82a4c39",
+              "source_event": 1254,
+              "source_reading_event": 1255,
+              "source_turn_id": "94066568-ecf9-4714-9802-e6c9590c5f97",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 5120
+                },
+                "input_tokens": 5334,
+                "output_tokens": 1383,
+                "total_tokens": 6717
+              }
+            },
+            {
+              "attempt": 1,
+              "format_attempt": 1,
+              "input_sha256": "37f0e77ab9889f78957e6b7d88d319cb965bb49f57e29f077a7543d3caf95fc8",
+              "instruction_sha256": "12ab6663a530f479e05eee67b02e3dbacbe60641c91ac8ff1e6ddb44fe63812f",
+              "model": "deepseek-flash",
+              "response_id": "2d456d08-8e9e-4afe-8c2c-6a69868a0992",
+              "role": "stop_selector",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 256
+                },
+                "input_tokens": 459,
+                "output_tokens": 44,
+                "total_tokens": 503
+              }
+            },
+            {
+              "attempt": 1,
+              "format_attempt": 1,
+              "input_sha256": "315c978c314a1c0af4fae5984a47bbba6ac8e3870312a6871382b141b7294f4c",
+              "instruction_sha256": "26ca7add674d79d05f87e86054734eab6baed824fd5d9ce4411c368807a17229",
+              "model": "deepseek-flash",
+              "response_id": "a2a3331d-65d2-405f-a549-0fe1f4cb7c4b",
+              "role": "author",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 768
+                },
+                "input_tokens": 5349,
+                "output_tokens": 1226,
+                "total_tokens": 6575
+              }
+            },
+            {
+              "attempt": 1,
+              "format_attempt": 1,
+              "input_sha256": "b1ce80ae945a4541457ff7976a1a17144ec62c8f5920fca9525b51e6d4df13a6",
+              "instruction_sha256": "e7cfb4225b04a75b6e4845e06012e0831c1deb0dfbf8b2bb71d08828593e9a95",
+              "model": "deepseek-flash",
+              "response_id": "7bcaa20c-8ecd-495d-b17f-fd30e0e74dbd",
+              "role": "independent_reader",
+              "status": "success",
+              "usage": {
+                "input_token_details": {
+                  "cache_creation": 0,
+                  "cache_read": 768
+                },
+                "input_tokens": 6766,
+                "output_tokens": 1880,
+                "total_tokens": 8646
+              }
+            }
+          ],
+          "criterion_check": {
+            "criteria": [
+              {
+                "assessor_stop_scope": "none",
+                "author_status": "met",
+                "criterion_id": "r1-s1-c2849858fb7b",
+                "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/sample",
+                    "value": "validation"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/metrics",
+                    "value": [
+                      "ic",
+                      "rank_ic",
+                      "quantile_returns"
+                    ]
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/metric",
+                    "value": "ic"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.02491095428820114
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/mean",
+                    "value": -0.017464884793111944
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/metric",
+                    "value": "high_minus_low"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/mean",
+                    "value": -0.00015039618938199917
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/rows",
+                    "value": 6200
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.001278948745419902
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/1/mean_return",
+                    "value": -0.001074520176456821
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/2/mean_return",
+                    "value": -0.001122234290645968
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/3/mean_return",
+                    "value": -0.0004834399492509905
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/4/mean_return",
+                    "value": -0.0014293449348019018
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/quantiles",
+                    "value": 5
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/paired_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  }
+                ],
+                "independent_status": "met",
+                "index": 1,
+                "iteration": 1,
+                "kind": "success",
+                "observations": [
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/sample",
+                    "value": "validation"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/metrics",
+                    "value": [
+                      "ic",
+                      "rank_ic",
+                      "quantile_returns"
+                    ]
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates",
+                    "value": [
+                      {
+                        "ci95_high": 0.008055604052870754,
+                        "ci95_low": -0.05787751262927303,
+                        "days": 62,
+                        "hac_lag": 3,
+                        "mean": -0.02491095428820114,
+                        "metric": "ic",
+                        "rows": 15500
+                      },
+                      {
+                        "ci95_high": 0.010361853364231684,
+                        "ci95_low": -0.04529162295045557,
+                        "days": 62,
+                        "hac_lag": 3,
+                        "mean": -0.017464884793111944,
+                        "metric": "rank_ic",
+                        "rows": 15500
+                      },
+                      {
+                        "ci95_high": 0.0016482938384224214,
+                        "ci95_low": -0.0019490862171864197,
+                        "days": 62,
+                        "hac_lag": 3,
+                        "mean": -0.00015039618938199917,
+                        "metric": "high_minus_low",
+                        "rows": 6200
+                      },
+                      {
+                        "ci95_high": 0.0009300739313814188,
+                        "ci95_low": -0.001809192220098381,
+                        "days": 62,
+                        "hac_lag": 3,
+                        "mean": -0.0004395591443584811,
+                        "metric": "high_minus_rest",
+                        "rows": 15500
+                      }
+                    ]
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/metric",
+                    "value": "ic"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/metric",
+                    "value": "high_minus_low"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/rows",
+                    "value": 6200
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups",
+                    "value": [
+                      {
+                        "assigned_rows": 3100,
+                        "days": 62,
+                        "group": 1,
+                        "mean_return": -0.001278948745419902,
+                        "rows": 3100
+                      },
+                      {
+                        "assigned_rows": 3100,
+                        "days": 62,
+                        "group": 2,
+                        "mean_return": -0.001074520176456821,
+                        "rows": 3100
+                      },
+                      {
+                        "assigned_rows": 3100,
+                        "days": 62,
+                        "group": 3,
+                        "mean_return": -0.001122234290645968,
+                        "rows": 3100
+                      },
+                      {
+                        "assigned_rows": 3100,
+                        "days": 62,
+                        "group": 4,
+                        "mean_return": -0.0004834399492509905,
+                        "rows": 3100
+                      },
+                      {
+                        "assigned_rows": 3100,
+                        "days": 62,
+                        "group": 5,
+                        "mean_return": -0.0014293449348019018,
+                        "rows": 3100
+                      }
+                    ]
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/paired_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/instruments",
+                    "value": 250
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  }
+                ],
+                "source_sha256": "a4b8c0001404378754be43ce2587522feea883b4da7c9b323f29e200f96bff5a",
+                "status": "met",
+                "stop_scope": "none",
+                "text": "在验证期取得非空 IC、Rank IC 与5等频分组收益估计，并报告配对样本行数与有效截面天数",
+                "verifier_stop_scope": "none"
+              },
+              {
+                "assessor_stop_scope": "none",
+                "author_status": "not_met",
+                "criterion_id": "r1-s2-1c860cc3df64",
+                "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/ci95_low",
+                    "value": -0.04529162295045557
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/ci95_high",
+                    "value": 0.010361853364231684
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/metric",
+                    "value": "high_minus_low"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/ci95_low",
+                    "value": -0.0019490862171864197
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/ci95_high",
+                    "value": 0.0016482938384224214
+                  }
+                ],
+                "independent_status": "not_met",
+                "index": 2,
+                "iteration": 1,
+                "kind": "success",
+                "observations": [
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/ci95_low",
+                    "value": -0.04529162295045557
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/ci95_high",
+                    "value": 0.010361853364231684
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/metric",
+                    "value": "high_minus_low"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/ci95_low",
+                    "value": -0.0019490862171864197
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/ci95_high",
+                    "value": 0.0016482938384224214
+                  }
+                ],
+                "source_sha256": "ac7bfd8d67e9716c831a17e988c3ce6006084e59ed5ea4c48c2a0dc7ba3c1209",
+                "status": "not_met",
+                "stop_scope": "none",
+                "text": "Rank IC 与最高组减最低组收益差的95%区间整体在零上方或零下方，可给出明确方向结论",
+                "verifier_stop_scope": "none"
+              },
+              {
+                "assessor_stop_scope": "line",
+                "author_status": "not_met",
+                "criterion_id": "r1-f1-30afb576610a",
+                "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/paired_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/instruments",
+                    "value": 250
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/days",
+                    "value": 62
+                  }
+                ],
+                "independent_status": "not_met",
+                "index": 1,
+                "iteration": 1,
+                "kind": "failure",
+                "observations": [
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/paired_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/instruments",
+                    "value": 250
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/rows",
+                    "value": 15500
+                  }
+                ],
+                "source_sha256": "fe918f4df9f06bbce33ea9b5d881fbeee4f91f6d0723b7d96c17c19a764de1c6",
+                "status": "not_met",
+                "stop_scope": "undetermined",
+                "text": "验证期有效配对样本过少或截面天数不足，无法形成稳定估计",
+                "verifier_stop_scope": "none"
+              },
+              {
+                "assessor_stop_scope": "line",
+                "author_status": "not_met",
+                "criterion_id": "r1-f2-e2da798253c7",
+                "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.02491095428820114
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/mean",
+                    "value": -0.017464884793111944
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/mean",
+                    "value": -0.00015039618938199917
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/0/assigned_rows",
+                    "value": 3100
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/1/assigned_rows",
+                    "value": 3100
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/2/assigned_rows",
+                    "value": 3100
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/3/assigned_rows",
+                    "value": 3100
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/4/assigned_rows",
+                    "value": 3100
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  }
+                ],
+                "independent_status": "not_met",
+                "index": 2,
+                "iteration": 1,
+                "kind": "failure",
+                "observations": [
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.02491095428820114
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/mean",
+                    "value": -0.017464884793111944
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/2/mean",
+                    "value": -0.00015039618938199917
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.001278948745419902
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/1/mean_return",
+                    "value": -0.001074520176456821
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/2/mean_return",
+                    "value": -0.001122234290645968
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/3/mean_return",
+                    "value": -0.0004834399492509905
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/4/mean_return",
+                    "value": -0.0014293449348019018
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  }
+                ],
+                "source_sha256": "af13c8ec05bf7920ede3c99fa79b02a3644f8037c31347e1a51df9a76b98d54c",
+                "status": "not_met",
+                "stop_scope": "undetermined",
+                "text": "因子或标签在多数日期为常数/缺失，导致 IC 与分组收益为空",
+                "verifier_stop_scope": "none"
+              },
+              {
+                "assessor_stop_scope": "none",
+                "author_status": "met",
+                "criterion_id": "r2-s1-69d8a29b05be",
+                "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                "evidence_refs": [
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1"
+                ],
+                "independent_evidence_refs": [
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/window/start",
+                    "value": "2018-07-02"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/window/end",
+                    "value": "2018-09-28"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_window/start",
+                    "value": "2018-07-02"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_window/end",
+                    "value": "2018-09-26"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/label_horizon_days",
+                    "value": 1
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/pool",
+                    "value": "test250"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/sample",
+                    "value": "validation"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/expression",
+                    "value": "(Mean($volume,5)-Mean($volume,20))/(Std($volume,20)+1e-12)"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/metric",
+                    "value": "ic"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.006553528064697758
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/ci95_low",
+                    "value": -0.03814494408579531
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/ci95_high",
+                    "value": 0.025037887956399794
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/1/mean",
+                    "value": -0.019626097461415012
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/1/ci95_low",
+                    "value": -0.049847602558837203
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/1/ci95_high",
+                    "value": 0.010595407636007179
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/2/metric",
+                    "value": "high_minus_low"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/2/mean",
+                    "value": -0.00044778422001869446
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/2/ci95_low",
+                    "value": -0.0024119560885540363
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/2/ci95_high",
+                    "value": 0.0015163876485166476
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/quantiles",
+                    "value": 5
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.0011089320721164822
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/1/mean_return",
+                    "value": -0.0013431173755276585
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/2/mean_return",
+                    "value": -0.0009535662589534633
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/3/mean_return",
+                    "value": -0.00042615609784280094
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/4/mean_return",
+                    "value": -0.0015567162921351766
+                  }
+                ],
+                "independent_status": "met",
+                "index": 1,
+                "iteration": 2,
+                "kind": "success",
+                "observations": [
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/metric",
+                    "value": "ic"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.006553528064697758
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/ci95_low",
+                    "value": -0.03814494408579531
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/ci95_high",
+                    "value": 0.025037887956399794
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/1/mean",
+                    "value": -0.019626097461415012
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/1/ci95_low",
+                    "value": -0.049847602558837203
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/1/ci95_high",
+                    "value": 0.010595407636007179
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/0/group",
+                    "value": 1
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.0011089320721164822
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/4/group",
+                    "value": 5
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/4/mean_return",
+                    "value": -0.0015567162921351766
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups",
+                    "value": [
+                      {
+                        "assigned_rows": 3100,
+                        "days": 62,
+                        "group": 1,
+                        "mean_return": -0.0011089320721164822,
+                        "rows": 3100
+                      },
+                      {
+                        "assigned_rows": 3100,
+                        "days": 62,
+                        "group": 2,
+                        "mean_return": -0.0013431173755276585,
+                        "rows": 3100
+                      },
+                      {
+                        "assigned_rows": 3100,
+                        "days": 62,
+                        "group": 3,
+                        "mean_return": -0.0009535662589534633,
+                        "rows": 3100
+                      },
+                      {
+                        "assigned_rows": 3100,
+                        "days": 62,
+                        "group": 4,
+                        "mean_return": -0.00042615609784280094,
+                        "rows": 3100
+                      },
+                      {
+                        "assigned_rows": 3100,
+                        "days": 62,
+                        "group": 5,
+                        "mean_return": -0.0015567162921351766,
+                        "rows": 3100
+                      }
+                    ]
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/window/start",
+                    "value": "2018-07-02"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/window/end",
+                    "value": "2018-09-28"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/label_horizon_days",
+                    "value": 1
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/pool",
+                    "value": "test250"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/quantiles",
+                    "value": 5
+                  }
+                ],
+                "source_sha256": "e956b619a839202e79fb3189aba33d7762a04cfffb3e293a1f4349b06761c20b",
+                "status": "met",
+                "stop_scope": "none",
+                "text": "给出标准化放量偏离在验证期（test250，2018-07-02至2018-09-28，1日标签）的 IC、Rank IC 与5分组收益，并附95%区间",
+                "verifier_stop_scope": "none"
+              },
+              {
+                "assessor_stop_scope": "none",
+                "author_status": "undetermined",
+                "criterion_id": "r2-s2-d15e41d9d45f",
+                "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                "evidence_refs": [
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1"
+                ],
+                "independent_evidence_refs": [
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/label_expression",
+                    "value": "Ref($close, -2)/Ref($close, -1)-1"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/label_horizon_days",
+                    "value": 1
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/pool",
+                    "value": "test250"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/market",
+                    "value": "stock"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/quantiles",
+                    "value": 5
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/sample",
+                    "value": "validation"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/instruments",
+                    "value": 250
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/metric",
+                    "value": "ic"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.0011089320721164822
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/label_expression",
+                    "value": "Ref($close, -2)/Ref($close, -1)-1"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/label_horizon_days",
+                    "value": 1
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/pool",
+                    "value": "test250"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/market",
+                    "value": "stock"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/quantiles",
+                    "value": 5
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/instruments",
+                    "value": 250
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/metric",
+                    "value": "ic"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.001278948745419902
+                  }
+                ],
+                "independent_status": "met",
+                "index": 2,
+                "iteration": 2,
+                "kind": "success",
+                "observations": [
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/label_expression",
+                    "value": "Ref($close, -2)/Ref($close, -1)-1"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/label_horizon_days",
+                    "value": 1
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/pool",
+                    "value": "test250"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/quantiles",
+                    "value": 5
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/sample_fingerprint",
+                    "value": "c746d9c156d9c51184747a6412c05227d81d8654f1f10f119d9eed0afb2eb894"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/paired_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  }
+                ],
+                "source_sha256": "915142c4ff711437b38d22f9bb7b8b277612e9707bb6c0b8d241a28018ea4f40",
+                "status": "undetermined",
+                "stop_scope": "none",
+                "text": "结果可与首轮量比检验的同名指标直接对照（同标签、同标的池、同分组口径）",
+                "verifier_stop_scope": "none"
+              },
+              {
+                "assessor_stop_scope": "none",
+                "author_status": "not_met",
+                "criterion_id": "r2-f1-19049ee6fe24",
+                "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                "evidence_refs": [
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1"
+                ],
+                "independent_evidence_refs": [
+                  "dc2b9898-a17c-44b3-bc24-1ec74585fc18",
+                  "5373d223-85f7-4623-a615-d50129b3e9a0",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "dc2b9898-a17c-44b3-bc24-1ec74585fc18",
+                    "path": "/expressions/0",
+                    "value": "Mean($volume,5)/(Mean($volume,20)+1e-12)"
+                  },
+                  {
+                    "evidence_id": "dc2b9898-a17c-44b3-bc24-1ec74585fc18",
+                    "path": "/factors",
+                    "value": 1
+                  },
+                  {
+                    "evidence_id": "dc2b9898-a17c-44b3-bc24-1ec74585fc18",
+                    "path": "/required_fields/0",
+                    "value": "$close"
+                  },
+                  {
+                    "evidence_id": "dc2b9898-a17c-44b3-bc24-1ec74585fc18",
+                    "path": "/required_fields/1",
+                    "value": "$volume"
+                  },
+                  {
+                    "evidence_id": "5373d223-85f7-4623-a615-d50129b3e9a0",
+                    "path": "/expressions/0",
+                    "value": "(Mean($volume,5)-Mean($volume,20))/(Std($volume,20)+1e-12)"
+                  },
+                  {
+                    "evidence_id": "5373d223-85f7-4623-a615-d50129b3e9a0",
+                    "path": "/factors",
+                    "value": 1
+                  },
+                  {
+                    "evidence_id": "5373d223-85f7-4623-a615-d50129b3e9a0",
+                    "path": "/required_fields/0",
+                    "value": "$volume"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/instruments",
+                    "value": 250
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.006553528064697758
+                  }
+                ],
+                "independent_status": "not_met",
+                "index": 1,
+                "iteration": 2,
+                "kind": "failure",
+                "observations": [
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/expression",
+                    "value": "(Mean($volume,5)-Mean($volume,20))/(Std($volume,20)+1e-12)"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/paired_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/days",
+                    "value": 62
+                  }
+                ],
+                "source_sha256": "d2c4dfc39fc79d1fb5f3ea245a9692c000d563b594aae550d07a6c9c7d2377c1",
+                "status": "not_met",
+                "stop_scope": "none",
+                "text": "因子表达式未通过数据契约校验或验证期样本不足导致无法计算",
+                "verifier_stop_scope": "none"
+              },
+              {
+                "assessor_stop_scope": "none",
+                "author_status": "undetermined",
+                "criterion_id": "r2-f2-6ccba44d7ecc",
+                "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                "evidence_refs": [
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1"
+                ],
+                "independent_evidence_refs": [
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/label_expression",
+                    "value": "Ref($close, -2)/Ref($close, -1)-1"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/label_horizon_days",
+                    "value": 1
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/pool",
+                    "value": "test250"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/market",
+                    "value": "stock"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/quantiles",
+                    "value": 5
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/instruments",
+                    "value": 250
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/paired_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/metric",
+                    "value": "ic"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.006553528064697758
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/estimates/1/mean",
+                    "value": -0.019626097461415012
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.0011089320721164822
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/groups/4/mean_return",
+                    "value": -0.0015567162921351766
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/label_expression",
+                    "value": "Ref($close, -2)/Ref($close, -1)-1"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/label_horizon_days",
+                    "value": 1
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/pool",
+                    "value": "test250"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/market",
+                    "value": "stock"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/quantiles",
+                    "value": 5
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/instruments",
+                    "value": 250
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/metric",
+                    "value": "ic"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.02491095428820114
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/estimates/1/mean",
+                    "value": -0.017464884793111944
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.001278948745419902
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/groups/4/mean_return",
+                    "value": -0.0014293449348019018
+                  }
+                ],
+                "independent_status": "not_met",
+                "index": 2,
+                "iteration": 2,
+                "kind": "failure",
+                "observations": [
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/sample_fingerprint",
+                    "value": "c746d9c156d9c51184747a6412c05227d81d8654f1f10f119d9eed0afb2eb894"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/paired_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/universe_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/label_expression",
+                    "value": "Ref($close, -2)/Ref($close, -1)-1"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/label_horizon_days",
+                    "value": 1
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/pool",
+                    "value": "test250"
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/quantiles",
+                    "value": 5
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/limitations",
+                    "value": [
+                      "原始信号与收盘至收盘的未来收益按信号日、标的配对。只计入区间内可结算的标签；缺失标签剔除可能产生样本偏差。",
+                      "同一交易日内计算统计，再按有效交易日等权平均。收益未扣交易成本，观察性结果不能识别因果关系。",
+                      "95% 区间为日统计均值的渐近 Newey–West 区间，使用 Bartlett 权重与重叠期限调整；少于三个有效日不估计区间。",
+                      "每天先以有效信号的平均秩分组，同值保持同组，组内标的等权。少于分组数的截面跳过；组均值各用本组有效日，两项收益差仅用比较双方都有收益的同日。"
+                    ]
+                  }
+                ],
+                "source_sha256": "9f7144430acdff9aca1e58b328ae4b0ee2441653c575176220af5a0e1185bd70",
+                "status": "undetermined",
+                "stop_scope": "none",
+                "text": "无法在与首轮一致的样本口径下产出可比指标",
+                "verifier_stop_scope": "none"
+              },
+              {
+                "assessor_stop_scope": "none",
+                "author_status": "met",
+                "criterion_id": "r3-s1-423846da817a",
+                "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                "evidence_refs": [
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1"
+                ],
+                "independent_evidence_refs": [
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/metric",
+                    "value": "ic"
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.013879397869036126
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/ci95_low",
+                    "value": -0.03968683445305262
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/ci95_high",
+                    "value": 0.011928038714980368
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/mean",
+                    "value": -0.01977822294089427
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/ci95_low",
+                    "value": -0.04510854638107973
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/ci95_high",
+                    "value": 0.005552100499291189
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/metric",
+                    "value": "high_minus_low"
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/mean",
+                    "value": 5.685794738031218e-05
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/ci95_low",
+                    "value": -0.0011852264832814628
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/ci95_high",
+                    "value": 0.0012989423780420872
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  }
+                ],
+                "independent_status": "met",
+                "index": 1,
+                "iteration": 3,
+                "kind": "success",
+                "observations": [
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates",
+                    "value": [
+                      {
+                        "ci95_high": 0.011928038714980368,
+                        "ci95_low": -0.03968683445305262,
+                        "days": 62,
+                        "hac_lag": 3,
+                        "mean": -0.013879397869036126,
+                        "metric": "ic",
+                        "rows": 15500
+                      },
+                      {
+                        "ci95_high": 0.005552100499291189,
+                        "ci95_low": -0.04510854638107973,
+                        "days": 62,
+                        "hac_lag": 3,
+                        "mean": -0.01977822294089427,
+                        "metric": "rank_ic",
+                        "rows": 15500
+                      },
+                      {
+                        "ci95_high": 0.0012989423780420872,
+                        "ci95_low": -0.0011852264832814628,
+                        "days": 62,
+                        "hac_lag": 3,
+                        "mean": 5.685794738031218e-05,
+                        "metric": "high_minus_low",
+                        "rows": 6200
+                      },
+                      {
+                        "ci95_high": 0.0006325272887280618,
+                        "ci95_low": -0.0012833180166356734,
+                        "days": 62,
+                        "hac_lag": 3,
+                        "mean": -0.00032539536395380587,
+                        "metric": "high_minus_rest",
+                        "rows": 15500
+                      }
+                    ]
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.013879397869036126
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/ci95_low",
+                    "value": -0.03968683445305262
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/ci95_high",
+                    "value": 0.011928038714980368
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/mean",
+                    "value": -0.01977822294089427
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/ci95_low",
+                    "value": -0.04510854638107973
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/ci95_high",
+                    "value": 0.005552100499291189
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/mean",
+                    "value": 5.685794738031218e-05
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/ci95_low",
+                    "value": -0.0011852264832814628
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/ci95_high",
+                    "value": 0.0012989423780420872
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  }
+                ],
+                "source_sha256": "61619b2c6ab04ccb9cd357b0d7ea8f7d09e34f809ae1b20d3ee3e9e966693097",
+                "status": "met",
+                "stop_scope": "none",
+                "text": "报告 IC、Rank IC、high_minus_low 的点估计及95%区间，且样本日数与行数与前两轮可比（约62个信号日、15500行）",
+                "verifier_stop_scope": "none"
+              },
+              {
+                "assessor_stop_scope": "none",
+                "author_status": "not_met",
+                "criterion_id": "r3-s2-b17580d4d22a",
+                "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                "evidence_refs": [
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "independent_evidence_refs": [
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.013879397869036126
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/ci95_low",
+                    "value": -0.03968683445305262
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/mean",
+                    "value": -0.01977822294089427
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/ci95_low",
+                    "value": -0.04510854638107973
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.0013948718578584726
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/1/mean_return",
+                    "value": -0.0009495797657197521
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/2/mean_return",
+                    "value": -0.0006512057396673388
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/3/mean_return",
+                    "value": -0.001054816822851858
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/4/mean_return",
+                    "value": -0.0013380139104781615
+                  }
+                ],
+                "independent_status": "not_met",
+                "index": 2,
+                "iteration": 3,
+                "kind": "success",
+                "observations": [
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/mean",
+                    "value": -0.013879397869036126
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/ci95_low",
+                    "value": -0.03968683445305262
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/mean",
+                    "value": -0.01977822294089427
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/ci95_low",
+                    "value": -0.04510854638107973
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.0013948718578584726
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/1/mean_return",
+                    "value": -0.0009495797657197521
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/2/mean_return",
+                    "value": -0.0006512057396673388
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/3/mean_return",
+                    "value": -0.001054816822851858
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/4/mean_return",
+                    "value": -0.0013380139104781615
+                  }
+                ],
+                "source_sha256": "5be3774c84b897f84cc95cf09f04c7e95c29333f7833a298eb709b5177f07d5c",
+                "status": "not_met",
+                "stop_scope": "none",
+                "text": "若 IC 与秩相关均为正且区间不含0、分组收益单调递增，则支持重尾/短窗噪声解释，进入下一步训练阶段对照检验",
+                "verifier_stop_scope": "none"
+              },
+              {
+                "assessor_stop_scope": "line",
+                "author_status": "met",
+                "criterion_id": "r3-f1-e65723140561",
+                "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                "evidence_refs": [
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "independent_evidence_refs": [
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/ci95_low",
+                    "value": -0.03968683445305262
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/ci95_high",
+                    "value": 0.011928038714980368
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/ci95_low",
+                    "value": -0.04510854638107973
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/ci95_high",
+                    "value": 0.005552100499291189
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/ci95_low",
+                    "value": -0.0011852264832814628
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/ci95_high",
+                    "value": 0.0012989423780420872
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.0013948718578584726
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/1/mean_return",
+                    "value": -0.0009495797657197521
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/2/mean_return",
+                    "value": -0.0006512057396673388
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/3/mean_return",
+                    "value": -0.001054816822851858
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/4/mean_return",
+                    "value": -0.0013380139104781615
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/metric",
+                    "value": "ic"
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/metric",
+                    "value": "rank_ic"
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/metric",
+                    "value": "high_minus_low"
+                  }
+                ],
+                "independent_status": "met",
+                "index": 1,
+                "iteration": 3,
+                "kind": "failure",
+                "logic": {
+                  "atoms": [
+                    {
+                      "assessor_status": "met",
+                      "atom_id": "r3-f1-e65723140561.1",
+                      "independent_observations": [
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/0/metric",
+                          "value": "ic"
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/0/ci95_low",
+                          "value": -0.03968683445305262
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/0/ci95_high",
+                          "value": 0.011928038714980368
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/1/metric",
+                          "value": "rank_ic"
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/1/ci95_low",
+                          "value": -0.04510854638107973
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/1/ci95_high",
+                          "value": 0.005552100499291189
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/2/metric",
+                          "value": "high_minus_low"
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/2/ci95_low",
+                          "value": -0.0011852264832814628
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/2/ci95_high",
+                          "value": 0.0012989423780420872
+                        }
+                      ],
+                      "method": "paired_reading",
+                      "observations": [
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/0/ci95_low",
+                          "value": -0.03968683445305262
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/0/ci95_high",
+                          "value": 0.011928038714980368
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/1/ci95_low",
+                          "value": -0.04510854638107973
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/1/ci95_high",
+                          "value": 0.005552100499291189
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/2/ci95_low",
+                          "value": -0.0011852264832814628
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/estimates/2/ci95_high",
+                          "value": 0.0012989423780420872
+                        }
+                      ],
+                      "status": "met",
+                      "text": "IC、Rank IC、high_minus_low 的95%区间均含0",
+                      "verifier_status": "met"
+                    },
+                    {
+                      "assessor_status": "met",
+                      "atom_id": "r3-f1-e65723140561.2",
+                      "independent_observations": [
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/groups/0/mean_return",
+                          "value": -0.0013948718578584726
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/groups/1/mean_return",
+                          "value": -0.0009495797657197521
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/groups/2/mean_return",
+                          "value": -0.0006512057396673388
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/groups/3/mean_return",
+                          "value": -0.001054816822851858
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/groups/4/mean_return",
+                          "value": -0.0013380139104781615
+                        }
+                      ],
+                      "method": "paired_reading",
+                      "observations": [
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/groups/0/mean_return",
+                          "value": -0.0013948718578584726
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/groups/1/mean_return",
+                          "value": -0.0009495797657197521
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/groups/2/mean_return",
+                          "value": -0.0006512057396673388
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/groups/3/mean_return",
+                          "value": -0.001054816822851858
+                        },
+                        {
+                          "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                          "path": "/statistics/groups/4/mean_return",
+                          "value": -0.0013380139104781615
+                        }
+                      ],
+                      "status": "met",
+                      "text": "分组收益非单调",
+                      "verifier_status": "met"
+                    }
+                  ],
+                  "consequence": "判定第三轮构造仍未给出可检测信号，不再在同一机制上继续微调因子形状",
+                  "operator": "or",
+                  "premise": "IC、Rank IC、high_minus_low 的95%区间均含0或分组收益非单调"
+                },
+                "observations": [
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/ci95_low",
+                    "value": -0.03968683445305262
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/0/ci95_high",
+                    "value": 0.011928038714980368
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/ci95_low",
+                    "value": -0.04510854638107973
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/1/ci95_high",
+                    "value": 0.005552100499291189
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/ci95_low",
+                    "value": -0.0011852264832814628
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/estimates/2/ci95_high",
+                    "value": 0.0012989423780420872
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/0/mean_return",
+                    "value": -0.0013948718578584726
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/1/mean_return",
+                    "value": -0.0009495797657197521
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/2/mean_return",
+                    "value": -0.0006512057396673388
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/3/mean_return",
+                    "value": -0.001054816822851858
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/groups/4/mean_return",
+                    "value": -0.0013380139104781615
+                  }
+                ],
+                "source_sha256": "8c6ecf147c35278a333788c061774f20dadeec4674998a47ec0a6b25c0f8ea3d",
+                "status": "met",
+                "stop_scope": "as_written",
+                "text": "IC、Rank IC、high_minus_low 的95%区间均含0或分组收益非单调，则判定第三轮构造仍未给出可检测信号，不再在同一机制上继续微调因子形状",
+                "verifier_stop_scope": "study"
+              },
+              {
+                "assessor_stop_scope": "none",
+                "author_status": "not_met",
+                "criterion_id": "r3-f2-5634eed41918",
+                "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                "evidence_refs": [
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1"
+                ],
+                "independent_evidence_refs": [
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "independent_observations": [
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/paired_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/instruments",
+                    "value": 250
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  }
+                ],
+                "independent_status": "not_met",
+                "index": 2,
+                "iteration": 3,
+                "kind": "failure",
+                "observations": [
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_days",
+                    "value": 62
+                  },
+                  {
+                    "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                    "path": "/statistics/signal_rows",
+                    "value": 15500
+                  }
+                ],
+                "source_sha256": "0cb37c2785a1530aa3b5bf6ae6e30739fab89ecd4f9b968d0a08a87c3b65757a",
+                "status": "not_met",
+                "stop_scope": "none",
+                "text": "样本可用行数或交易日数明显少于前两轮（如有效日<50），视为口径不可比，需说明缺口后再决定",
+                "verifier_stop_scope": "none"
+              }
+            ],
+            "mode": "registered",
+            "researcher_reason": "三个递进迭代（量比、量比 z-score、对数稳健 z-score）在 62 个交易日的 validation 样本上给出一致但方向相反的图景：IC 与分位差点估计略偏负，而所有 95% 区间均跨 0，且不同口径下极值组位置不一致（最高收益组分别落在第 4、4、3 组），说明信号不存在稳定的横截面排序能力，属于\"无显著效应\"而非可用因子。继续在同一短窗口内增加变体（更多量能窗口、更多分位、更多变换）只会加剧多重比较与过拟合风险，且样本窗口本身（2018 Q3 单一行情、250 只股票、1 日标签）限制了任何更强的结论。只有在更长时间、多市场状态、市场中性化与含成本框架下重测，才可能区分真实小效应与噪声，因此在此结束本轮研究。",
+            "stop_refs": [
+              "r3-f1-e65723140561"
+            ]
+          },
+          "evidence_sha256": "4c8254e8ac10803a378c93f71dceb0354953738f50cff8a372a55702d078cc60",
+          "measurement_check": {
+            "comparisons": [
+              {
+                "artifact_id": "2646f08d-b990-4ca7-8cbf-1c1fbb9422ee",
+                "ci95_high": 0.0016482938384224214,
+                "ci95_low": -0.0019490862171864197,
+                "days": 62,
+                "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.00015039618938199917,
+                "metric": "high_minus_low",
+                "rows": 6200
+              },
+              {
+                "artifact_id": "8f7230fe-6d15-4719-b975-1ff7e695b3ae",
+                "ci95_high": 0.0015163876485166476,
+                "ci95_low": -0.0024119560885540363,
+                "days": 62,
+                "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": -0.00044778422001869446,
+                "metric": "high_minus_low",
+                "rows": 6200
+              },
+              {
+                "artifact_id": "81689cda-15af-4c04-aee2-ef6724ee5052",
+                "ci95_high": 0.0012989423780420872,
+                "ci95_low": -0.0011852264832814628,
+                "days": 62,
+                "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+                "hac_lag": 3,
+                "interval_relation": "contains_zero",
+                "mean": 5.685794738031218e-05,
+                "metric": "high_minus_low",
+                "rows": 6200
+              }
+            ],
+            "context": null,
+            "design": "observational_cross_section",
+            "expected_direction": "positive",
+            "inference": "directional_association",
+            "measured_outcome": "inconclusive",
+            "null_value": 0
+          },
+          "submission_sha256": "fe4c871f9eea924380874ba94eef9561ae8d441d221e71e79420d71e840a45b6",
+          "text_check": {
+            "design_claims": [],
+            "discrepancies": [
+              {
+                "assessment": "confirmed",
+                "discrepancy": "与三条 StageMeasurement 的 statistics.estimates 一致（ic/rank_ic 的 mean 分别为 -0.02491/-0.01746、-0.00655/-0.01963、-0.01388/-0.01978）。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "横截面 IC/rank IC 点估计均为小幅负值（ic 分别为 -0.0249、-0.0066、-0.0139；rank_ic 为 -0.0175、-0.0196、-0.0198）",
+                "field": "answer"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "检查 record 中 high_minus_low / high_minus_rest 的均值与 95% 区间：(-1.504bp, -19.49~16.48)、(-4.478bp, -24.12~15.16)、(+0.5686bp, -11.85~12.99)；high_minus_rest (-4.396, -5.988, -3.254)，区间均跨 0。全部相符。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "high_minus_low 分别为 -1.50bp（[-19.5, +16.5]）、-4.48bp（[-24.1, +15.2]）、+0.57bp（[-11.9, +13.0]），high_minus_rest 为 -4.40bp、-5.99bp、-3.25bp，区间同样全部包含 0",
+                "field": "answer"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "三条测量的所有组 mean_return 均落在 -0.000426 ~ -0.001557 之间，约 -0.043% 至 -0.156%；所述区间与记录量级一致（最小值口径略保守，不影响结论）。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "五组平均收益全为负（约 -0.043% 至 -0.143%/日）",
+                "field": "answer"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "三条测量的 window 为 2018-07-02~2018-09-28，signal_days=62，instruments=250，sample=validation，pool=test250。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "在 2018-07-02 至 2018-09-28（62 个信号日、250 只股票、validation 样本）",
+                "field": "answer"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "三组 observed_group_return_extrema.maximum 的 groups 分别为 [4]、[4]、[3]，与文字一致。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "最高收益组分别落在第 4、4、3 组",
+                "field": "stop_reason"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "假设 content 声明 factor 预期横截面方向为正，测量为关联性检验而非因果识别，与 measurement_basis 表述一致。",
+                "evidence_refs": [
+                  "dc2b9898-a17c-44b3-bc24-1ec74585fc18",
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d"
+                ],
+                "excerpt": "expected_direction: positive / inference: directional_association",
+                "field": "measurement_basis"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "label_expression 与 label_horizon_days=1 在三条测量中一致。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "标签为 1 日前瞻收益（Ref($close,-2)/Ref($close,-1)-1）",
+                "field": "limitations"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "record 的 limitations 明确“收益未扣交易成本，观察性结果不能识别因果关系”，与提交的局限一致。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "全部为观察性、未扣交易成本的毛收益",
+                "field": "limitations"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "record 未提供市场中性化或基准调整信息，仅给出原始分组收益；该局限与记录相符。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "high_minus_rest 等水平差未做市场/beta 中性化",
+                "field": "limitations"
+              },
+              {
+                "assessment": "confirmed",
+                "discrepancy": "record 的区间为渐近 Newey–West 区间，未提及多重性校正；且研究顺序检验了三个变体。该局限成立。",
+                "evidence_refs": [
+                  "0a2c8639-88a7-4801-b02d-5334c158a02d",
+                  "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+                  "e25d2ace-8911-42c5-8754-6eb2d3958dcd"
+                ],
+                "excerpt": "存在多重比较问题，名义区间未做多重性校正",
+                "field": "limitations"
+              }
+            ],
+            "position": "undetermined",
+            "unbound_rule_claims": []
+          },
+          "version": 2
+        },
+        "version": 3
+      },
+      "related": {}
+    }
+  ],
+  "frozen_evidence": {
+    "brief": "最近放量的股票之后会不会表现更好",
+    "evidence": [
+      {
+        "artifact_id": "c6c304c8-f609-4431-ae56-c900cc435306",
+        "id": "dc2b9898-a17c-44b3-bc24-1ec74585fc18",
+        "kind": "StageHypothesis",
+        "node_id": "85890682-be94-4c1a-adbe-58ce47d33c5f",
+        "observations": {
+          "expressions": [
+            "Mean($volume,5)/(Mean($volume,20)+1e-12)"
+          ],
+          "factors": 1,
+          "required_fields": [
+            "$close",
+            "$volume"
+          ]
+        },
+        "quality": "verified"
+      },
+      {
+        "artifact_id": "2646f08d-b990-4ca7-8cbf-1c1fbb9422ee",
+        "id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+        "kind": "StageMeasurement",
+        "node_id": "7f90f0b9-66a3-4861-a734-1a18bd7aba3a",
+        "observations": {
+          "expression": "Mean($volume,5)/(Mean($volume,20)+1e-12)",
+          "factor_id": "volume_surge_5_20",
+          "hypothesis_id": "c6c304c8-f609-4431-ae56-c900cc435306",
+          "instrument_limit": null,
+          "label_expression": "Ref($close, -2)/Ref($close, -1)-1",
+          "label_horizon_days": 1,
+          "market": "stock",
+          "metrics": [
+            "ic",
+            "rank_ic",
+            "quantile_returns"
+          ],
+          "pool": "test250",
+          "quantiles": 5,
+          "sample": "validation",
+          "statistics": {
+            "estimates": [
+              {
+                "ci95_high": 0.008055604052870754,
+                "ci95_low": -0.05787751262927303,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": -0.02491095428820114,
+                "metric": "ic",
+                "rows": 15500
+              },
+              {
+                "ci95_high": 0.010361853364231684,
+                "ci95_low": -0.04529162295045557,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": -0.017464884793111944,
+                "metric": "rank_ic",
+                "rows": 15500
+              },
+              {
+                "ci95_high": 0.0016482938384224214,
+                "ci95_low": -0.0019490862171864197,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": -0.00015039618938199917,
+                "metric": "high_minus_low",
+                "rows": 6200
+              },
+              {
+                "ci95_high": 0.0009300739313814188,
+                "ci95_low": -0.001809192220098381,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": -0.0004395591443584811,
+                "metric": "high_minus_rest",
+                "rows": 15500
+              }
+            ],
+            "groups": [
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 1,
+                "mean_return": -0.001278948745419902,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 2,
+                "mean_return": -0.001074520176456821,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 3,
+                "mean_return": -0.001122234290645968,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 4,
+                "mean_return": -0.0004834399492509905,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 5,
+                "mean_return": -0.0014293449348019018,
+                "rows": 3100
+              }
+            ],
+            "instruments": 250,
+            "limitations": [
+              "原始信号与收盘至收盘的未来收益按信号日、标的配对。只计入区间内可结算的标签；缺失标签剔除可能产生样本偏差。",
+              "同一交易日内计算统计，再按有效交易日等权平均。收益未扣交易成本，观察性结果不能识别因果关系。",
+              "95% 区间为日统计均值的渐近 Newey–West 区间，使用 Bartlett 权重与重叠期限调整；少于三个有效日不估计区间。",
+              "每天先以有效信号的平均秩分组，同值保持同组，组内标的等权。少于分组数的截面跳过；组均值各用本组有效日，两项收益差仅用比较双方都有收益的同日。"
+            ],
+            "paired_rows": 15500,
+            "sample_fingerprint": "60466299a41957a9bf186a62c871dad729a4669860eaf57e63ade685e423e0fe",
+            "signal_days": 62,
+            "signal_rows": 15500,
+            "signal_window": {
+              "end": "2018-09-26",
+              "start": "2018-07-02"
+            },
+            "universe_rows": 15500
+          },
+          "window": {
+            "end": "2018-09-28",
+            "start": "2018-07-02"
+          }
+        },
+        "quality": "verified"
+      },
+      {
+        "artifact_id": "6fa963ec-a706-4dae-8d02-b9bbc902a7b2",
+        "id": "5373d223-85f7-4623-a615-d50129b3e9a0",
+        "kind": "StageHypothesis",
+        "node_id": "5842f8de-a4fe-4e77-a4d2-af90b301ebbc",
+        "observations": {
+          "expressions": [
+            "(Mean($volume,5)-Mean($volume,20))/(Std($volume,20)+1e-12)"
+          ],
+          "factors": 1,
+          "required_fields": [
+            "$volume"
+          ]
+        },
+        "quality": "verified"
+      },
+      {
+        "artifact_id": "8f7230fe-6d15-4719-b975-1ff7e695b3ae",
+        "id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+        "kind": "StageMeasurement",
+        "node_id": "028281f7-bbe8-48d7-bede-beffcc6b08cd",
+        "observations": {
+          "expression": "(Mean($volume,5)-Mean($volume,20))/(Std($volume,20)+1e-12)",
+          "factor_id": "volume_surge_5_20",
+          "hypothesis_id": "6fa963ec-a706-4dae-8d02-b9bbc902a7b2",
+          "instrument_limit": null,
+          "label_expression": "Ref($close, -2)/Ref($close, -1)-1",
+          "label_horizon_days": 1,
+          "market": "stock",
+          "metrics": [
+            "ic",
+            "rank_ic",
+            "quantile_returns"
+          ],
+          "pool": "test250",
+          "quantiles": 5,
+          "sample": "validation",
+          "statistics": {
+            "estimates": [
+              {
+                "ci95_high": 0.025037887956399794,
+                "ci95_low": -0.03814494408579531,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": -0.006553528064697758,
+                "metric": "ic",
+                "rows": 15500
+              },
+              {
+                "ci95_high": 0.010595407636007179,
+                "ci95_low": -0.049847602558837203,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": -0.019626097461415012,
+                "metric": "rank_ic",
+                "rows": 15500
+              },
+              {
+                "ci95_high": 0.0015163876485166476,
+                "ci95_low": -0.0024119560885540363,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": -0.00044778422001869446,
+                "metric": "high_minus_low",
+                "rows": 6200
+              },
+              {
+                "ci95_high": 0.0007841088259263073,
+                "ci95_low": -0.0019816555079764583,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": -0.0005987733410250755,
+                "metric": "high_minus_rest",
+                "rows": 15500
+              }
+            ],
+            "groups": [
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 1,
+                "mean_return": -0.0011089320721164822,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 2,
+                "mean_return": -0.0013431173755276585,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 3,
+                "mean_return": -0.0009535662589534633,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 4,
+                "mean_return": -0.00042615609784280094,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 5,
+                "mean_return": -0.0015567162921351766,
+                "rows": 3100
+              }
+            ],
+            "instruments": 250,
+            "limitations": [
+              "原始信号与收盘至收盘的未来收益按信号日、标的配对。只计入区间内可结算的标签；缺失标签剔除可能产生样本偏差。",
+              "同一交易日内计算统计，再按有效交易日等权平均。收益未扣交易成本，观察性结果不能识别因果关系。",
+              "95% 区间为日统计均值的渐近 Newey–West 区间，使用 Bartlett 权重与重叠期限调整；少于三个有效日不估计区间。",
+              "每天先以有效信号的平均秩分组，同值保持同组，组内标的等权。少于分组数的截面跳过；组均值各用本组有效日，两项收益差仅用比较双方都有收益的同日。"
+            ],
+            "paired_rows": 15500,
+            "sample_fingerprint": "c746d9c156d9c51184747a6412c05227d81d8654f1f10f119d9eed0afb2eb894",
+            "signal_days": 62,
+            "signal_rows": 15500,
+            "signal_window": {
+              "end": "2018-09-26",
+              "start": "2018-07-02"
+            },
+            "universe_rows": 15500
+          },
+          "window": {
+            "end": "2018-09-28",
+            "start": "2018-07-02"
+          }
+        },
+        "quality": "verified"
+      },
+      {
+        "artifact_id": "9a049b26-f7ce-45a3-9c15-29574e682f50",
+        "id": "62678cc0-ee45-414a-967b-96c98e395ec1",
+        "kind": "StageHypothesis",
+        "node_id": "c849e50d-1d41-40b7-abd0-b95b4eadfb4e",
+        "observations": {
+          "expressions": [
+            "(Mean(Log($volume),10)-Mean(Log($volume),60))/(Mad(Log($volume),60)+1e-12)"
+          ],
+          "factors": 1,
+          "required_fields": [
+            "$volume"
+          ]
+        },
+        "quality": "verified"
+      },
+      {
+        "artifact_id": "81689cda-15af-4c04-aee2-ef6724ee5052",
+        "id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+        "kind": "StageMeasurement",
+        "node_id": "7c537563-80c1-4423-b185-682d1b1c380b",
+        "observations": {
+          "expression": "(Mean(Log($volume),10)-Mean(Log($volume),60))/(Mad(Log($volume),60)+1e-12)",
+          "factor_id": "volume_surge_5_20",
+          "hypothesis_id": "9a049b26-f7ce-45a3-9c15-29574e682f50",
+          "instrument_limit": null,
+          "label_expression": "Ref($close, -2)/Ref($close, -1)-1",
+          "label_horizon_days": 1,
+          "market": "stock",
+          "metrics": [
+            "ic",
+            "rank_ic",
+            "quantile_returns"
+          ],
+          "pool": "test250",
+          "quantiles": 5,
+          "sample": "validation",
+          "statistics": {
+            "estimates": [
+              {
+                "ci95_high": 0.011928038714980368,
+                "ci95_low": -0.03968683445305262,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": -0.013879397869036126,
+                "metric": "ic",
+                "rows": 15500
+              },
+              {
+                "ci95_high": 0.005552100499291189,
+                "ci95_low": -0.04510854638107973,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": -0.01977822294089427,
+                "metric": "rank_ic",
+                "rows": 15500
+              },
+              {
+                "ci95_high": 0.0012989423780420872,
+                "ci95_low": -0.0011852264832814628,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": 5.685794738031218e-05,
+                "metric": "high_minus_low",
+                "rows": 6200
+              },
+              {
+                "ci95_high": 0.0006325272887280618,
+                "ci95_low": -0.0012833180166356734,
+                "days": 62,
+                "hac_lag": 3,
+                "mean": -0.00032539536395380587,
+                "metric": "high_minus_rest",
+                "rows": 15500
+              }
+            ],
+            "groups": [
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 1,
+                "mean_return": -0.0013948718578584726,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 2,
+                "mean_return": -0.0009495797657197521,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 3,
+                "mean_return": -0.0006512057396673388,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 4,
+                "mean_return": -0.001054816822851858,
+                "rows": 3100
+              },
+              {
+                "assigned_rows": 3100,
+                "days": 62,
+                "group": 5,
+                "mean_return": -0.0013380139104781615,
+                "rows": 3100
+              }
+            ],
+            "instruments": 250,
+            "limitations": [
+              "原始信号与收盘至收盘的未来收益按信号日、标的配对。只计入区间内可结算的标签；缺失标签剔除可能产生样本偏差。",
+              "同一交易日内计算统计，再按有效交易日等权平均。收益未扣交易成本，观察性结果不能识别因果关系。",
+              "95% 区间为日统计均值的渐近 Newey–West 区间，使用 Bartlett 权重与重叠期限调整；少于三个有效日不估计区间。",
+              "每天先以有效信号的平均秩分组，同值保持同组，组内标的等权。少于分组数的截面跳过；组均值各用本组有效日，两项收益差仅用比较双方都有收益的同日。"
+            ],
+            "paired_rows": 15500,
+            "sample_fingerprint": "fadc307047a938aeaa7a0808d7762d332920c527690ec954bfb25abbf009f6f7",
+            "signal_days": 62,
+            "signal_rows": 15500,
+            "signal_window": {
+              "end": "2018-09-26",
+              "start": "2018-07-02"
+            },
+            "universe_rows": 15500
+          },
+          "window": {
+            "end": "2018-09-28",
+            "start": "2018-07-02"
+          }
+        },
+        "quality": "verified"
+      }
+    ],
+    "hypotheses": [
+      {
+        "content": {
+          "expected_effect": "若信息扩散、关注度上升或流动性改善机制主导，高放量组未来短期收益可能更高；若短期流动性冲击或过度反应机制主导，则可能反转。该效应可能依赖市场状态、流动性、波动率和行业，且尚未验证。",
+          "factor_specifications": [
+            {
+              "expected_direction": "预期横截面方向为正，但经济机制存在多义性，可能不稳定或反转。",
+              "factor_id": "volume_surge_5_20",
+              "factor_name": "VolumeSurge5_20",
+              "qlib_expression": "Mean($volume,5)/(Mean($volume,20)+1e-12)"
+            }
+          ]
+        },
+        "evidence_ids": [
+          "dc2b9898-a17c-44b3-bc24-1ec74585fc18"
+        ],
+        "id": "c6c304c8-f609-4431-ae56-c900cc435306",
+        "iteration": 1,
+        "node_id": "85890682-be94-4c1a-adbe-58ce47d33c5f"
+      },
+      {
+        "content": {
+          "expected_effect": "待实验验证",
+          "factor_specifications": [
+            {
+              "expected_direction": "预期横截面方向为正，但经济机制存在多义性，可能不稳定或反转。",
+              "factor_id": "volume_surge_5_20",
+              "factor_name": "VolumeSurgeZScore5_20",
+              "qlib_expression": "(Mean($volume,5)-Mean($volume,20))/(Std($volume,20)+1e-12)"
+            }
+          ]
+        },
+        "evidence_ids": [
+          "5373d223-85f7-4623-a615-d50129b3e9a0"
+        ],
+        "id": "6fa963ec-a706-4dae-8d02-b9bbc902a7b2",
+        "iteration": 2,
+        "node_id": "5842f8de-a4fe-4e77-a4d2-af90b301ebbc"
+      },
+      {
+        "content": {
+          "expected_effect": "待实验验证",
+          "factor_specifications": [
+            {
+              "expected_direction": "预期横截面方向为正，但经济机制存在多义性，可能不稳定或反转。",
+              "factor_id": "volume_surge_5_20",
+              "factor_name": "VolumeSurgeLogRobustZScore10_60",
+              "qlib_expression": "(Mean(Log($volume),10)-Mean(Log($volume),60))/(Mad(Log($volume),60)+1e-12)"
+            }
+          ]
+        },
+        "evidence_ids": [
+          "62678cc0-ee45-414a-967b-96c98e395ec1"
+        ],
+        "id": "9a049b26-f7ce-45a3-9c15-29574e682f50",
+        "iteration": 3,
+        "node_id": "c849e50d-1d41-40b7-abd0-b95b4eadfb4e"
+      }
+    ],
+    "measurement_criteria": [
+      {
+        "evidence_id": "0a2c8639-88a7-4801-b02d-5334c158a02d",
+        "failure_criteria": [
+          "验证期有效配对样本过少或截面天数不足，无法形成稳定估计",
+          "因子或标签在多数日期为常数/缺失，导致 IC 与分组收益为空"
+        ],
+        "research_question": "在验证期（2018-07-02至2018-09-28）交易日截面上，量比 Mean($volume,5)/(Mean($volume,20)+1e-12) 与从t+1收盘至t+2收盘的1日收益的IC、Rank IC及最高组减最低组收益差是否显著为正？",
+        "success_criteria": [
+          "在验证期取得非空 IC、Rank IC 与5等频分组收益估计，并报告配对样本行数与有效截面天数",
+          "Rank IC 与最高组减最低组收益差的95%区间整体在零上方或零下方，可给出明确方向结论"
+        ]
+      },
+      {
+        "evidence_id": "9988822c-0fb3-4977-8609-2a2d0e04f8d1",
+        "failure_criteria": [
+          "因子表达式未通过数据契约校验或验证期样本不足导致无法计算",
+          "无法在与首轮一致的样本口径下产出可比指标"
+        ],
+        "research_question": "在验证期与首轮完全相同的样本、标签与分组口径下，将放量信号由 5/20 均量比率改为按20日成交量标准差标准化的偏离后，是否出现可检测的横截面预测关系？",
+        "success_criteria": [
+          "给出标准化放量偏离在验证期（test250，2018-07-02至2018-09-28，1日标签）的 IC、Rank IC 与5分组收益，并附95%区间",
+          "结果可与首轮量比检验的同名指标直接对照（同标签、同标的池、同分组口径）"
+        ]
+      },
+      {
+        "evidence_id": "e25d2ace-8911-42c5-8754-6eb2d3958dcd",
+        "failure_criteria": [
+          "IC、Rank IC、high_minus_low 的95%区间均含0或分组收益非单调，则判定第三轮构造仍未给出可检测信号，不再在同一机制上继续微调因子形状",
+          "样本可用行数或交易日数明显少于前两轮（如有效日<50），视为口径不可比，需说明缺口后再决定"
+        ],
+        "research_question": "把重尾处理与窗口改为对数成交量+MAD稳健尺度、10/60日后，放量偏离在验证期是否出现可检测的截面方向性？",
+        "success_criteria": [
+          "报告 IC、Rank IC、high_minus_low 的点估计及95%区间，且样本日数与行数与前两轮可比（约62个信号日、15500行）",
+          "若 IC 与秩相关均为正且区间不含0、分组收益单调递增，则支持重尾/短窗噪声解释，进入下一步训练阶段对照检验"
+        ]
+      }
+    ]
+  }
+}

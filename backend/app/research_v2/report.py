@@ -11,6 +11,17 @@ from app.llm.gateway import LLMRequest
 from .contracts import ResearchError, ShortText
 
 
+class AnalysisSection(Contract):
+    artifact_id: str
+    stage: str
+    observations: dict
+
+
+class AnalysisBundle(Contract):
+    hypothesis_id: str
+    sections: list[AnalysisSection] = Field(min_length=1, max_length=20)
+
+
 class ReportInput(Contract):
     evaluation_id: str
     market: str

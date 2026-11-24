@@ -33,7 +33,7 @@ export function pendingPreparation(hypothesis:unknown, settings:PreparationSetti
  const factors = ((hypothesis as {factor_specifications?:{factor_name:string;required_fields:string[]}[]})?.factor_specifications ?? []);
  return {settings, model_status:'PENDING',model_detail:'正在检查模型库。',data_status:'PENDING',data_detail:'正在下载或检查数据；首次下载可能需要较长时间。',factors:[...base.map(name=>({name,category:'对照因子',required_fields:[],status:'PENDING',detail:'等待数据检查'})),...factors.map(f=>({name:f.factor_name,category:'新因子',required_fields:f.required_fields || [],status:'PENDING',detail:'等待数据检查'}))]};
 }
-export function PreparationCards({value}:{value:unknown}) {
+export function PreparationCards({value, showHeading = true}:{value:unknown; showHeading?:boolean}) {
  const data=value as Output;
  const label=(status:string|undefined,ready:string) => status==='READY'?ready:status==='PENDING'?'准备中':'未就绪';
  const style=(status:string|undefined)=>status==='READY'?'success':status==='PENDING'?'running':'failed';
@@ -42,7 +42,7 @@ export function PreparationCards({value}:{value:unknown}) {
  const baseFactors = factors.filter(factor => factor.category !== '新因子');
  const factorCard = (factor:PreparedFactor,index:number) => <article className={'prep-card factor-readiness '+(factor.category==='新因子'?'new-factor':'')} key={`${factor.category}-${factor.name}-${index}`}><div className="prep-row"><div><small className={factor.category==='新因子'?'new-factor-badge':''}>{factor.category}</small><h3>{factor.name}</h3></div><span className={'status '+style(factor.status)}>{label(factor.status,'数据已抽样检查')}</span></div><p>{factor.required_fields.join('、') || (factor.status === 'PENDING' ? '正在检查所需字段' : '所需数据未明确')} · {factor.detail}</p></article>;
  return <div className="prep-results">
-  <div className="factor-heading"><div><h2>实验准备</h2><p>模型和各因子的原始数据准备情况</p></div></div>
+  {showHeading && <div className="factor-heading"><div><h2>实验准备</h2><p>模型和各因子的原始数据准备情况</p></div></div>}
   <div className="experiment-groups" aria-label="实验分组方案">
    <article className="group-card experiment-group"><span className="group-badge">实验组</span><h3>添加新因子</h3><p>所选对照因子 + 本次研究的新因子</p><span className="group-note">{newFactors.length} 个新因子 · 待实验</span></article>
    <article className="group-card control-group"><span className="group-badge">对照组</span><h3>不添加新因子</h3><p>仅使用所选对照因子</p><span className="group-note">基准方案 · 待实验</span></article>

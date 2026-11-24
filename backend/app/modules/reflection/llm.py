@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 from app.contracts.base import Contract, ExecutionContext
-from app.modules.reflection.contracts import ReflectionInput, ReflectionOutput
+from app.modules.reflection.contracts import RegisteredReflectionInput, ReflectionInput, ReflectionMode, ReflectionOutput
 from app.modules.reflection import ReflectionModule
 from app.llm.gateway import LLMGateway, LLMRequest
 from app.llm.providers.deepseek import DeepSeekError
@@ -69,6 +69,7 @@ class FactorPrompt(Contract):
     factor_name: str = Field(min_length=1, max_length=120)
     description: str = Field(min_length=1)
     qlib_expression: str = Field(min_length=1)
+    lookback_window: int | None = Field(default=None, ge=0)
     required_fields: list[str] = Field(min_length=1)
 
     @field_validator('factor_name')
@@ -91,6 +92,16 @@ class Observation(Contract):
     hypothesis_assessment: str = Field(min_length=1)
 
 
+class Assessment(Observation):
+    evidence_summary: str = Field(min_length=1)
+    limitations: list[str]
+    rationale: str = Field(min_length=1)
+
+
+class ReflectionChoice(Assessment):
+    disposition: ReflectionMode
+
+
 class Proposal(Contract):
     original_factor_id: str = Field(min_length=1)
     factor_prompt: FactorPrompt
@@ -98,8 +109,9 @@ class Proposal(Contract):
 
 
 class LLMReflection(ReflectionModule):
-    def __init__(self, gateway: LLMGateway):
+    def __init__(self, gateway: LLMGateway, *, isolate_holdout=False):
         self.gateway = gateway
+        self.isolate_holdout = isolate_holdout
 
     async def execute(self, input_data: ReflectionInput, context: ExecutionContext) -> ReflectionOutput:
         baseline = input_data.experiment_settings.get('baseline_factors')
@@ -108,15 +120,19 @@ class LLMReflection(ReflectionModule):
                     'group_definitions': {'control': '使用本轮选择的对照因子，不包含本轮实验新增因子',
                                           'experiment': '相同对照因子加本轮新因子'},
                     'control_factors': baseline_names,
-                    'groups': input_data.evaluation.groups,
-                    'metadata': input_data.evaluation.metadata,
-                    'warnings': input_data.evaluation.warnings}
+                    'groups': input_data.evaluation.groups if input_data.evaluation else [],
+                    'metadata': input_data.evaluation.metadata if input_data.evaluation else {},
+                    'warnings': input_data.evaluation.warnings if input_data.evaluation else []}
+        if self.isolate_holdout:
+            evidence['validation_diagnostics'] = input_data.experiment_history
         observation_system = ('你是量化研究助手。只观察给出的本轮实验组与对照组信号分析和回测结果，'
                               'control 对照组使用本轮选择的对照因子，不包含本轮实验新增因子；experiment 实验组是在相同对照因子上加入本轮新因子。'
                               '对照组不是上一轮、不是旧参数因子，也不是之前某个版本的因子；这里未提供跨轮比较数据，禁止声称跨轮结果。'
                               '比较实际提供的指标，说明支持或不支持假设的观察及数据局限。'
                               '不要推断未提供的结果、因果或提出新方案。仅返回 JSON：'
                               '{"hypothesis_assessment":"基于结果的观察与验证结论"}。')
+        if input_data.evaluation is None:
+            observation_system += '本次只有验证集诊断。尚未执行测试期回测，不能推断其收益或风险。'
         if input_data.experiment_settings.get('asset_type') == 'future':
             observation_system += '这是期货信号收益研究性模拟，不是实际交易回测；不得声称已考虑成本、换月、保证金或实盘可交易性。'
         async def ask(system, payload, schema):
@@ -134,7 +150,26 @@ class LLMReflection(ReflectionModule):
                 except (ValidationError, ValueError):
                     if attempt == 2: raise DeepSeekError('DeepSeek 多次返回的研究分析格式无效，请重试') from None
                     system += '\n上次输出格式错误或声称了没有提供证据的跨轮比较；仅使用本轮实验组与基础对照组数据。'
-        observation = await ask(observation_system, evidence, Observation)
+        registered = isinstance(input_data, RegisteredReflectionInput)
+        if registered:
+            evidence['review_request'] = input_data.review_request
+            evidence['mode'] = input_data.mode
+            if input_data.aggregate_sections:
+                evidence['aggregate_sections'] = input_data.aggregate_sections
+            evidence['test_measurements'] = input_data.test_measurements
+            if input_data.evaluation is None:
+                evidence.pop('group_definitions')
+                evidence.pop('control_factors')
+            schema = Assessment if input_data.mode else ReflectionChoice
+            observation_system = '依据本次任务与所提供的证据返回符合下列契约的 JSON。\n' + json.dumps(
+                schema.model_json_schema(), ensure_ascii=False)
+            observation = await ask(observation_system, evidence, schema)
+            disposition = input_data.mode or observation.disposition
+            if disposition == 'assessment_only':
+                return ReflectionOutput(**observation.model_dump(exclude={'disposition'}), proposed_improvements=[],
+                                        proposed_next_hypothesis='', next_factor_specifications=[], decision='ASSESSMENT_ONLY')
+        else:
+            observation = await ask(observation_system, evidence, Observation)
         factors = {f.factor_id: f for f in input_data.factors if f.qlib_expression}
         if not factors: raise DeepSeekError('缺少本轮可执行的新因子，无法提出局部改进')
         # Only the actual factor fields are included. No feature catalog or experiment settings.
@@ -145,7 +180,7 @@ class LLMReflection(ReflectionModule):
                                 'required_fields': sorted({x.lower() for x in FIELD.findall(f.qlib_expression)})}
                                for f in factors.values()],
                    'hypothesis_assessment': observation.hypothesis_assessment,
-                   'groups': input_data.evaluation.groups}
+                   'groups': input_data.evaluation.groups if input_data.evaluation else []}
         system = ('你是量化因子研究助手。结合本轮验证观察与实验结果，在所给新因子中选择一个做局部改进，'
                   'control 是不含本轮新增因子的对照组，experiment 是在相同对照因子上加入当前新因子的实验组；两组不是当前参数与旧参数的对比。'
                   '没有给出上一轮结果，不得声称不同轮次、不同窗口或不同版本之间已有表现差异，也不能把对照组标为旧因子。'
@@ -159,24 +194,46 @@ class LLMReflection(ReflectionModule):
                   '根据实际结果说明改动位置与原因，不能编造因子单独贡献或结果。仅返回 JSON：'
                   '{"original_factor_id":"原因子ID","factor_prompt":{"factor_name":"符合新表达式的因子名称","description":"改进后的因子含义",'
                   '"qlib_expression":"完整Qlib表达式","required_fields":["表达式字段"]},"rationale":"依据及原因"}。')
+        if self.isolate_holdout:
+            # The next experiment can use validation diagnostics, never the observed test returns
+            # or a model-generated summary of those returns.
+            payload.pop('hypothesis_assessment')
+            payload.pop('groups')
+            payload['validation_diagnostics'] = input_data.experiment_history
+            system = ('你是量化因子研究负责人。提出一项可证伪、可执行的下一轮实验。只参考给出的原始因子及验证期诊断。'
+                      '没有验证期证据时，仅依据原因子的经济机制提出探索性变体，标明仍待验证。'
+                      '在相同已知字段中选择一个原因子，写出一个不同的 Qlib 表达式。可以调整窗口、组合历史变换或改进归一化。'
+                      '将可检验的变化和保持固定的条件写入 rationale。禁止声称未提供的测试表现或实盘收益。'
+                      '不得使用未来数据。Qlib 算子范围：' + ', '.join(sorted(SUPPORTED_OPERATORS)) +
+                      '。仅返回 original_factor_id、factor_prompt（factor_name、description、qlib_expression、required_fields、lookback_window，最后一项按新表达式的历史观察期填写）、rationale。')
         for attempt in range(3):
             proposal = await ask(system, payload, Proposal)
             base = factors.get(proposal.original_factor_id)
             candidate = proposal.factor_prompt
-            if (base and set(candidate.required_fields) == {x.lower() for x in FIELD.findall(base.qlib_expression)}
-                    and is_small_change(base.qlib_expression, candidate.qlib_expression)
-                    and not name_retains_removed_number(candidate.factor_name, base.qlib_expression, candidate.qlib_expression)):
-                break
-            system += '\n上次方案未实际修改、超出局部改动范围或名称保留了已修改的旧数字；必须且只能调整一个常数或运算符，名称应与新表达式一致。'
+            if base:
+                original_fields = {x.lower() for x in FIELD.findall(base.qlib_expression)}
+                if self.isolate_holdout:
+                    changed = ast.dump(expression_tree(base.qlib_expression)) != ast.dump(expression_tree(candidate.qlib_expression))
+                    allowed = changed and candidate.lookback_window is not None and set(candidate.required_fields) <= original_fields
+                else:
+                    allowed = set(candidate.required_fields) == original_fields and is_small_change(base.qlib_expression, candidate.qlib_expression)
+                if allowed and not name_retains_removed_number(candidate.factor_name, base.qlib_expression, candidate.qlib_expression):
+                    break
+            system += ('\n请选取本轮真实因子 ID，使用其已有字段，确保名称及 lookback_window 吻合修改后的表达式。' if self.isolate_holdout else
+                       '\n上次方案未实际修改、超出局部改动范围或名称保留了已修改的旧数字；必须且只能调整一个常数或运算符，名称应与新表达式一致。')
         else:
-            raise DeepSeekError('DeepSeek 未能生成使用原字段且恰好修改一处的局部因子方案')
+            raise DeepSeekError('未能生成通过字段、表达式及名称校验的下一轮因子方案' if self.isolate_holdout else
+                                'DeepSeek 未能生成使用原字段且恰好修改一处的局部因子方案')
         next_factor = base.model_copy(update={'factor_name': candidate.factor_name, 'description': candidate.description,
                                                'qlib_expression': candidate.qlib_expression,
-                                               'required_fields': candidate.required_fields})
+                                               'required_fields': candidate.required_fields,
+                                               'lookback_window': candidate.lookback_window if candidate.lookback_window is not None else base.lookback_window})
         return ReflectionOutput(
-            evidence_summary='', hypothesis_assessment=observation.hypothesis_assessment,
-            limitations=[], proposed_improvements=[],
+            evidence_summary=observation.evidence_summary if registered else '',
+            hypothesis_assessment=observation.hypothesis_assessment,
+            limitations=observation.limitations if registered else [], proposed_improvements=[],
             proposed_next_hypothesis=f'新因子名称：{candidate.factor_name}\n新因子详细要求：{candidate.description}\nQlib表达式：{candidate.qlib_expression}\n所需注册Feature：{", ".join(candidate.required_fields)}',
             proposed_next_experiment_settings='', next_factor_specifications=[next_factor],
-            decision='REVIEW', rationale=proposal.rationale,
+            decision='PROPOSE_FOLLOWUP' if registered else 'REVIEW',
+            rationale=f'{observation.rationale}\n\n{proposal.rationale}' if registered else proposal.rationale,
         )

@@ -43,7 +43,9 @@ export default function WorkflowDemoArtifact({artifact}: {artifact: ResearchArti
       {facts.map(({label, value}) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
     {rows && <div className="workbench-demo-table" role="region" aria-label="模拟结果明细" tabIndex={0}>
-      <table><caption>{rows.caption ?? (artifact.type === 'StageExperiment' ? '前三期的模拟交易' : '各时段的五日平均收益')}</caption>
+      <table><caption>{rows.caption ?? ({
+        StageExperiment: '前三期的模拟交易', StageEvaluation: '各时段的五日平均收益',
+      } as Record<string, string>)[artifact.type] ?? '模拟结果明细'}</caption>
         <thead><tr>{rows.columns.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
         <tbody>{rows.values.map(([label, ...values]) => <tr key={label}>
           <th scope="row">{label}</th>{values.map((value, i) => <td key={rows.columns[i + 1]}>{value}</td>)}

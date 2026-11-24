@@ -1,6 +1,6 @@
 """Data contracts for the hypothesis stage."""
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from app.contracts.base import Contract
 from app.integrations.qlib.contracts import FactorSpecification
 
@@ -25,6 +25,7 @@ class FormulaDescription(Contract):
     explanation: str = Field(min_length=1)
     factor_id: str | None = None
 
+
 class HypothesisOutput(Contract):
     hypothesis_id: str
     hypothesis_description: str
@@ -40,3 +41,10 @@ class HypothesisOutput(Contract):
     experiment_settings: dict = Field(default_factory=dict)
     model_interpretation: str = ""
     data_interpretation: str = ""
+
+    @model_validator(mode='before')
+    @classmethod
+    def read_legacy_hypothesis(cls, value):
+        if isinstance(value, dict) and 'measurement_request' in value:
+            return {key: item for key, item in value.items() if key != 'measurement_request'}
+        return value

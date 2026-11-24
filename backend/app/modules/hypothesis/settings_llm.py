@@ -52,7 +52,7 @@ async def parse_experiment_settings(gateway: LLMGateway, text: str, context: Exe
                 raise DeepSeekError('收益期限设置无效：股票支持 1 或 5 个交易日，期货支持 1 个交易日。')
             if asset_type == 'future' and (result.experiment_settings.get('market', 'main_dev') != 'main_dev' or result.experiment_settings.get('instrument_limit') is not None):
                 raise DeepSeekError('期货研究仅支持动态主力开发池，不支持股票池或固定标的上限')
-            return result.model_dump(exclude={"unsupported_requirements"})
+            return result.model_dump(exclude={"unsupported_requirements"}, exclude_none=True)
         except ValidationError:
             if attempt == 2:
                 raise DeepSeekError("DeepSeek 返回的实验设置格式无效，请重试") from None

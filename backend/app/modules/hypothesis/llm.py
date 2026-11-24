@@ -134,6 +134,7 @@ class LLMHypothesis(HypothesisModule):
             if input_data.research_request != original:
                 hypothesis_input['proposed_interpretation'] = input_data.research_request
         system += "\ncontext.user_input 是用户原话；proposed_interpretation 是提案的解读。解读里的公式与原话冲突时，按用户原话重新推导，最新的明确澄清优先。"
+        system += "\n若用户只给出方向，请在已支持的数据与操作中选择合理、可证伪的一种定义，把自主选择的窗口、口径及其原因记入 assumptions。保留全部显式约束。缺少必要数据或没有忠实的可检验定义时才返回 blocked。"
         system += "\n允许的 Qlib 算子：" + ", ".join(sorted(SUPPORTED_OPERATORS)) + "。"
         request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name="hypothesis", model="deepseek-flash", system_prompt=system, user_prompt=json.dumps(hypothesis_input, ensure_ascii=False), temperature=0.2)
         require_executable = True
@@ -200,7 +201,8 @@ class LLMHypothesis(HypothesisModule):
                 if attempt == 2:
                     raise HypothesisBlockedError(summary + detail[:500]) from None
                 request.system_prompt += f'\n上次校验失败：{detail[:500]}。请重新生成方案，保留原始计算口径。'
-        settings = await parse_experiment_settings(self.gateway, input_data.experiment_settings_request, context, asset_type=asset_type)
+        settings = await parse_experiment_settings(self.gateway, input_data.experiment_settings_request, context,
+                                                   asset_type=asset_type)
         configured = settings['experiment_settings'].get('label_horizon_days')
         if parsed.label_horizon_days and configured and configured != parsed.label_horizon_days:
             raise HypothesisBlockedError('研究问题和实验设置选择了不同的收益期限。请确认本轮比较一个还是五个交易日。', 'unclear_hypothesis')

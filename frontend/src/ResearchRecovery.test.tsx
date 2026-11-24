@@ -96,3 +96,32 @@ test('an interrupted execution retains retry and archives allow reading the reas
   expect(screen.queryByRole('button', {name: '起草修订方案'})).toBeNull();
   expect(screen.queryByRole('button', {name: '创建重试提案'})).toBeNull();
 });
+
+test('event recovery retries the checkpoint once without resending the original question or losing the draft', async () => {
+  window.history.replaceState(null, '', '#research/local-case');
+  vi.stubGlobal('EventSource', undefined);
+  const snapshot = {...source, nodes: [], executions: [], messages: [
+    {id: 'user', role: 'user', content: brief, created_at: '2026-01-01'},
+  ], retryable_event_turn_id: 'failed-event', agent_error: {code: 'NOT_FOUND', message: '当前研究中没有此记录', retryable: false}};
+  const base = '/api/research/sessions/local-case';
+  const writes: {url: string; body: unknown}[] = [];
+  const responses: Record<string, unknown> = {'/api/session': {}, '/api/research/sessions': [source.session],
+    '/api/research/sessions/model-access': {server_key_configured: true}, [base]: snapshot};
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      writes.push({url, body: JSON.parse(String(init.body))});
+      responses[base] = {...snapshot, agent_error: null, retryable_event_turn_id: null};
+      return {ok: true, json: async () => ({})};
+    }
+    return {ok: url in responses, json: async () => responses[url]};
+  }));
+  render(<ResearchWorkbench />);
+  const retry = await screen.findByRole('button', {name: '从断点继续'});
+  expect(screen.queryByRole('button', {name: '填入上次消息'})).toBeNull();
+  const draft = screen.getByRole('textbox', {name: '研究消息'}) as HTMLTextAreaElement;
+  fireEvent.change(draft, {target: {value: '保留我的草稿'}});
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.queryByRole('button', {name: '从断点继续'})).toBeNull());
+  expect(writes).toEqual([{url: base + '/turns/failed-event/retry', body: {}}]);
+  expect(draft.value).toBe('保留我的草稿');
+});

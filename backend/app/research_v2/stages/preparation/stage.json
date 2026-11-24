@@ -1,0 +1,12 @@
+{
+  "name": "实验准备",
+  "when": "训练前需要确认因子可计算、行情覆盖和实验配置时。",
+  "inputs": [
+    "StageHypothesis"
+  ],
+  "skill": "experiment-design",
+  "requires_model": false,
+  "order": 2,
+  "review": "核对标的池、模型、训练与测试窗口，选择对照因子。",
+  "category": "研究设计"
+}

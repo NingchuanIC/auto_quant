@@ -7,6 +7,7 @@ from importlib.metadata import version
 from pathlib import Path
 from uuid import uuid4
 
+from anthropic import APIStatusError
 from pydantic import ValidationError
 
 from app.contracts.base import ExecutionContext
@@ -15,26 +16,27 @@ from app.integrations.qlib.experiment import ExperimentCancelled
 from app.services.compute_queue import ComputeQueue
 
 from .capabilities import Action, SKILLS, dataset
+from .conclusion_inputs import freeze_conclusion_inputs
 from .contracts import ProposalDraft, ResearchError
 from .registered_stages import registered_stage_registry
 from .store import encode, now
 
 logger = logging.getLogger(__name__)
 
-STAGE_NAMES = {
-    'stage.hypothesis': '研究假设', 'stage.preparation': '实验准备', 'stage.experiment': '实验执行',
-    'stage.evaluation': '结果评估', 'stage.report': '分析报告', 'stage.reflection': '研究反思',
-    'stage.iteration': '迭代交接',
-}
+STAGE_NAMES = {stage.capability_id: stage.stage['name'] for stage in registered_stage_registry().entries.values()}
 
 CODE_FILES = (
+    *sorted(Path(__file__).with_name('stages').rglob('*.py')),
+    *sorted(Path(__file__).with_name('stages').rglob('stage.json')),
     Path(__file__), Path(__file__).with_name('capabilities.py'), Path(__file__).with_name('analysis_worker.py'),
     Path(__file__).with_name('registered_stages.py'), Path(__file__).with_name('report.py'),
+    Path(__file__).with_name('measurement_statistics.py'),
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'train_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'evaluation_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'preparation.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'expressions.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'labels.py',
+    Path(__file__).parents[1] / 'modules' / 'reflection' / 'llm.py',
 )
 CODE_VERSION = hashlib.sha256(b''.join(path.read_bytes() for path in CODE_FILES)).hexdigest()
 
@@ -88,7 +90,7 @@ class ResearchRuntime:
         from .agent import run_agent
 
         self.store, self.library = store, library
-        self.queue = queue if queue is not None else ComputeQueue()
+        self.queue = queue if queue is not None else ComputeQueue(int(os.environ.get('QUANT_COMPUTE_SLOTS', '1')))
         self.registry = registry if registry is not None else registered_stage_registry()
         self.agent = agent if agent is not None else run_agent
         self.provider_agent = run_agent
@@ -143,13 +145,31 @@ class ResearchRuntime:
             raise ResearchError('MISSING_MODEL_KEY', '请先配置 DeepSeek API Key，再开始研究。', 428, retryable=True)
         return key
 
+    @staticmethod
+    def _policy(body):
+        limit = body.maximum_iterations
+        if os.environ.get('QUANT_TRIAL_MODE') == '1' and body.approval_mode == 'auto':
+            if limit is None:
+                limit = 5
+            elif limit > 5:
+                raise ResearchError('RESOURCE_LIMIT', '试用版自动审批最多进行 5 轮迭代')
+        return {'approval_mode': body.approval_mode, 'maximum_iterations': limit}
+
+    def set_policy(self, session_id, body):
+        policy = self._policy(body)
+        with self.store.transaction(session_id) as records:
+            session = self._active(records)
+            previous = {key: session.get(key) for key in policy}
+            if previous != policy:
+                records.update_session(initial_policy=session.get('initial_policy', previous), **policy)
+                records.event('session.updated', {**policy, 'previous_policy': previous})
+            return records.session()
+
     def create_session(self, body):
         key = self.require_model_key(body.deepseek_api_key)
-        policy = {'approval_mode': body.approval_mode, 'maximum_iterations': body.maximum_iterations}
-        if os.environ.get('QUANT_TRIAL_MODE') == '1' and (body.maximum_iterations or 0) > 5:
-            raise ResearchError('RESOURCE_LIMIT', '试用版自动审批最多进行 5 轮迭代')
+        policy = self._policy(body)
         if body.hypothesis is None:
-            return self.store.create(body.title, body.market, **policy)
+            return self.store.create(body.title, body.market, research_preferences=body.research_preferences, **policy)
         session_id = str(body.request_id) if body.request_id else identifier()
         with self.store.transaction(session_id) as records:
             try:
@@ -158,12 +178,12 @@ class ResearchRuntime:
                 if error.code != 'NOT_FOUND':
                     raise
             else:
+                original_policy = existing.get('initial_policy') or {key: existing.get(key) for key in policy}
                 if (existing['brief'] != body.hypothesis or existing['market'] != body.market
-                        or existing.get('approval_mode', 'manual') != body.approval_mode
-                        or existing.get('maximum_iterations') != body.maximum_iterations):
+                        or existing.get('research_preferences', '') != body.research_preferences or original_policy != policy):
                     raise ResearchError('DUPLICATE_REQUEST', '同一请求 ID 对应不同的研究内容或审批设置', 409)
                 return existing
-            records.create_session(None, body.market, body.hypothesis, **policy)
+            records.create_session(None, body.market, body.hypothesis, research_preferences=body.research_preferences, **policy)
             turn = self._start_turn(records, identifier(), body.hypothesis, 'user')
             session = records.session()
         self.remember_key(session_id, key)
@@ -186,37 +206,25 @@ class ResearchRuntime:
         parents = [records.get('node', key) for key in parent_ids]
         if any(parent['status'] in ('queued', 'running') for parent in parents):
             raise ResearchError('INCOMPATIBLE_ARTIFACT', '依赖节点尚未完成')
+        if draft.capability_id.startswith('stage.') and any(parent['status'] != 'completed' for parent in parents):
+            raise ResearchError('INCOMPATIBLE_ARTIFACT', '前置阶段未成功完成，须先修订或重试。')
         if any(parent.get('branch_ended') for parent in parents):
             raise ResearchError('BRANCH_ENDED', '所选分支已终止')
         if any(a['market'] != session['market'] or a['quality'] != 'verified' for a in artifacts):
             raise ResearchError('INCOMPATIBLE_ARTIFACT', '产物市场或质量状态不兼容')
-        action = Action(session, artifacts, parents, self.library, frozen, proposal_id=proposal_id)
+        action = Action(session, artifacts, parents, self.library, frozen, proposal_id=proposal_id,
+                        research_question=draft.research_question)
         try:
             params = capability.input_schema.model_validate(draft.parameters)
+            params = capability.prepare_parameters(action, params) if capability.prepare_parameters else params
             capability.preconditions(action, params)
-            if draft.capability_id == 'stage.hypothesis' and not artifacts and session.get('brief'):
-                # Bind the user's words to the approval, even when another tab sends a later message.
-                if frozen is not None:
-                    question = frozen['stage_input']['context'].get('user_input')
-                else:
-                    question = {'original_question': session['brief']}
-                    row = records.conn.execute(
-                        "SELECT json_extract(body,'$.content') FROM records WHERE session_id=? "
-                        "AND kind='message' AND json_extract(body,'$.role')='user' ORDER BY rowid DESC LIMIT 1",
-                        (records.session_id,),
-                    ).fetchone()
-                    if row and row[0] != session['brief']:
-                        question['latest_clarification'] = row[0]
-                if question:
-                    action.metadata['stage_input']['context']['user_input'] = question
+            if capability.approval_check:
+                capability.approval_check(action, params, records)
         except ValidationError as exc:
             issues = ['.'.join(map(str, detail['loc'])) + ' ' + detail['msg'] for detail in exc.errors()]
             raise ResearchError('INVALID_PARAMETERS', '；'.join(issues)[:1200]) from None
         except ValueError as exc:
             raise ResearchError('INVALID_PARAMETERS', str(exc)) from None
-        maximum = session.get('maximum_iterations')
-        if session.get('approval_mode') == 'auto' and maximum is not None and action.metadata.get('iteration', 1) > maximum:
-            raise ResearchError('MAX_ITERATIONS_REACHED', f'已达到本会话的 {maximum} 轮迭代上限')
         return capability, params, action
 
     def preview(self, session_id, draft):
@@ -225,7 +233,17 @@ class ResearchRuntime:
 
     def _proposal(self, records, draft, previous=None):
         key = previous['id'] if previous else identifier()
+        draft = draft.model_copy(update={
+            field: [records.reference_id(kind, ref, field) for ref in getattr(draft, field)]
+            for field, kind in (('input_artifact_ids', 'artifact'), ('evidence_refs', 'evidence'),
+                                ('parent_node_ids', 'node'))
+        })
         capability, params, action = self._validate(records, draft, proposal_id=key)
+        # A policy change governs new proposals. Already issued proposals keep their approval scope.
+        maximum = action.session.get('maximum_iterations')
+        if (previous is None and action.session.get('approval_mode') == 'auto' and maximum is not None
+                and action.metadata.get('iteration', 1) > maximum):
+            raise ResearchError('MAX_ITERATIONS_REACHED', f'已达到本会话的 {maximum} 轮迭代上限')
         versions = {a['id']: a['version'] for a in action.artifacts}
         material = {**draft.model_dump(mode='json'),
                     'parameters': params.model_dump(mode='json', exclude_unset=capability.module_input is not None),
@@ -234,6 +252,9 @@ class ResearchRuntime:
                     'parent_node_ids': [parent['id'] for parent in action.parents],
                     'expected_outputs': [capability.artifact_type],
                     'resources': capability.describe()['resources']}
+        if capability.module_input is not None:
+            source_evidence = [key for item in action.artifacts for key in item.get('evidence_ids', [])]
+            material['evidence_refs'] = list(dict.fromkeys([*draft.evidence_refs, *source_evidence]))[:20]
         version = previous['version'] + 1 if previous else 1
         digest = checksum({'session_id': records.session_id, 'id': key, 'version': version, **material})
         return {**material, 'id': key, 'session_id': records.session_id, 'digest': digest, 'version': version,
@@ -311,10 +332,15 @@ class ResearchRuntime:
             if action.session.get('holdout') and action.session['holdout'] != holdout:
                 raise ResearchError('DATA_LEAKAGE_RISK', '当前会话的保留测试集已冻结')
             records.update_session(holdout_start=holdout['start'], holdout=holdout)
-            data_end = proposal['parameters']['settings']['valid_end']
+            data_end = (action.metadata['research_end'] if 'research_end' in action.metadata
+                        else proposal['parameters']['settings']['valid_end'])
         if data_end and data_end > action.session.get('latest_research_date', ''):
             records.update_session(latest_research_date=data_end)
         timestamp = now()
+        if action.session.get('conclusion'):
+            records.update_session(conclusion=None)
+            records.event('research.reopened', {'previous_turn_id': action.session['conclusion']['turn_id']},
+                          proposal_id=proposal['id'])
         execution = {'id': identifier(), 'node_id': identifier(), 'proposal_id': proposal['id'],
                      'status': 'queued', 'progress': None, 'error': None, 'created_at': timestamp}
         node = {'id': execution['node_id'], 'session_id': session_id, 'capability_id': proposal['capability_id'],
@@ -351,8 +377,10 @@ class ResearchRuntime:
             return '当前已有阶段正在执行。请在对话中确认是否需要并行操作。'
         if turn['source'] == 'event' and any(previous['status'] == 'approved' and previous['capability_id'] == proposal['capability_id']
                and previous['preflight'].get('iteration') == proposal['preflight'].get('iteration')
+               and previous['input_versions'] == proposal['input_versions']
+               and previous['parameters'] == proposal['parameters']
                for previous in records.items('proposal')):
-            return '本轮已经执行或尝试过这个阶段。请在对话中确认是否重做，或说明要调整的设置。'
+            return '同一输入和设置已执行过此操作，请核对是否确需重复。'
         return None
 
     def _schedule(self, session_id, execution_id):
@@ -373,6 +401,18 @@ class ResearchRuntime:
             return
         node = records.get('node', execution['node_id'])
         if artifact:
+            test_window = None
+            if artifact['type'] == 'StageEvaluation':
+                settings = artifact['metadata']['stage_input']['experiment']['training_metadata']['settings']
+                test_window = {'start': settings['test_start'], 'end': settings['test_end']}
+            if test_window and status == 'completed':
+                prior = records.overlapping_tests(test_window)
+                exposure = {'window': test_window, 'prior_artifact_ids': prior,
+                            'status': 'overlapping_window' if prior else 'first_observation'}
+                artifact['metadata']['test_exposure'] = exposure
+                if evidence:
+                    evidence['observations']['test_exposure'] = exposure
+                records.update_session(holdout_used=True)
             records.put('artifact', artifact)
             node['output_artifact_ids'] = [artifact['id']]
             if evidence:
@@ -398,6 +438,9 @@ class ResearchRuntime:
             'evidence_ids': [item['id'] for item in records.recent('evidence', 10)],
             'last_execution': {'id': execution['id'], 'status': status, 'error': execution['error']},
         })
+        # A failed or canceled stage leaves its evidence visible but never triggers a successor.
+        if status != 'completed' and node['capability_id'].startswith('stage.'):
+            return
         output = f' 产物 {artifact["id"]}（{artifact["type"]}）。' if artifact else ''
         reason = f' 失败原因：{error}。' if status == 'failed' and error else ''
         self._observe(records, f'{node["capability_id"]} 执行 {execution["id"]} 状态为 {status}。{output}{reason} 请根据实际结果决定下一步。')
@@ -446,7 +489,8 @@ class ResearchRuntime:
                         raise ResearchError('INCOMPATIBLE_DATASET', '执行期间行情发生变化，结果未提交')
             artifact_id = identifier()
             evidence = ({'id': identifier(), 'artifact_id': artifact_id, 'node_id': node['id'],
-                         'kind': capability.artifact_type, 'observations': result.evidence}
+                         'kind': capability.artifact_type, 'quality': 'failed' if result.error else 'verified',
+                         'observations': result.evidence}
                         if result.evidence is not None else None)
             artifact = {'id': artifact_id, 'version': 1, 'schema_version': capability.version, 'type': capability.artifact_type,
                         'market': action.session['market'], 'session_id': session_id, 'node_id': node['id'],
@@ -567,7 +611,7 @@ class ResearchRuntime:
             if records.conn.execute("SELECT 1 FROM records WHERE session_id=? AND kind='turn' AND id=?",
                                     (session_id, body.request_id)).fetchone():
                 turn = records.get('turn', body.request_id)
-                if turn['message'] != body.message:
+                if turn['source'] != 'user' or turn['message'] != body.message:
                     raise ResearchError('DUPLICATE_REQUEST', '同一请求 ID 对应不同消息', 409)
                 return turn
             if session['active_turn']:
@@ -586,8 +630,122 @@ class ResearchRuntime:
         self._launch_turn(session_id, turn)
         return turn
 
-    def _start_turn(self, records, turn_id, message, source):
+    def revise_conclusion(self, session_id, body):
+        from .conclusion_checkpoint import previous_reader_checkpoint
+
+        turn_id = str(body.request_id)
+        with self.store.transaction(session_id) as records:
+            session = self._active(records)
+            exists = records.conn.execute("SELECT 1 FROM records WHERE session_id=? AND kind='turn' AND id=?",
+                                          (session_id, turn_id)).fetchone()
+            if exists:
+                previous = records.get('turn', turn_id)
+                if previous['source'] != 'conclusion_revision' or previous['base_turn_id'] != body.base_turn_id:
+                    raise ResearchError('DUPLICATE_REQUEST', '同一请求 ID 已用于其他决策', 409)
+                return {k: v for k, v in previous.items() if k not in ('frozen', 'reader_checkpoint')}
+            if (session.get('conclusion') or {}).get('turn_id') != body.base_turn_id:
+                raise ResearchError('STALE_CONCLUSION', '当前结论版本已改变或尚未形成', 409)
+            if (session['active_turn'] or any(p['status'] == 'pending' for p in records.items('proposal'))
+                    or any(e['status'] in ('queued', 'running') for e in records.items('execution'))
+                    or any(not o['consumed'] for o in records.items('observation'))):
+                raise ResearchError('RESEARCH_BUSY', '请等待当前决策、审批、执行及观察处理完成', 409)
+            if body.deepseek_api_key or not self.keys.get(session_id):
+                self.remember_key(session_id, self.require_model_key(body.deepseek_api_key))
+            frozen = freeze_conclusion_inputs(records)
+            evidence_sha256 = checksum(frozen)
+            checkpoint = previous_reader_checkpoint(records, body.base_turn_id, evidence_sha256)
+            turn = self._start_turn(records, turn_id, '', 'conclusion_revision')
+            turn.update(base_turn_id=body.base_turn_id, frozen=frozen, evidence_sha256=evidence_sha256)
+            if checkpoint:
+                turn['reader_checkpoint'] = checkpoint
+                records.event('conclusion.reader_resumed', {'turn_id': turn_id, **{
+                    k: v for k, v in checkpoint.items() if k not in ('submission', 'author_receipt')}})
+            records.put('turn', turn, update=True)
+            records.event('conclusion.revision_requested', {'turn_id': turn_id, 'base_turn_id': body.base_turn_id,
+                          'evidence_sha256': turn['evidence_sha256'], 'evidence_ids': [e['id'] for e in frozen['evidence']]})
+        self._launch_turn(session_id, turn)
+        return {k: v for k, v in turn.items() if k not in ('frozen', 'reader_checkpoint')}
+
+    def freeze_first_closeout(self, session_id, turn_id, plan):
+        with self.store.transaction(session_id) as records:
+            if records.session()['active_turn'] != turn_id:
+                raise ResearchError('STALE_TURN', '研究决策已改变', 409)
+            facts = freeze_conclusion_inputs(records)
+            checkpoint = {'evidence_sha256': checksum(facts), 'plan': plan}
+            records.put('turn', {**records.get('turn', turn_id), 'closeout_checkpoint': checkpoint}, update=True)
+            records.event('conclusion.review_started', {'turn_id': turn_id, 'evidence_sha256': checkpoint['evidence_sha256']})
+        return facts
+
+    def _start_observation_turn(self, records, observations, previous=None):
+        user_closeout = previous and previous['source'] in ('user', 'closeout_retry')
+        message = previous['message'] if user_closeout else '\n'.join(item['message'] for item in observations)
+        retry_of = previous['id'] if previous else None
+        source = 'closeout_retry' if user_closeout else 'event'
+        turn = self._start_turn(records, identifier(), message, source, retry_of=retry_of)
+        if previous:
+            checkpoint = previous.get('closeout_checkpoint')
+            if not checkpoint:
+                # Older studies did not persist a closing request. A provider receipt establishes that
+                # the closing pipeline was entered. Only reuse it if no subsequent research was committed.
+                marker = records.conn.execute("""
+                    SELECT MIN(seq) FROM events WHERE session_id=? AND type='agent.activity'
+                    AND json_extract(payload,'$.turn_id')=? AND json_extract(payload,'$.name')='conclusion_model_response'
+                    AND json_extract(payload,'$.response_id') IS NOT NULL
+                """, (records.session_id, retry_of)).fetchone()[0]
+                if marker is not None and not records.conn.execute("""
+                    SELECT 1 FROM events WHERE session_id=? AND seq>? AND type IN
+                    ('artifact.committed','research.reopened','research.concluded','proposal.approved') LIMIT 1
+                """, (records.session_id, marker)).fetchone():
+                    checkpoint = {'evidence_sha256': checksum(freeze_conclusion_inputs(records)), 'plan': None}
+            if checkpoint:
+                if checkpoint['evidence_sha256'] != checksum(freeze_conclusion_inputs(records)):
+                    raise ResearchError('STALE_CONCLUSION', '收尾断点的证据已改变', 409)
+                turn['closeout_checkpoint'] = checkpoint
+                if user_closeout:
+                    turn['user_request_turn_id'] = previous.get('user_request_turn_id', retry_of)
+                records.put('turn', turn, update=True)
+            records.event('agent.checkpoint_resumed', {'turn_id': turn['id'], 'retry_of': retry_of,
+                          'observation_ids': [item['id'] for item in observations],
+                          'phase': 'conclusion' if 'closeout_checkpoint' in turn else 'planning'})
+        for item in observations:
+            records.put('observation', {**item, 'consumed': True, 'turn_id': turn['id']}, update=True)
+        return turn
+
+    def retry_planning(self, session_id, turn_id, supplied_key=None):
+        with self.store.transaction(session_id) as records:
+            session = self._active(records)
+            previous = records.get('turn', turn_id)
+            successor = records.conn.execute(
+                "SELECT id FROM records WHERE session_id=? AND kind='turn' AND json_extract(body,'$.retry_of')=?",
+                (session_id, turn_id),
+            ).fetchone()
+            if successor:
+                return records.get('turn', successor[0])
+            if (records.recent('turn', 1)[0]['id'] != turn_id or not records.planning_checkpoint_error(previous)
+                    or session['active_turn'] or any(p['status'] == 'pending' for p in records.items('proposal'))
+                    or any(e['status'] in ('running', 'queued') for e in records.items('execution'))):
+                raise ResearchError('NO_PLANNING_CHECKPOINT', '此决策没有可恢复的规划断点', 409)
+            batch = [item for item in records.items('observation') if item.get('turn_id') == turn_id]
+            if previous['source'] in ('user', 'closeout_retry') and previous.get('closeout_checkpoint'):
+                original = previous.get('user_request_turn_id', turn_id)
+                user_message = records.conn.execute("""
+                    SELECT 1 FROM records WHERE session_id=? AND kind='message' AND json_extract(body,'$.role')='user'
+                    AND json_extract(body,'$.turn_id')=? AND json_extract(body,'$.content')=?
+                """, (session_id, original, previous['message'])).fetchone()
+                if not user_message or batch or any(not item['consumed'] for item in records.items('observation')):
+                    raise ResearchError('NO_PLANNING_CHECKPOINT', '无法核对原用户请求的收尾断点', 409)
+            elif not batch or '\n'.join(item['message'] for item in batch) != previous['message']:
+                raise ResearchError('NO_PLANNING_CHECKPOINT', '无法核对原决策的触发事件', 409)
+            if supplied_key or not self.keys.get(session_id):
+                self.remember_key(session_id, self.require_model_key(supplied_key))
+            turn = self._start_observation_turn(records, batch, previous)
+        self._launch_turn(session_id, turn)
+        return turn
+
+    def _start_turn(self, records, turn_id, message, source, *, retry_of=None):
         turn = {'id': turn_id, 'message': message, 'source': source, 'status': 'running', 'created_at': now()}
+        if retry_of:
+            turn['retry_of'] = retry_of
         records.put('turn', turn)
         records.update_session(active_turn=turn_id)
         if source == 'user':
@@ -619,9 +777,20 @@ class ResearchRuntime:
             observations = [item for item in records.items('observation') if not item['consumed']][:10]
             if not observations:
                 return
-            turn = self._start_turn(records, identifier(), '\n'.join(item['message'] for item in observations), 'event')
-            for item in observations:
-                records.put('observation', {**item, 'consumed': True, 'turn_id': turn['id']}, update=True)
+            latest = records.recent('turn', 1)
+            previous = latest[0] if latest and records.planning_checkpoint_error(latest[0]) else None
+            if previous and (any(item.get('turn_id') != previous['id'] for item in observations)
+                             or '\n'.join(item['message'] for item in observations) != previous['message']):
+                previous = None
+            if previous:
+                reason = (previous.get('error') or {}).get('reason') or ''
+                if reason.startswith('HTTP_4') and reason not in ('HTTP_408', 'HTTP_409', 'HTTP_425', 'HTTP_429'):
+                    return  # An explicit retry can supply corrected credentials or follow a provider-side change.
+            # A stale frozen closeout cannot be resumed. Leave its observation for inspection or a new decision.
+            if previous and previous.get('closeout_checkpoint') and (
+                    previous['closeout_checkpoint']['evidence_sha256'] != checksum(freeze_conclusion_inputs(records))):
+                return
+            turn = self._start_observation_turn(records, observations, previous)
         self._launch_turn(session_id, turn)
 
     def _launch_turn(self, session_id, turn):
@@ -629,16 +798,50 @@ class ResearchRuntime:
         self.turns[turn['id']] = task
         task.add_done_callback(lambda done: self._done(self.turns, turn['id'], done))
 
+    @staticmethod
+    def validate_conclusion(records, decision):
+        validated, _ = ResearchRuntime.validate_conclusion_measurements(records, decision)
+        return validated
+
+    @staticmethod
+    def validate_conclusion_measurements(records, decision):
+        from .conclusion_evidence import audit_measurement_basis
+
+        if (any(p['status'] == 'pending' for p in records.items('proposal'))
+                or any(e['status'] in ('queued', 'running') for e in records.items('execution'))
+                or any(not o['consumed'] for o in records.items('observation'))):
+            raise ResearchError('RESEARCH_BUSY', '还有待处理的审批、执行或观察', 409)
+        refs = [records.reference_id('evidence', ref, 'evidence_refs') for ref in decision.evidence_refs]
+        if any(records.get('evidence', ref)['quality'] != 'verified' for ref in refs):
+            raise ResearchError('UNVERIFIED_EVIDENCE', '研究结论只能引用已核实的证据')
+        measurement_check = audit_measurement_basis(records, decision.outcome, refs, decision.measurement_basis)
+        return decision.model_copy(update={'evidence_refs': list(dict.fromkeys(refs))}), measurement_check
+
     async def _run_turn(self, session_id, turn):
         key = self.keys.get(session_id) or self.server_key
         execution = None
+        revision = turn['source'] == 'conclusion_revision'
+        closing = turn.get('closeout_checkpoint')
         try:
-            async with asyncio.timeout(100):
-                reply = await self.agent(self, session_id, turn, key)
+            # Closing a study can require multiple sequential model calls for independent review.
+            async with asyncio.timeout(240):
+                if revision or closing:
+                    from .conclusion_review import review_frozen_conclusion
+
+                    reply = await review_frozen_conclusion(self, session_id, turn, key)
+                    if closing:
+                        reply.plan = closing.get('plan')
+                else:
+                    reply = await self.agent(self, session_id, turn, key)
             with self.store.transaction(session_id) as records:
                 session = records.session()
                 if session['active_turn'] != turn['id']:
                     return
+                if revision:
+                    if not reply.conclusion or reply.proposal or reply.plan:
+                        raise ResearchError('INVALID_CONCLUSION_REVISION', '复核只接受基于冻结证据的结论')
+                    if (session.get('conclusion') or {}).get('turn_id') != turn['base_turn_id']:
+                        raise ResearchError('STALE_CONCLUSION', '复核期间原结论已改变，请重新发起复核', 409)
                 message = reply.content
                 if reply.proposal:
                     proposal = self._proposal(records, reply.proposal)
@@ -663,12 +866,45 @@ class ResearchRuntime:
                 if reply.plan:
                     records.update_session(plan=reply.plan)
                     records.event('session.updated', {'plan': reply.plan})
+                if reply.conclusion:
+                    decision = self.validate_conclusion(records, reply.conclusion)
+                    audit = reply.conclusion_audit or {}
+                    from .criterion_publication import validate_criterion_publication
+
+                    facts = freeze_conclusion_inputs(records)
+                    facts_sha256 = checksum(facts)
+                    if ((revision and facts_sha256 != turn['evidence_sha256'])
+                            or (closing and facts_sha256 != closing['evidence_sha256'])
+                            or audit.get('evidence_sha256') != facts_sha256
+                            or audit.get('submission_sha256') != checksum(decision.model_dump(mode='json'))):
+                        raise ResearchError('CONCLUSION_AUDIT_MISMATCH', '已核验的证据或结论与待提交记录不一致', 409)
+                    validate_criterion_publication(records, turn['id'], facts, decision, audit)
+                    concluded = {**decision.model_dump(), 'turn_id': turn['id'], 'created_at': now(),
+                                 'version': len(records.conclusion_versions()) + 1, 'validation': audit}
+                    if revision:
+                        frozen_refs = {e['id'] for e in turn['frozen']['evidence']}
+                        if not set(decision.evidence_refs).issubset(frozen_refs):
+                            raise ResearchError('UNFROZEN_EVIDENCE', '复核只能引用此次冻结的证据')
+                        concluded.update(supersedes_turn_id=turn['base_turn_id'], evidence_sha256=turn['evidence_sha256'])
+                    message = decision.answer
+                    records.update_session(conclusion=concluded)
+                    records.event('research.concluded', concluded)
                 self._finish_turn(records, turn['id'], content=message)
         except asyncio.CancelledError:
             return
         except Exception as exc:
             if isinstance(exc, ResearchError):
                 error = exc
+            elif isinstance(exc, APIStatusError):
+                status = exc.status_code
+                diagnostic = {'name': 'model_provider_error', 'http_status': status}
+                request_id = getattr(exc, 'request_id', None)
+                if (isinstance(request_id, str) and 0 < len(request_id) <= 128 and request_id.isascii()
+                        and all(c.isalnum() or c in '-_.' for c in request_id)):
+                    diagnostic['request_id'] = request_id
+                self.activity(session_id, turn['id'], diagnostic)
+                error = ResearchError('MODEL_PROVIDER_HTTP_ERROR', f'DeepSeek 返回 HTTP {status}',
+                                      retryable=True, reason=f'HTTP_{status}')
             elif isinstance(exc, TimeoutError):
                 error = ResearchError('AGENT_TIMEOUT', '本轮规划超时。可缩小请求范围后重试。', retryable=True)
             else:
@@ -680,7 +916,7 @@ class ResearchRuntime:
             return
         if execution:
             self._schedule(session_id, execution['id'])
-        else:
+        elif not revision:
             self._maybe_observe(session_id)
 
     def _finish_turn(self, records, turn_id, *, content=None, error=None):
@@ -690,7 +926,7 @@ class ResearchRuntime:
         turn.update(status='failed' if error else 'completed', error=error.detail() if error else None, finished_at=now())
         records.put('turn', turn, update=True)
         records.update_session(active_turn=None)
-        if error and turn['source'] == 'event':
+        if error and turn['source'] == 'event' and error.code != 'PLANNING_PREFLIGHT_FAILED':
             for item in records.items('observation'):
                 if item.get('turn_id') == turn_id:
                     records.put('observation', {**item, 'consumed': False}, update=True)

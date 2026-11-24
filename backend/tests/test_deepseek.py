@@ -117,6 +117,29 @@ async def test_workflow_uses_real_module_without_checkpointing_key(monkeypatch):
     assert run['run_id'] not in service.keys
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(('system', 'user', 'expected_system'), [
+    ('只返回 original_factor_id 与 rationale。', '{"factors": []}',
+     '只返回 original_factor_id 与 rationale。\n请返回 JSON 对象。'),
+    ('请以 JSON 返回结果。', '{"factors": []}', '请以 JSON 返回结果。'),
+    ('按要求返回字段。', 'output json', '按要求返回字段。'),
+])
+async def test_json_mode_adds_format_instruction_only_when_missing(system, user, expected_system):
+    from app.llm.gateway import LLMRequest
+
+    async def handler(request):
+        body = json.loads(request.content)
+        assert body['response_format'] == {'type': 'json_object'}
+        assert body['messages'] == [{'role': 'system', 'content': expected_system},
+                                    {'role': 'user', 'content': user}]
+        return httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {'content': '{}'}}]})
+
+    provider = DeepSeekProvider('key', httpx.MockTransport(handler))
+    result = await provider.generate(LLMRequest(request_id='c', run_id='r', module_name='reflection',
+                                                system_prompt=system, user_prompt=user))
+    assert result.response == {}
+
+
+@pytest.mark.asyncio
 async def test_provider_retries_invalid_json_without_exposing_response():
     from app.llm.gateway import LLMRequest
     calls = 0
@@ -216,6 +239,7 @@ async def test_empty_settings_skip_separate_request():
     module = LLMHypothesis(LLMGateway(DeepSeekProvider('key', httpx.MockTransport(handler)), InMemoryEventBus()))
     out = await module.execute(HypothesisInput(research_request='研究动量', iteration_id='i'), ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
     assert calls == 1 and out.experiment_settings == {}
+    assert 'measurement_request' not in out.model_dump(mode='json')
 
 
 @pytest.mark.asyncio

@@ -1,10 +1,13 @@
-import {lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
+import {DataView} from './DataView';
+import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
 import {Button} from 'antd';
 import {FileTextOutlined} from '@ant-design/icons';
-import {researchApi, type Execution, type Proposal, type ResearchArtifact, type ResearchEvent, type ResearchNode,
+import {researchApi, type CriterionCheck, type CriterionObservation, type CriterionReceipt, type Execution, type Proposal, type ResearchArtifact, type ResearchConclusion, type ResearchEvent, type ResearchNode,
   type ResearchState} from './researchApi';
 import RegisteredStageView, {stageTitles, type RegisteredStage} from './RegisteredStageView';
+import {stageUI} from './stages/registry';
 import WorkflowDemoArtifact from './WorkflowDemoArtifact';
+import {MeasurementEstimates} from './Measurement';
 import {canRetryExecution, recoveryFor, RecoveryNotice} from './ResearchRecovery';
 import './researchNote.css';
 
@@ -25,9 +28,7 @@ const labels: Record<string, string> = {FactorSpec: '因子定义', ValidatedFac
   FitDiagnostics: '拟合诊断', RobustnessResult: '分窗稳健性', RegimeResult: '滞后波动率分层', ResearchReport: '研究报告',
   BranchRecord: '分支终止记录', SavedFactor: '因子入库记录'};
 
-export function DataView({value}: {value: unknown}) {
-  return <pre className="v2-data">{JSON.stringify(value, null, 2)}</pre>;
-}
+
 
 type SignalStats = {window: {start: string; end: string}; shared_rows: number; days: number;
   scores: Record<string, {ic: number; rank_ic: number; icir: number | null; rank_icir: number | null}>;
@@ -36,7 +37,7 @@ type SignalStats = {window: {start: string; end: string}; shared_rows: number; d
 function ResultFacts({items}: {items: [string, unknown][]}) {
   return <dl className="v2-result-facts">{items.filter(([, value]) => value !== undefined && value !== null)
     .map(([label, value]) => <div key={label}><dt>{label}</dt>
-      <dd>{typeof value === 'number' ? value.toLocaleString('zh-CN') : String(value)}</dd></div>)}</dl>;
+      <dd>{typeof value === 'number' ? value.toLocaleString('zh-CN', {maximumSignificantDigits: 8}) : String(value)}</dd></div>)}</dl>;
 }
 
 function Signals({value, title}: {value: SignalStats; title: string}) {
@@ -53,14 +54,14 @@ function Signals({value, title}: {value: SignalStats; title: string}) {
   </section>;
 }
 
-function ArtifactInspector({id, value, onAnalyze}: {
-  id: string; value: ResearchArtifact; onAnalyze?: (artifactId: string, type: string) => void;
+function ArtifactInspector({id, value}: {
+  id: string; value: ResearchArtifact;
 }) {
   const content = value.content;
   const factor = (value.type === 'FactorSpec' ? content : content.factor) as {name: string; expression: string; description: string} | undefined;
   return <article className="v2-artifact">
     <div className="v2-artifact-head"><h3>{labels[value.type] ?? value.type}</h3>
-      {onAnalyze && <Button size="small" onClick={() => onAnalyze(value.id, value.type)}>基于此产物提问</Button>}</div>
+    </div>
     {factor && <div className="v2-factor-definition"><h4>{factor.name}</h4><p>{factor.description}</p>
       <code className="v2-formula">{factor.expression}</code></div>}
     {value.type === 'ValidatedFactor' && <ResultFacts items={[
@@ -78,14 +79,27 @@ function ArtifactInspector({id, value, onAnalyze}: {
     {value.type === 'BacktestResult' && <Suspense fallback={<p>加载组合曲线…</p>}>
       <PortfolioCurves id={id} artifactId={value.id} />
     </Suspense>}
-    <details className="v2-disclosure"><summary>原始结果与数据血缘</summary><div>
-      <p className="v2-id">{value.id} · v{value.version} · Schema {value.schema_version}</p>
-      {value.evidence_ids.map(evidence => <p className="v2-id" key={evidence}>证据 {evidence}</p>)}
-      <DataView value={content} /><DataView value={value.metadata} />
-      {value.provenance && <DataView value={value.provenance} />}
-      {!!value.integrity?.length && <DataView value={value.integrity} />}
-    </div></details>
   </article>;
+}
+
+function StageReceipt({artifact, evidence, onAnalyze}: {
+  artifact: ResearchArtifact; evidence: ResearchState['evidence']; onAnalyze?: (id: string, type: string) => void;
+}) {
+  const observations = evidence.filter(item => item.artifact_id === artifact.id);
+  return <section className="lab-receipt" aria-label="阶段审计">
+    <div className="lab-receipt-head"><h3>阶段审计</h3>
+      {onAnalyze && <Button size="small" type="link" onClick={() => onAnalyze(artifact.id, artifact.type)}>引用产物提问</Button>}</div>
+    <div className="lab-receipt-meta"><span>产物 <code>{artifact.type}</code></span><span>版本 <b>{artifact.version}</b></span>
+      <span>关联证据 <b>{observations.length}</b></span></div>
+    {observations.map(item => <details key={item.id} className="v2-disclosure"><summary>证据记录 <code>{item.id}</code></summary><div>
+      <DataView value={item.observations} /></div></details>)}
+    <details className="v2-disclosure"><summary>原始结果与数据血缘</summary><div>
+      <p className="v2-id">产物 {artifact.id} · Schema {artifact.schema_version}</p>
+      <DataView value={artifact.content} /><DataView value={artifact.metadata} />
+      {artifact.provenance && <DataView value={artifact.provenance} />}
+      {!!artifact.integrity?.length && <DataView value={artifact.integrity} />}
+    </div></details>
+  </section>;
 }
 
 function layout(nodes: ResearchNode[]) {
@@ -155,26 +169,11 @@ function ExecutionLogs({sessionId, execution, cursor}: {sessionId: string; execu
   </details>;
 }
 
-const stages = Object.keys(stageTitles) as RegisteredStage[];
-type Step = 'origin' | RegisteredStage;
-const stepNames = {origin: '原始假设', ...stageTitles};
-const shortNames: Record<Step, string> = {origin: '起点', hypothesis: '假设', preparation: '准备',
-  experiment: '执行', evaluation: '评估', report: '报告', reflection: '反思', iteration: '交接'};
-const stageDescriptions: Record<RegisteredStage, string> = {
-  hypothesis: '把研究想法写成可以检验的假设和因子公式。',
-  preparation: '选择对照因子、标的范围，以及训练和验证的时间段。',
-  experiment: '用历史数据运行对照组和实验组，比较加入新因子前后的表现。',
-  evaluation: '比较两组的预测与回测结果，检查新因子是否有帮助。',
-  report: '根据评估结果整理指标、发现和风险。',
-  reflection: '回顾假设和证据，提出值得继续验证的改进。',
-  iteration: '记录本轮结论，以及供下一轮研究使用的假设和因子。',
-};
-
 type FlowRecord = {
   key: string; stage?: RegisteredStage; round: number | null; status: string; title: string;
   node?: ResearchNode; proposal?: Proposal;
 };
-type FlowSelection = {step: Step | 'other'; round: number | null; recordKey?: string};
+type FlowSelection = {key: string; round: number | null};
 
 function flowRecords({nodes, proposals, artifacts}: ResearchState): FlowRecord[] {
   const proposalById = new Map(proposals.map(item => [item.id, item]));
@@ -236,6 +235,8 @@ function OriginalHypothesis({session, messages}: Pick<ResearchState, 'session' |
         {date.toLocaleDateString('zh-CN', {year: 'numeric', month: 'long', day: 'numeric'})}
       </time></figcaption>}
     </figure> : <p className="research-note-empty">在对话中发送第一条研究假设后，原文会显示在这里。</p>}
+    {session.research_preferences && <section className="research-note-plan"><h3>本次研究偏好</h3>
+      <p>{session.research_preferences}</p></section>}
     {plan && <section className="research-note-plan"><h3>当前计划</h3>
       {plan.summary && <p>{plan.summary}</p>}
       {plan.next_question && <div><h4>下一步</h4><p>{plan.next_question}</p></div>}
@@ -256,26 +257,145 @@ function SessionRecords({activity, evidence}: Pick<ResearchState, 'activity' | '
       {activity.map((event, i) => <li key={event.turn_id + i}><code>{event.name}</code> {event.skill} · {event.status}</li>)}
     </ul></section>}
     {evidence.length > 0 && <section><h3>已验证的研究观察</h3>
-      {evidence.slice(-6).map(item => <details key={item.id}><summary>{item.kind} · {item.id}</summary>
+      {evidence.map(item => <details key={item.id}><summary>{item.kind} · {item.id}</summary>
         <DataView value={item.observations} /></details>)}
     </section>}
   </details>;
 }
 
-function FlowNavigation({steps, selectedStep, round, choose, children}: {
-  steps: {key: Step; status: string; current: boolean; label: string}[];
-  selectedStep: FlowSelection['step']; round: number | null; choose: (step: Step) => void; children: ReactNode;
+const outcomeLabels: Record<ResearchConclusion['outcome'], string> = {
+  supported: '支持假设', contradicted: '与假设相反', mixed: '证据不一致', inconclusive: '证据不足',
+};
+
+function ApprovedCriteria({check}: {check: CriterionCheck}) {
+  const stops = new Set(check.stop_refs);
+  const cited = check.criteria.filter(item => stops.has(item.criterion_id));
+  const remaining = check.criteria.filter(item => !stops.has(item.criterion_id));
+  const statuses = {met: '已满足', not_met: '未满足', undetermined: '无法判定'};
+  const scopes = {none: '无预设停止动作', line: '停止当前研究方向', study: '停止整个研究',
+    as_written: '仅限条款原文所述动作', undetermined: '停止范围待定'};
+  const comparators = {lt: '<', le: '≤', gt: '>', ge: '≥', eq: '='};
+  function observationValues(items: CriterionObservation[]) {
+    return items.map(obs => <div key={obs.evidence_id + obs.path}>
+      <code>{obs.evidence_id}{obs.path}</code> · <b>{typeof obs.value === 'string' ? obs.value : JSON.stringify(obs.value)}</b>
+    </div>);
+  }
+  function showClause(item: CriterionReceipt) {
+    return <li key={item.criterion_id}>
+      <div className="lab-criterion-heading">
+        <strong>{item.iteration != null && `第 ${item.iteration} 轮 · `}{item.kind === 'success' ? '成功判据' : '失败判据'} {item.index}</strong>
+        <span>{item.verification_issues ? '系统未核证' : statuses[item.status]}</span>
+        <span>{scopes[item.stop_scope]}</span>
+      </div>
+      <p className="v2-message-text">{item.text}</p>
+      {item.verification_issues && <dl aria-label="未核证原因">{Object.entries(item.verification_issues).map(([role, issue]) =>
+        <div key={role} className="lab-criterion-issue"><dt>{role === 'assessor' ? '首次核对' : '独立复核'}</dt>
+          <dd>{issue.message} <code>{issue.code}</code></dd></div>)}</dl>}
+      {item.logic && <details><summary>分项核验 · {item.logic.operator === 'or' ? '任一项满足（或）' : '各项均满足（且）'}</summary>
+        <ol>{item.logic.atoms.map(atom => <li key={atom.atom_id}>
+          <strong>{atom.text}</strong><span> · {statuses[atom.status]}</span>
+          <dl>
+            <dt>核验方式</dt><dd>{{numeric_threshold: '数值比较', paired_reading: '两次独立核对', unresolved: '待定'}[atom.method]}</dd>
+            {atom.comparison && <><dt>比较条件</dt><dd>{comparators[atom.comparison.op]} {atom.comparison.threshold} {atom.comparison.unit}</dd></>}
+            <dt>首次核对判断</dt><dd>{statuses[atom.assessor_status]}</dd>
+            {atom.observations.length > 0 && <><dt>观测值</dt><dd>{observationValues(atom.observations)}</dd></>}
+            <dt>独立复核判断</dt><dd>{statuses[atom.verifier_status]}</dd>
+            {atom.independent_observations.length > 0 && <><dt>独立核对值</dt><dd>{observationValues(atom.independent_observations)}</dd></>}
+          </dl>
+        </li>)}</ol>
+        {item.logic.consequence && <p>原条款所述后果 · {item.logic.consequence}</p>}
+      </details>}
+      <details><summary>核对记录</summary><dl>
+        <dt>判据编号</dt><dd><code>{item.criterion_id}</code></dd>
+        <dt>登记来源</dt><dd><code>{item.evidence_id}</code></dd>
+        <dt>首次核对判断</dt><dd>{statuses[item.author_status]}</dd>
+        <dt>判定引用</dt><dd>{item.evidence_refs.join('、') || '无'}</dd>
+        {!!item.observations.length && <><dt>观测值</dt><dd>{observationValues(item.observations)}</dd></>}
+        <dt>独立核对引用</dt><dd>{item.independent_evidence_refs.join('、') || '无'}</dd>
+        <dt>独立复核判断</dt><dd>{statuses[item.independent_status]}</dd>
+        {!!item.independent_observations.length && <><dt>独立核对值</dt><dd>{observationValues(item.independent_observations)}</dd></>}
+        <dt>原文指纹</dt><dd><code>{item.source_sha256}</code></dd>
+      </dl></details>
+    </li>;
+  }
+  return <section className="lab-criteria" aria-label="预设判据核验">
+    <h3>预设判据核验</h3>
+    {cited.length ? <><h4>停止所依据的条款</h4><ul>{cited.map(showClause)}</ul></>
+      : <p>研究者自主决定停止，本版未引用预设停止条款。</p>}
+    {!!remaining.length && <details><summary>{cited.length ? '其余预设判据' : '已登记的判据'}（{remaining.length}）</summary>
+      <ul>{remaining.map(showClause)}</ul>
+    </details>}
+  </section>;
+}
+
+function Conclusion({conclusion, state, selectNode, selectVersion}: {
+  conclusion: ResearchConclusion; state: ResearchState; selectNode: (id: string) => void; selectVersion: (id: string) => void;
 }) {
-  const rail = useRef<HTMLElement>(null);
-  useEffect(() => {
+  const versions = state.conclusion_versions ?? [];
+  const revision = state.conclusion_revision;
+  const currentVersion = versions.find(item => item.turn_id === state.session.conclusion?.turn_id)?.version;
+  return <article className="research-note lab-conclusion" aria-label="研究结论">
+    <div className="v2-node-heading"><h2>研究结论</h2><span className="v2-status">{outcomeLabels[conclusion.outcome]}</span></div>
+    {(revision?.status === 'failed' || revision?.status === 'running') &&
+      <div className="lab-revision-status" data-status={revision.status} role="status" aria-label="结论复核状态">
+        <strong>{revision.status === 'failed' ? '本次结论复核失败' : '正在复核结论'}</strong>
+        <p>{currentVersion ? `当前采用第 ${currentVersion} 版结论。` : '当前采用上次保存的结论。'}</p>
+        {revision.status === 'failed' && revision.error && <p>{revision.error.message}</p>}
+      </div>}
+    {versions.length > 1 && <label className="lab-conclusion-version">结论版本
+      <select value={conclusion.turn_id} onChange={event => selectVersion(event.target.value)}>
+        {versions.map(item => <option key={item.turn_id} value={item.turn_id}>
+          第 {item.version} 版{item.turn_id === state.session.conclusion?.turn_id ? ' · 当前' : ''} · {outcomeLabels[item.outcome]}
+        </option>)}
+      </select>
+    </label>}
+    {state.session.brief && <blockquote>{state.session.brief}</blockquote>}
+    <p className="v2-message-text">{conclusion.answer}</p>
+    <section><h3>停止依据</h3><p className="v2-message-text">{conclusion.stop_reason}</p></section>
+    {conclusion.validation?.criterion_check && <ApprovedCriteria check={conclusion.validation.criterion_check} />}
+    {!!conclusion.limitations.length && <section><h3>结论的适用范围</h3><ul>{conclusion.limitations.map((item, i) => <li key={i}>{item}</li>)}</ul></section>}
+    {!!conclusion.evidence_refs.length && <section><h3>引用证据</h3><ul className="lab-evidence-links">
+      {conclusion.evidence_refs.map(id => {
+        const evidence = state.evidence.find(item => item.id === id);
+        const artifact = state.artifacts.find(item => item.id === evidence?.artifact_id);
+        const node = state.nodes.find(item => item.id === artifact?.node_id);
+        const estimates = conclusion.validation?.measurement_check?.comparisons.filter(item => item.evidence_id === id);
+        return <li key={id}>{node ? <button type="button" onClick={() => selectNode(node.id)}>
+          {node.title}<code>{id}</code></button> : <code>{id}</code>}
+          {estimates && estimates.length > 0 && <details className="v2-disclosure">
+            <summary>已核验的指标（{estimates.length}）</summary>
+            <div className="lab-measurement"><MeasurementEstimates estimates={estimates} /></div>
+          </details>}
+        </li>;
+      })}
+    </ul></section>}
+  </article>;
+}
+
+type NavigationStep = {key: string; name: string; status: string; current: boolean; label: string};
+
+function FlowNavigation({steps, selectedStep, round, choose, children}: {
+  steps: NavigationStep[]; selectedStep: string; round: number | null; choose: (key: string) => void; children: ReactNode;
+}) {
+  const rail = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
     const nav = rail.current;
     const active = nav?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
-    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
-    const bounds = nav.getBoundingClientRect();
-    const button = active.getBoundingClientRect();
-    if (button.left < bounds.left) nav.scrollLeft += button.left - bounds.left;
-    else if (button.right > bounds.right) nav.scrollLeft += button.right - bounds.right;
-  }, [selectedStep]);
+    if (!nav || !active) return;
+    const showSelected = () => {
+      nav.style.setProperty('--selected-x', active.offsetLeft + 'px');
+      nav.style.setProperty('--selected-width', active.offsetWidth + 'px');
+      const bounds = nav.getBoundingClientRect();
+      const button = active.getBoundingClientRect();
+      if (button.left < bounds.left) nav.scrollLeft += button.left - bounds.left;
+      else if (button.right > bounds.right) nav.scrollLeft += button.right - bounds.right;
+    };
+    showSelected();
+    const observer = new ResizeObserver(showSelected);
+    observer.observe(nav);
+    nav.querySelectorAll('button').forEach(step => observer.observe(step));
+    return () => observer.disconnect();
+  }, [selectedStep, steps.length]);
 
   function handleKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next: number;
@@ -291,79 +411,76 @@ function FlowNavigation({steps, selectedStep, round, choose, children}: {
     choose(steps[next].key);
   }
 
-  return <nav className="v2-flow" aria-label="流程节点" ref={rail} data-round={round ?? undefined}>
-    <div className="v2-flow-track" role="toolbar" aria-label="切换研究步骤" aria-orientation="horizontal">
-      <span className="v2-flow-line" aria-hidden="true" />
+  return <nav className="v2-flow" aria-label="流程节点" data-round={round ?? undefined}>
+    <div className="lab-flow-heading"><h2>实验路径</h2>{children}</div>
+    <div className="v2-flow-track" ref={rail} role="toolbar" aria-label="切换研究步骤" aria-orientation="horizontal">
       {steps.map((step, index) =>
         <button key={step.key} type="button" className="v2-flow-step" aria-label={step.label} data-stage={step.key}
           aria-current={step.current ? 'step' : undefined} aria-pressed={selectedStep === step.key}
-          data-status={step.status} tabIndex={selectedStep === step.key || (selectedStep === 'other' && index === 0) ? 0 : -1}
+          data-status={step.status} tabIndex={selectedStep === step.key ? 0 : -1}
           onKeyDown={event => handleKey(event, index)} onClick={() => choose(step.key)}>
           <span className="v2-flow-dot" aria-hidden="true" />
-          <span className="v2-flow-label" data-short={shortNames[step.key]}>{stepNames[step.key]}</span>
+          <span className="v2-flow-label">{step.name}</span>
           <span className="v2-flow-status">{statusName(step.status)}</span>
         </button>)}
     </div>
-    {children}
   </nav>;
 }
 
-export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep, children, mutate, busy}: {
+export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep, onReview, mutate, busy}: {
   state: ResearchState; onAnalyze?: (id: string, type: string) => void;
   onDraftRecovery?: (draft: string) => void;
-  onSelectStep?: () => void; children?: ReactNode;
+  onSelectStep?: () => void; onReview?: () => void;
   mutate: (action: () => Promise<unknown>) => void; busy: boolean;
 }) {
   const [selection, setSelection] = useState<FlowSelection | null>(null);
+  const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
   const {session, nodes, artifacts, executions} = state;
   const demo = session.workflow_demo;
   useEffect(() => {
     if (demo) setSelection(null);
   }, [demo?.step]);
   const records = flowRecords(state);
-  const registered = records.filter(record => record.stage);
-  const others = records.filter(record => !record.stage);
   const archived = session.status === 'archived';
   const reached = preferredRecord(records);
-  const current = archived || demo?.finished ? undefined : reached;
-  const rounds = [...new Set(registered.map(record => record.round))].sort((a, b) => (a ?? 0) - (b ?? 0));
-  const defaultRound = reached?.stage ? reached.round : rounds.at(-1) ?? null;
-  const round = selection && rounds.includes(selection.round) ? selection.round : defaultRound;
-  const step = selection?.step ?? (reached ? reached.stage ?? 'other' : 'origin');
-  const roundRecords = registered.filter(record => record.round === round);
-  const attempts = roundRecords.filter(record => record.stage === step);
-  const chosen = records.find(record => record.key === selection?.recordKey)
-    ?? (step === 'other' ? preferredRecord(others) : preferredRecord(attempts));
+  const {conclusion} = session;
+  const displayedConclusion = state.conclusion_versions?.find(item => item.turn_id === selectedVersion) ?? conclusion;
+  const current = archived || demo?.finished || conclusion ? undefined : reached;
+  const rounds = [...new Set(records.map(record => record.round))].sort((a, b) => (a ?? 0) - (b ?? 0));
+  const round = selection && rounds.includes(selection.round) ? selection.round : reached?.round ?? null;
+  const roundRecords = records.filter(record => record.round === round).sort((a, b) => {
+    const created = (record: FlowRecord) => record.proposal?.created_at ?? record.node?.created_at;
+    const first = created(a), second = created(b);
+    return first && second ? first.localeCompare(second) : 0;
+  });
+  const chosen = selection?.key === 'origin' ? undefined :
+    roundRecords.find(record => record.key === selection?.key) ?? preferredRecord(roundRecords);
+  const selectedKey = conclusion && (!selection || selection.key === 'conclusion') ? 'conclusion' : chosen?.key ?? 'origin';
   const node = chosen?.node;
   const selectedId = node?.id ?? null;
-  const originCurrent = !archived && !records.length;
-  const originStatus = originCurrent ? 'current' : session.brief ? 'completed' : archived ? 'archived' : 'upcoming';
-  const steps = [{key: 'origin' as Step, status: originStatus, current: originCurrent,
+  const originCurrent = !archived && !records.length && !conclusion;
+  const originStatus = originCurrent ? 'current' : session.brief ? 'completed' : 'archived';
+  const steps: NavigationStep[] = [{key: 'origin', name: '原始假设', status: originStatus, current: originCurrent,
     label: ['原始假设', statusName(originStatus), session.brief ? '研究起点' : '待输入'].join(' · ')},
-    ...stages.map(key => {
-      const record = preferredRecord(roundRecords.filter(item => item.stage === key));
-      const isCurrent = !!current && current.key === record?.key;
-      const status = record?.status ?? 'upcoming';
-      const label = [stepNames[key], record && roundName(record.round), statusName(status),
-        isCurrent && '当前阶段', record?.title !== stepNames[key] && record?.title,
-        archived && '研究已归档'].filter(Boolean).join(' · ');
-      return {key, status, current: isCurrent, label};
-    })];
-  function inspect(next: FlowSelection) {
-    setSelection(next);
+    ...roundRecords.map(record => {
+      const isCurrent = record.key === current?.key;
+      const name = record.stage && !stageUI[record.stage].use_proposal_title ? stageTitles[record.stage] : record.title;
+      const label = [name, roundName(record.round), statusName(record.status),
+        isCurrent && '当前阶段', record.title !== name && record.title].filter(Boolean).join(' · ');
+      return {key: record.key, name, status: record.status, current: isCurrent, label};
+    }), ...(conclusion ? [{key: 'conclusion', name: '研究结论', status: 'completed', current: !archived, label: '研究结论 · 已收尾'}] : [])];
+  function inspect(key: string, nextRound = round) {
+    setSelection({key, round: nextRound});
     onSelectStep?.();
-  }
-  function inspectRecord(record: FlowRecord) {
-    inspect({step: record.stage ?? 'other', round: record.stage ? record.round : round, recordKey: record.key});
   }
   function selectNode(id: string) {
     const record = records.find(item => item.node?.id === id);
-    if (record) inspectRecord(record);
+    if (record) inspect(record.key, record.round);
   }
   const contentPane = useRef<HTMLElement>(null);
   useEffect(() => {
     if (contentPane.current) contentPane.current.scrollTop = 0;
-  }, [selectedId, step, round, chosen?.key]);
+  }, [selectedKey, round]);
   const execution = executions.find(item => item.id === node?.execution_id);
   const proposal = chosen?.proposal;
   const progress = execution?.progress;
@@ -371,37 +488,24 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
   const stage = node ? registeredStage(node.capability_id) : undefined;
   const executing = node?.status === 'queued' || node?.status === 'running';
   const retryable = execution && canRetryExecution(execution);
-  return <>
-    <FlowNavigation steps={steps} selectedStep={step} round={round} choose={key => inspect({step: key, round})}>
-      {(rounds.length > 1 || others.length > 0 || attempts.length > 1) && <div className="v2-flow-options">
-        {rounds.length > 1 && <label>研究轮次<select aria-label="研究轮次" value={round ?? ''}
-          onChange={event => inspect({step: step === 'other' ? 'origin' : step,
-            round: event.target.value === '' ? null : Number(event.target.value)})}>
-          {rounds.map(value => <option key={value ?? 'unknown'} value={value ?? ''}>{roundName(value)}</option>)}
-        </select></label>}
-        {attempts.length > 1 && <label>阶段记录<select aria-label="阶段记录" value={chosen?.key ?? ''}
-          onChange={event => { const record = attempts.find(item => item.key === event.target.value); if (record) inspectRecord(record); }}>
-          {attempts.map((item, index) => <option key={item.key} value={item.key}>
-            {index + 1} · {item.title} · {statusName(item.status)}
-          </option>)}
-        </select></label>}
-        {others.length > 0 && <label>其他研究操作<select aria-label="其他研究操作" value={step === 'other' ? chosen?.key ?? '' : ''}
-          onChange={event => { const record = others.find(item => item.key === event.target.value); if (record) inspectRecord(record); }}>
-          <option value="" disabled>选择操作（{others.length}）</option>
-          {others.map(item => <option key={item.key} value={item.key}>
-            {item.title} · {statusName(item.status)}{current?.key === item.key && ' · 当前'}
-          </option>)}
-        </select></label>}
-      </div>}
+  return <div className="lab-research-pane">
+    <FlowNavigation steps={steps} selectedStep={selectedKey} round={round} choose={key => inspect(key)}>
+      {rounds.length > 1 ? <label className="lab-round">研究轮次<select aria-label="研究轮次" value={round ?? ''}
+        onChange={event => {
+          const nextRound = event.target.value === '' ? null : Number(event.target.value);
+          inspect(preferredRecord(records.filter(record => record.round === nextRound))?.key ?? 'origin', nextRound);
+        }}>{rounds.map(value => <option key={value ?? 'unknown'} value={value ?? ''}>{roundName(value)}</option>)}</select></label> :
+        round !== null && <span>{roundName(round)}</span>}
     </FlowNavigation>
-    {children}
     <section className="v2-canvas" aria-label="流程内容" ref={contentPane}><div className="v2-reading-column">
-    {node && execution ? <section className="v2-node-detail">
+    {selectedKey === 'conclusion' && displayedConclusion ? <Conclusion conclusion={displayedConclusion} state={state}
+      selectNode={selectNode} selectVersion={setSelectedVersion} /> :
+    node && execution ? <section key={selectedKey} className="v2-node-detail">
       <div className="v2-node-heading">
-        <div><h2>{stage ? stageTitles[stage] : node.title}</h2><p className="v2-muted">{stage ? node.title : node.capability_id}</p></div>
+        <div><h2>{stage && !stageUI[stage].use_proposal_title ? stageTitles[stage] : node.title}</h2><p className="v2-muted">{stage && !stageUI[stage].use_proposal_title && stageTitles[stage] !== node.title ? node.title : node.capability_id}</p></div>
         <div className="v2-node-controls">
           <span className="v2-status" data-status={node.status}>{statuses[node.status] ?? node.status}</span>
-          {!demo && session.status === 'active' && ((executing && (stage !== 'experiment' || node.status === 'queued')) || retryable) && <Button size="small" disabled={busy}
+          {!demo && session.status === 'active' && ((executing && (!stageUI[stage ?? '']?.owns_execution_logs || node.status === 'queued')) || retryable) && <Button size="small" disabled={busy}
             onClick={() => mutate(() => executing ? researchApi.cancel(session.id, execution.id) : researchApi.retry(session.id, execution.id))}>
             {executing ? '取消执行' : '创建重试提案'}
           </Button>}
@@ -419,19 +523,36 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
       {!demo && stage && <RegisteredStageView key={node.id} stage={stage} state={state} node={node} execution={execution}
         proposal={proposal} result={outputs[0]} onStop={() => researchApi.cancel(session.id, execution.id)} />}
       {!demo && !stage && outputs.length > 0 && <div className="v2-output-list">
-        {outputs.map(item => <ArtifactInspector key={item.id} id={session.id} value={item} onAnalyze={onAnalyze} />)}
+        {outputs.map(item => <ArtifactInspector key={item.id} id={session.id} value={item} />)}
       </div>}
-      {proposal && <details className="v2-disclosure"><summary>输入与已批准配置</summary><div><DataView value={proposal.parameters} />
+      {proposal && <details className="v2-disclosure"><summary>决策依据与已批准配置</summary><div>
+        <p>{proposal.rationale}</p>
+        <dl className="lab-criteria">{([['成功条件', proposal.success_criteria], ['失败条件', proposal.failure_criteria],
+          ['引用证据', proposal.evidence_refs], ['已知限制', proposal.limitations]] as const)
+          .filter(([, values]) => values.length).map(([label, values]) => <div key={label}><dt>{label}</dt><dd>{values.join('、')}</dd></div>)}</dl>
+        <DataView value={proposal.preflight.stage_input ?? proposal.parameters} />
         {!!proposal.input_artifact_ids.length && <DataView value={proposal.input_artifact_ids} />}
         <DataView value={state.approvals.filter(item => item.proposal_id === proposal.id)} /></div></details>}
-      {stage !== 'experiment' && <ExecutionLogs key={execution.id} sessionId={session.id} execution={execution} cursor={state.cursor} />}
-    </section> : step !== 'origin' ? <section className="v2-node-detail">
-      <div className="v2-node-heading"><h2>{step === 'other' ? chosen?.title : stepNames[step]}</h2>
-        <span className="v2-status" data-status={chosen?.status ?? 'upcoming'}>{statusName(chosen?.status ?? 'upcoming')}</span></div>
-      {step !== 'other' && <p>{stageDescriptions[step]}</p>}
-      {proposal ? <div><h3>{proposal.title}</h3><p>{proposal.research_question}</p>
-        {proposal.rationale !== proposal.research_question && <p>{proposal.rationale}</p>}</div> :
-        <p className="v2-muted">{node ? '暂无执行详情。' : archived ? '归档时，这个阶段没有研究记录。' : '这个阶段尚未开始。'}</p>}
+      {outputs.map(output => <StageReceipt key={output.id} artifact={output} evidence={state.evidence} onAnalyze={onAnalyze} />)}
+      {!stageUI[stage ?? '']?.owns_execution_logs && <ExecutionLogs key={execution.id} sessionId={session.id} execution={execution} cursor={state.cursor} />}
+    </section> : chosen ? <section key={selectedKey} className="v2-node-detail">
+      <div className="v2-node-heading"><h2>{chosen.stage ? stageTitles[chosen.stage] : chosen.title}</h2>
+        <span className="v2-status" data-status={chosen.status}>{statusName(chosen.status)}</span></div>
+      {proposal && <>
+        {chosen.stage && <h3>{proposal.title}</h3>}
+        <p>{proposal.research_question}</p>
+        {proposal.rationale !== proposal.research_question && <p>{proposal.rationale}</p>}
+        <dl className="lab-criteria">
+          {([['成功条件', proposal.success_criteria], ['失败条件', proposal.failure_criteria], ['已知限制', proposal.limitations]] as const)
+            .filter(([, values]) => values.length).map(([label, values]) =>
+              <div key={label}><dt>{label}</dt><dd>{values.join('、')}</dd></div>)}
+        </dl>
+        {onReview && proposal.status === 'pending' && !archived &&
+          <Button className="lab-review-link" type="primary" onClick={onReview}>审阅提案与设置</Button>}
+        <details className="v2-disclosure"><summary>执行参数与预检</summary><div>
+          <DataView value={proposal.preflight.stage_input ?? proposal.parameters} />
+        </div></details></>}
+      {!proposal && <p className="v2-muted">暂无执行详情。</p>}
     </section> : <OriginalHypothesis session={session} messages={state.messages} />}
     {nodes.length > 0 && <details className="v2-graph-panel">
       <summary>查看依赖图</summary>
@@ -439,5 +560,5 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
     </details>}
     <SessionRecords activity={state.activity} evidence={state.evidence} />
     </div></section>
-  </>;
+  </div>;
 }

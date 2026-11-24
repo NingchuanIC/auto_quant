@@ -13,7 +13,8 @@ class ExperimentError(Exception): pass
 class ExperimentCancelled(Exception): pass
 
 class QlibExperimentBackend:
-    def __init__(self, events):
+    def __init__(self, events, *, capture_validation=False):
+        self.capture_validation = capture_validation
         self.events = events
         self.processes = {}
         self.cancelled = set()
@@ -41,7 +42,8 @@ class QlibExperimentBackend:
         await protect(process)
         self.processes[context.run_id] = process
         try:
-            process.stdin.write((inp.model_dump_json() + "\n").encode("utf-8"))
+            payload = {**inp.model_dump(mode="json"), "capture_validation": self.capture_validation}
+            process.stdin.write((json.dumps(payload) + "\n").encode("utf-8"))
             try: await process.stdin.drain()
             except (BrokenPipeError, ConnectionResetError):
                 if context.run_id in self.cancelled: raise ExperimentCancelled("训练已停止") from None

@@ -1,21 +1,24 @@
-import {lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode} from 'react';
-import {Button, ConfigProvider, Dropdown, Input, Modal, type GetRef} from 'antd';
+import {lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState, type FormEvent} from 'react';
+import {Button, ConfigProvider, Dropdown, Input, Modal, Radio, type GetRef} from 'antd';
 import zhCN from 'antd/locale/zh_CN';
-import {ArrowUpOutlined, AuditOutlined, BorderOutlined, EllipsisOutlined, FolderOpenOutlined, InboxOutlined, LoadingOutlined, PlayCircleOutlined} from '@ant-design/icons';
+import {ArrowUpOutlined, AuditOutlined, BorderOutlined, EllipsisOutlined, ApartmentOutlined, FileDoneOutlined, HistoryOutlined, ProfileOutlined, ExperimentOutlined, FolderOpenOutlined, FundProjectionScreenOutlined, SlidersOutlined, InboxOutlined, LoadingOutlined, PlayCircleOutlined} from '@ant-design/icons';
 import NewResearch from './NewResearch';
 import ResearchSidebar from './ResearchSidebar';
 import {workbenchTheme} from './theme';
-import type {AssetType, PreparationSettings} from './api';
+import type {ApprovalMode, AssetType} from './api';
 import {ApiKeyDialog} from './ApiKeyDialog';
-import {BaselinePicker} from './BaselinePicker';
-import {PreparationSettingsForm} from './Preparation';
-import {DataView, ResearchCanvas, statuses} from './ResearchCanvas';
+import {ApprovalCard} from './stages/ApprovalCard';
+import {stageUI} from './stages/registry';
+const StageCatalog = lazy(() => import('./stages/StageCatalog'));
+import {DataView} from './DataView';
+import {ResearchCanvas, statuses} from './ResearchCanvas';
 import {recoveryFor, RecoveryNotice} from './ResearchRecovery';
 import {researchApi, ResearchHttpError, type Proposal, type ResearchExampleId, type ResearchSession, type ResearchState, type WorkflowDemo} from './researchApi';
 import {DemoControls, DemoEntrance, useDemoPlayback} from './WorkspaceDemo';
 import {sessionTitle} from './researchTitle';
 import './researchWorkbench.css';
 import './researchConversation.css';
+import './experimentLab.css';
 
 const FactorSandbox = lazy(() => import('./FactorSandbox').then(m => ({default: m.FactorSandbox})));
 const AvailableFeatures = lazy(() => import('./AvailableFeatures').then(m => ({default: m.AvailableFeatures})));
@@ -37,13 +40,14 @@ const showError = (error: unknown) => error instanceof Error ? error.message : S
 
 type ResearchAccess = {apiKey: string; canResearch: boolean};
 
-function useSessionHistory() {
+function useSessionHistory(home: boolean) {
   const [sessions, setSessions] = useState<ResearchSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [revision, refresh] = useReducer((version: number) => version + 1, 0);
   const latestRequest = useRef(0);
-  const waitingForTitle = sessions.some(item => !item.title && item.active_turn);
+  const hasLiveExperiments = home && sessions.some(item => !item.workflow_demo && item.status === 'active' &&
+    (item.activity_status ? ['planning', 'pending_review', 'queued', 'running'].includes(item.activity_status) : !!item.active_turn));
 
   useEffect(() => {
     let live = true;
@@ -62,112 +66,22 @@ function useSessionHistory() {
       }
     }
     void load();
-    const timer = waitingForTitle ? window.setInterval(load, 4000) : undefined;
+    const timer = hasLiveExperiments ? window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, 8000) : undefined;
     window.addEventListener('focus', load);
     return () => {
       live = false;
       window.clearInterval(timer);
       window.removeEventListener('focus', load);
     };
-  }, [revision, waitingForTitle]);
+  }, [revision, hasLiveExperiments]);
   const remove = useCallback((id: string) => {
     latestRequest.current++;
     setSessions(current => current.filter(item => item.id !== id));
     refresh();
   }, [refresh]);
   return {sessions, loading, error, refresh, remove};
-}
-
-function ApprovalCard({sessionId, proposal, apiKey, busy, mutate, onDiscuss, demoActions}: {
-  sessionId: string; proposal: Proposal; apiKey: string; busy: boolean;
-  mutate: (action: () => Promise<unknown>) => void; onDiscuss: () => void;
-  demoActions?: ReactNode;
-}) {
-  const [editor, setEditor] = useState<'baseline' | 'settings' | null>(null);
-  const [parameters, setParameters] = useState(JSON.stringify(proposal.parameters, null, 2));
-  const approvedInput = proposal.preflight.stage_input as {settings?: PreparationSettings} | undefined;
-  const preparation = proposal.capability_id === 'stage.preparation' && approvedInput?.settings;
-  const reviewReason = proposal.review_reason || proposal.confirmation_reason;
-  const [settings, setSettings] = useState(approvedInput?.settings);
-  const [feedback, setFeedback] = useState('');
-  const [error, setError] = useState('');
-  function edit() {
-    setError('');
-    if (preparation && settings) {
-      if (!settings.baseline_factor_ids?.length) {
-        setError('请为对照组选择至少一个因子。');
-        return;
-      }
-      const {baseline_factors, ...selected} = settings;
-      mutate(() => researchApi.edit(sessionId, proposal, {settings: selected}, feedback));
-      return;
-    }
-    try {
-      const value: unknown = JSON.parse(parameters);
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('参数须为 JSON 对象');
-      mutate(() => researchApi.edit(sessionId, proposal, value as Record<string, unknown>, feedback));
-    } catch (err) { setError(showError(err)); }
-  }
-  function openEditor(section: 'baseline' | 'settings') {
-    setSettings(approvedInput?.settings);
-    setParameters(JSON.stringify(proposal.parameters, null, 2));
-    setError('');
-    setEditor(section);
-  }
-  const scope = [
-    ['输入产物', proposal.input_artifact_ids], ['证据引用', proposal.evidence_refs],
-    ['保留设置', proposal.preserved_settings], ['改变的条件', proposal.changed_conditions],
-  ] as const;
-  const review = [
-    ['预计产物', proposal.expected_outputs], ['成功条件', proposal.success_criteria],
-    ['失败条件', proposal.failure_criteria], ['限制', proposal.limitations],
-  ] as const;
-  return <article className="v2-proposal" aria-label="待审批提案">
-    <div className="v2-proposal-heading">
-      <small className="v2-muted">版本 {proposal.version}</small>
-      <h3>{proposal.title}</h3>
-      <p>{proposal.research_question}</p>
-      {proposal.rationale !== proposal.research_question && <p className="v2-proposal-rationale">{proposal.rationale}</p>}
-    </div>
-    {reviewReason && <div className="v2-review-reason">
-      <p>{reviewReason}</p>{!demoActions && <Button size="small" onClick={onDiscuss}>在对话中回复</Button>}
-    </div>}
-    {!demoActions && preparation && !editor &&
-      <div className="prep-settings-summary">
-        <div><span>模型</span><strong>{preparation.model}</strong></div>
-        <div><span>标的池</span><strong>{preparation.market}</strong></div>
-        <div><span>对照因子</span><strong>{preparation.baseline_factor_ids?.length ?? 0} 个已选</strong>
-          <Button className="v2-baseline-choose" size="small" disabled={busy} onClick={() => openEditor('baseline')}>选择对照因子</Button></div>
-        <div><span>训练区间</span><strong>{preparation.train_start} 至 {preparation.train_end}</strong></div>
-        <div><span>验证区间</span><strong>{preparation.valid_start} 至 {preparation.valid_end}</strong></div>
-        <div><span>测试区间</span><strong>{preparation.test_start} 至 {preparation.test_end}</strong></div>
-      </div>}
-    <dl className="v2-scope">{review.filter(([, values]) => values.length).map(([name, values]) =>
-      <div key={name}><dt>{name}</dt><dd><ul>{values.map((value, index) => <li key={index}>{value}</li>)}</ul></dd></div>)}</dl>
-    <details className="v2-disclosure"><summary>依赖、执行参数与预检</summary><div>
-      <div className="v2-tools"><code>{proposal.capability_id}</code><code>{proposal.skill}</code></div>
-      {scope.some(([, values]) => values.length) && <dl className="v2-scope">
-        {scope.filter(([, values]) => values.length).map(([name, values]) =>
-          <div key={name}><dt>{name}</dt><dd><ul>{values.map((value, index) => <li key={index}>{value}</li>)}</ul></dd></div>)}
-      </dl>}
-      <DataView value={proposal.preflight.stage_input ?? proposal.preflight} />
-    </div></details>
-    {demoActions ? <div className="v2-proposal-actions">{demoActions}</div> : <><label className="v2-feedback">审批反馈<Input placeholder="例如：保留公式，仅改变验证窗口" maxLength={2000}
-      value={feedback} onChange={e => setFeedback(e.target.value)} /></label>
-    {error && <p role="alert" className="v2-error">{error}</p>}
-    {editor === 'baseline' && settings && <BaselinePicker value={settings} onChange={setSettings} disabled={busy} />}
-    {editor === 'settings' && (preparation && settings ?
-      <fieldset disabled={busy}><PreparationSettingsForm value={settings} onChange={setSettings} /></fieldset> :
-      <label>编辑参数<Input.TextArea value={parameters} rows={10} onChange={e => setParameters(e.target.value)} /></label>)}
-    <div className="v2-proposal-actions">
-      {editor ? <><Button type="primary" disabled={busy} onClick={edit}>{editor === 'baseline' ? '保存对照因子' : '保存新版本'}</Button>
-        <Button disabled={busy} onClick={() => {setEditor(null); setError('');}}>取消编辑</Button></> :
-        <><Button type="primary" disabled={busy} onClick={() => mutate(() => researchApi.decide(sessionId, proposal, 'approve', feedback, apiKey))}>批准执行</Button>
-          {(!proposal.capability_id.startsWith('stage.') || ['stage.hypothesis', 'stage.preparation'].includes(proposal.capability_id)) &&
-            <Button disabled={busy} onClick={() => openEditor('settings')}>{preparation ? '编辑实验设置' : '编辑'}</Button>}
-          <Button disabled={busy} onClick={() => mutate(() => researchApi.decide(sessionId, proposal, 'reject', feedback, apiKey))}>拒绝</Button></>}
-    </div></>}
-  </article>;
 }
 
 function ApprovalHistory({state, readOnly}: {state: ResearchState; readOnly: boolean}) {
@@ -190,8 +104,46 @@ function ApprovalHistory({state, readOnly}: {state: ResearchState; readOnly: boo
   </section>;
 }
 
-function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, seenProposals, onDemo, demoSource, exitDemo, showDemo, onDeleted, onOpenExample}: {
-  id: string; refreshHistory: () => void; draft: string; setDraft: (next: string, sentText?: string) => void;
+function ResearchPolicyDialog({session, trialMode, close, saved}: {session: ResearchSession; trialMode?: boolean; close: () => void; saved: () => Promise<void>}) {
+  const [mode, setMode] = useState<ApprovalMode>(session.approval_mode ?? 'manual');
+  const [maximum, setMaximum] = useState(session.maximum_iterations?.toString() ?? (mode === 'manual' ? '3' : ''));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const limit = mode === 'auto' && maximum !== '' ? Number(maximum) : undefined;
+  const ceiling = trialMode ? 5 : 100;
+  const valid = limit === undefined || (Number.isInteger(limit) && limit >= 1 && limit <= ceiling);
+  async function save() {
+    if (!valid || saving) return;
+    setSaving(true);
+    try {
+      await researchApi.updatePolicy(session.id, mode, limit);
+      await saved();
+      close();
+    } catch (err) {
+      setError(showError(err));
+      setSaving(false);
+    }
+  }
+  return <Modal open title="实验审批策略" onCancel={close} closable={!saving} mask={{closable: !saving}} keyboard={!saving}
+    okText="保存策略" cancelText="取消" okButtonProps={{disabled: !valid}} cancelButtonProps={{disabled: saving}}
+    confirmLoading={saving} onOk={() => void save()} centered getContainer={false}>
+    <div className="lab-policy-form">
+      <Radio.Group aria-label="审批方式" value={mode} onChange={e => setMode(e.target.value)}>
+        <Radio value="auto">自主执行</Radio><Radio value="manual">逐项审批</Radio>
+      </Radio.Group>
+      <p>{mode === 'auto' ? '助手按预检和证据选择下一项实验。遇到需要你判断的提案时暂停。' :
+        '新提案将在执行前停下，你可以审阅输入、修改设置并决定是否批准。'}</p>
+      {mode === 'auto' && <label className="lab-policy-field">最大研究轮次
+        <Input type="number" min={1} max={ceiling} step={1} placeholder={trialMode ? '留空使用试用版上限 5 轮' : '留空表示不设固定上限'} value={maximum}
+          onChange={e => setMaximum(e.target.value)} /></label>}
+      <p className="v2-muted">策略从下一份新提案生效。现有待审提案仍可在实验页面处理。</p>
+      {error && <p role="alert" className="v2-error">{error}</p>}
+    </div>
+  </Modal>;
+}
+
+function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, seenProposals, onDemo, demoSource, exitDemo, showDemo, onDeleted, onOpenExample, trialMode}: {
+  trialMode?: boolean; id: string; refreshHistory: () => void; draft: string; setDraft: (next: string, sentText?: string) => void;
   seenProposals: Set<string>;
   onDemo: (restartOf?: string) => void;
   onOpenExample: (example: ResearchExampleId, restartOf?: string) => Promise<void>;
@@ -205,7 +157,8 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
   const replaying = useRef(false);
   const [pendingMessage, setPendingMessage] = useState<ResearchState['messages'][number] | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [mobilePane, setMobilePane] = useState<'workflow' | 'agent'>('agent');
+  const [mobilePane, setMobilePane] = useState<'workflow' | 'agent'>('workflow');
+  const [policyOpen, setPolicyOpen] = useState(false);
   const [approvalView, setApprovalView] = useState<'pending' | 'history' | null>(null);
   const lastApprovalView = useRef<'pending' | 'history'>('pending');
   const textarea = useRef<GetRef<typeof Input.TextArea>>(null);
@@ -291,7 +244,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
   const pendingQuestion = pendingMessage && !state?.messages.some(item => item.role === 'user' && item.turn_id === pendingMessage.id)
     ? pendingMessage : null;
   const thinking = !demo && !archived && (!!pendingQuestion || !!session?.active_turn || state?.nodes.some(node =>
-    node.status === 'running' && ['stage.hypothesis', 'stage.report', 'stage.reflection'].includes(node.capability_id)));
+    node.status === 'running' && stageUI[node.capability_id.slice(6)]?.requires_model));
   useEffect(() => {
     const panel = conversationPanel.current;
     if (panel && followConversation.current) panel.scrollTop = panel.scrollHeight;
@@ -301,7 +254,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
     const pending = state.proposals.filter(item => item.status === 'pending');
     if (archived || !pending.length) {
       setApprovalView(current => current === 'pending' ? null : current);
-    } else if (!demo?.example_id || !playback.playing) {
+    } else if (!policyOpen && (!demo?.example_id || !playback.playing)) {
       const unseen = pending.map(item => JSON.stringify([id, item.id, item.version]))
         .filter(key => !seenProposals.has(key));
       if (unseen.length) {
@@ -310,7 +263,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
         setApprovalView(current => demo?.example_id && current === 'history' ? current : 'pending');
       }
     }
-  }, [state, id, archived, seenProposals, demo?.example_id, playback.playing]);
+  }, [state, id, archived, seenProposals, demo?.example_id, playback.playing, policyOpen]);
   useEffect(() => {
     if (session && (!session.workflow_demo || (session.workflow_demo.example_id && session.workflow_demo.finished))) refreshHistory();
   }, [session?.id, session?.title, session?.status, session?.updated_at, refreshHistory]);
@@ -320,7 +273,8 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
   const title = sessionTitle(session);
   const dialogView = approvalView ?? lastApprovalView.current;
   const hasPending = !archived && proposals.length > 0;
-  const currentIteration = Math.max(0, ...state.nodes.map(node => node.iteration ?? 0));
+  const currentIteration = Math.max(0, ...state.nodes.map(node => node.iteration ?? 0),
+    ...proposals.map(proposal => typeof proposal.preflight.iteration === 'number' ? proposal.preflight.iteration : 0));
   const archiveDisabled = busy || !!session.active_turn || state.executions.some(item => ['queued', 'running'].includes(item.status));
   const sessionInfo = [marketName(session.market), statuses[session.status], automatic ? '自动审批' : '人工审批',
     automatic && session.maximum_iterations && `已开始 ${currentIteration} / ${session.maximum_iterations} 轮`].filter(Boolean).join(' · ');
@@ -329,6 +283,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
   const stageNotices = new Map(state.executions.filter(item => item.stage_notice && item.status === 'failed')
     .map(item => [item.id, item]));
   const messages = pendingQuestion ? [...state.messages, pendingQuestion] : state.messages;
+  const retryableTurn = state.retryable_event_turn_id;
   const lastUserMessage = state.messages.filter(item => item.role === 'user').at(-1);
   function send(event: FormEvent) {
     event.preventDefault();
@@ -373,9 +328,16 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
   }
   return <main className="v2-workspace" data-workflow-demo={demo ? 'true' : undefined}>
     <div className="v2-workspace-head">
-      <div className="v2-workspace-title">{demo && <span className="v2-demo-label">{demo.example_id ? '教学模拟数据' : '模拟研究'}</span>}
+      <div className="v2-workspace-title">
+        <div className="lab-session-meta"><ExperimentOutlined aria-hidden="true" /><span>{marketName(session.market)}实验</span>
+          <span className="lab-meta-divider" /><span>{demo ? (demo.example_id ? '教学模拟数据' : '模拟研究') : archived ? '已归档' :
+            state.agent_error ? '需要处理' : hasPending ? '等待审批' :
+            session.active_turn || state.executions.some(item => ['running', 'queued'].includes(item.status)) ? '运行中' :
+              session.conclusion ? '已收尾' : latestExecution?.status === 'failed' ? '需要处理' : '等待下一步'}</span></div>
         <h1 title={title}>{demo?.example_id ? title.replace(/^模拟示例\s*·\s*/, '') : title}</h1></div>
       <div className="v2-workspace-controls">
+        {!demo && !archived && <Button size="small" icon={<SlidersOutlined aria-hidden="true" />} aria-label="实验审批策略"
+          onClick={() => setPolicyOpen(true)}>{automatic ? '自主执行' : '逐项审批'}</Button>}
         {demo ? <Button size="small" onClick={() => exitDemo(demo.source_id)}>退出演示</Button> :
           <Button size="small" className="demo-entry" icon={<PlayCircleOutlined aria-hidden="true" />} onClick={() => onDemo()}>运行演示</Button>}
         {hasPending && <Button size="small" type="primary" className="v2-approval-trigger" icon={<AuditOutlined aria-hidden="true" />}
@@ -410,22 +372,31 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
     </div>
     {demo && <DemoControls demo={demo} playback={playback} onReplay={() => void replayDemo()} />}
     {!approvalView && (error || connectionError) && <p className="v2-error" role="alert">{error || connectionError}</p>}
+    {state.agent_error && <div className="v2-error" role="alert">研究规划已暂停 · {state.agent_error.message}</div>}
+    <dl className="lab-session-facts" aria-label="实验概况">
+      <div><dt><HistoryOutlined aria-hidden="true" />研究轮次</dt><dd>{currentIteration || '—'}{automatic && <small>{session.maximum_iterations ? ` / ${session.maximum_iterations}` : ' · 无固定上限'}</small>}</dd></div>
+      <div><dt><ApartmentOutlined aria-hidden="true" />已执行节点</dt><dd>{state.nodes.length}</dd></div>
+      <div><dt><ProfileOutlined aria-hidden="true" />已提交产物</dt><dd>{state.artifacts.length}</dd></div>
+      <div><dt><FileDoneOutlined aria-hidden="true" />已记录证据</dt><dd>{state.evidence.length}</dd></div>
+    </dl>
     <div className="v2-mobile-switch" role="group" aria-label="工作区视图">
-      <Button type="text" aria-pressed={mobilePane === 'agent'} onClick={() => setMobilePane('agent')}>研究对话</Button>
       <Button type="text" aria-pressed={mobilePane === 'workflow'} onClick={() => setMobilePane('workflow')}>研究详情</Button>
+      <Button type="text" aria-pressed={mobilePane === 'agent'} onClick={() => setMobilePane('agent')}>研究助手</Button>
     </div>
     <div className="v2-workspace-grid" data-mobile-pane={mobilePane}>
       <ResearchCanvas state={state} onAnalyze={archived || demo ? undefined : analyze} mutate={mutate} busy={busy}
-        onDraftRecovery={offerRecovery}
-        onSelectStep={() => { setMobilePane('workflow'); if (demo && !demo.finished) playback.pause(true); }}>
+        onDraftRecovery={offerRecovery} onReview={() => { if (demo) playback.pause(true); setApprovalView('pending'); }}
+        onSelectStep={() => { setMobilePane('workflow'); if (demo && !demo.finished) playback.pause(true); }} />
       <section className="v2-agent" aria-label="Deep Agent">
+        <div className="lab-assistant-heading"><span><FundProjectionScreenOutlined aria-hidden="true" /> 研究助手</span>
+          <small>{demo ? '模拟记录' : automatic ? '自主执行' : '逐项审批'}</small></div>
         <div className="v2-agent-body" ref={conversationPanel}
           onScroll={event => {
             const {scrollTop, scrollHeight, clientHeight} = event.currentTarget;
             followConversation.current = scrollHeight - scrollTop - clientHeight < 64;
           }}>
           <div className="v2-dialogue" role="log" aria-label="研究对话记录" aria-live="polite">
-            {messages.length === 0 && !thinking && <p className="v2-chat-empty">{archived ? '暂无研究消息。' : '发送一条消息，讨论下一步研究操作。'}</p>}
+            {messages.length === 0 && !thinking && <p className="v2-chat-empty">{archived ? '暂无研究消息。' : '可在此补充约束、追问指标或提出下一项检验。'}</p>}
             {messages.map(item => {
               const failure = item.role === 'assistant' && item.turn_id ? stageNotices.get(item.turn_id) : undefined;
               return <article key={item.role === 'user' ? item.turn_id ?? item.id : item.id} className={`v2-message ${item.role}`}
@@ -446,10 +417,12 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
           </div>
           {historicalFailure && <RecoveryNotice compact guidance={recoveryFor(state, historicalFailure)}
             error={historicalFailure.error} onDraft={offerRecovery} />}
-          {state.agent_error && <div className="v2-error" role="alert">{state.agent_error.message}
+          {state.agent_error && <div className="lab-agent-recovery">
             {!archived && canResearch && state.agent_error.code === 'MODEL_AUTH_FAILED' &&
               <p>请在侧边栏检查或更新 API Key。</p>}
-            {!archived && canResearch && !session.active_turn && !draft && state.agent_error.retryable && lastUserMessage &&
+            {!archived && canResearch && !session.active_turn && retryableTurn && <Button disabled={busy}
+              onClick={() => void mutate(() => researchApi.retryTurn(id, retryableTurn, apiKey))}>从断点继续</Button>}
+            {!retryableTurn && !archived && canResearch && !session.active_turn && !draft && state.agent_error.retryable && lastUserMessage &&
               <Button onClick={() => { setDraft(lastUserMessage.content); textarea.current?.focus(); }}>填入上次消息</Button>}</div>}
         </div>
         {!demo && !archived && !canResearch && !session.active_turn && <div className="v2-compose">
@@ -460,7 +433,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
             <label className="v2-message-author" htmlFor="research-message">你</label>
             <Input.TextArea aria-label="研究消息" aria-describedby="research-message-help" id="research-message"
               ref={textarea} value={draft} maxLength={4000} rows={1} autoSize={{minRows: 1, maxRows: 5}} variant="borderless"
-              enterKeyHint="send" placeholder={session.brief ? '继续讨论研究…' : '输入研究假设…'}
+              enterKeyHint="send" placeholder={session.brief ? '询问指标，或补充实验约束…' : '输入研究假设…'}
               onChange={e => setDraft(e.target.value)} onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={() => { composing.current = false; }}
               onKeyDown={event => {
@@ -479,8 +452,8 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
           <span className="v2-chat-sr-only" id="research-message-help">最多 4000 字。按 Enter 发送，Shift 加 Enter 换行。</span>
         </form>}
       </section>
-      </ResearchCanvas>
     </div>
+    {policyOpen && <ResearchPolicyDialog session={session} trialMode={trialMode} close={() => setPolicyOpen(false)} saved={() => refreshRef.current()} />}
     <Modal open={approvalView !== null} title={dialogView === 'pending' ? '提案审批' : '审批历史'}
       className="v2-approval-modal" getContainer={false} centered width={720} footer={null}
       onCancel={() => setApprovalView(null)} afterClose={() => {
@@ -516,7 +489,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
 export default function ResearchWorkbench() {
   const [hash, setHash] = useHash();
   const [key, setKey] = useState('');
-  const [serverKey, setServerKey] = useState(false);
+  const [modelAccess, setModelAccess] = useState<Awaited<ReturnType<typeof researchApi.modelAccess>>>({server_key_configured: false});
   const [owner, setOwner] = useState('local');
   const [keyDialog, setKeyDialog] = useState(false);
   useEffect(() => {
@@ -531,7 +504,7 @@ export default function ResearchWorkbench() {
             setKey(sessionStorage.getItem('quant-deepseek-key') ?? '');
         } catch { /* Private browsing may disable storage. */ }
       });
-    researchApi.modelAccess().then(access => { if (live) setServerKey(access.server_key_configured === true); })
+    researchApi.modelAccess().then(access => { if (live) setModelAccess(access); })
       .catch(() => { /* A browser key can still be supplied directly. */ });
     return () => { live = false; };
   }, []);
@@ -547,7 +520,7 @@ export default function ResearchWorkbench() {
       }
     } catch { /* Private browsing may disable storage. */ }
   }
-  const access: ResearchAccess = {apiKey: key, canResearch: !!key.trim() || serverKey};
+  const access: ResearchAccess = {apiKey: key, canResearch: !!key.trim() || modelAccess.server_key_configured === true};
   const [baseHash, search] = hash.split('?', 2);
   const inSession = baseHash.startsWith('#research/');
   const sourceId = inSession ? baseHash.slice(10) : null;
@@ -555,7 +528,7 @@ export default function ResearchWorkbench() {
   const demoRoute = inSession || baseHash === '#demo' ? query.get('demo') : null;
   const demoEntry = demoRoute === 'start' || (baseHash === '#demo' && !demoRoute);
   const demoId = demoEntry ? null : demoRoute;
-  const home = baseHash !== '#demo' && !inSession && hash !== '#factors' && hash !== '#features';
+  const home = baseHash !== '#demo' && !inSession && hash !== '#factors' && hash !== '#features' && hash !== '#stages';
   function openDemo(restartOf?: string) {
     const target = restartOf ? `${inSession ? baseHash : '#demo'}?demo=start&restart=${encodeURIComponent(restartOf)}` :
       inSession ? `${baseHash}?demo=start` : '#demo';
@@ -577,7 +550,7 @@ export default function ResearchWorkbench() {
       setHash(target);
     }
   }
-  const history = useSessionHistory();
+  const history = useSessionHistory(home);
   const sessionId = demoId ?? sourceId ?? '';
   const [messagesInProgress, setMessagesInProgress] = useState<Record<string, string>>({});
   const seenProposals = useRef(new Set<string>());
@@ -654,14 +627,16 @@ export default function ResearchWorkbench() {
         onRetry={history.refresh} onDelete={deleteResearch} onConfigure={() => setKeyDialog(true)} onNew={newResearch} owner={owner} onLogout={logout} />
       <div className="shell-main" ref={content}>
         <div className="new-research-route" hidden={!home}>
-          <NewResearch key={draftId} {...access} onCreated={created} onDemo={() => openDemo()} />
+          <NewResearch key={draftId} {...access} owner={owner} trialMode={modelAccess.trial_mode} computeSlots={modelAccess.compute_slots}
+            sessions={history.sessions} loading={history.loading} historyError={history.error} onRefresh={history.refresh}
+            onCreated={created} onDemo={() => openDemo()} />
         </div>
         <Suspense fallback={<p className="route-status">正在加载…</p>}>
           {demoEntry ? <DemoEntrance sourceId={sourceId} restartOf={query.get('restart') || undefined} onReady={showDemo} onExit={() => exitDemo(sourceId)} /> :
-            sessionId ? <Workspace key={sessionId} id={sessionId} {...access} refreshHistory={history.refresh} seenProposals={seenProposals.current}
+            sessionId ? <Workspace key={sessionId} id={sessionId} {...access} trialMode={modelAccess.trial_mode} refreshHistory={history.refresh} seenProposals={seenProposals.current}
             onDemo={openDemo} onOpenExample={openExample} demoSource={demoId ? sourceId : undefined} exitDemo={exitDemo} showDemo={showDemo} onDeleted={forgetResearch}
             draft={messagesInProgress[sessionId] ?? ''} setDraft={updateMessage} /> :
-            hash === '#factors' ? <FactorSandbox /> : hash === '#features' ? <AvailableFeatures /> : null}
+            hash === '#stages' ? <StageCatalog /> : hash === '#factors' ? <FactorSandbox /> : hash === '#features' ? <AvailableFeatures /> : null}
         </Suspense>
       </div>
       <ApiKeyDialog open={keyDialog} value={key} onSave={save} onClear={() => save('')} onClose={() => setKeyDialog(false)} />

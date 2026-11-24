@@ -37,7 +37,7 @@ test('fills three distinct editable hypotheses and submits the chosen draft only
   fireEvent.click(await screen.findByRole('button', {name: '开始研究'}));
   await screen.findByRole('alert');
   expect(writes).toHaveLength(1);
-  expect(writes[0]).toMatchObject({url: '/api/research/sessions', body: {hypothesis: edited, market: 'future', approval_mode: 'manual'}});
+  expect(writes[0]).toMatchObject({url: '/api/research/sessions', body: {hypothesis: edited, market: 'future', approval_mode: 'auto', maximum_iterations: 3}});
 });
 
 function serve(example: ResearchExampleId) {

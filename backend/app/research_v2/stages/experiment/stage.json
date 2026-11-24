@@ -1,0 +1,13 @@
+{
+  "name": "实验执行",
+  "when": "需要比较对照组与实验组的模型表现时。",
+  "inputs": [
+    "已就绪的 StagePreparation"
+  ],
+  "skill": "experiment-design",
+  "requires_model": false,
+  "owns_execution_logs": true,
+  "order": 4,
+  "review": "核对已冻结的因子和准备配置，再批准两组训练。",
+  "category": "模型实验"
+}

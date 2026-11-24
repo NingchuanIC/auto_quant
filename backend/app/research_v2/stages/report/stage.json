@@ -1,0 +1,13 @@
+{
+  "name": "聚合报告",
+  "when": "需要汇总本轮模型回测和分析报告时，可单独或组合引用。",
+  "inputs": [
+    "StageEvaluation",
+    "StageReport"
+  ],
+  "skill": "backtest-report",
+  "requires_model": true,
+  "order": 7,
+  "review": "核对报告来源、轮次和研究假设，再批准汇总。",
+  "category": "报告与迭代"
+}

@@ -1,0 +1,38 @@
+.stage-catalog { max-width: 1280px; margin: auto; padding: clamp(20px, 4vw, 60px); color: #1e302e; }
+.stage-catalog .catalog-heading, .stage-catalog .catalog-detail > header { display: block; position: static; height: auto; min-height: 0; }
+.stage-catalog .catalog-heading { padding: 0 0 18px; margin-bottom: 30px; border-bottom: 1px solid #cbd7d2; }
+.catalog-heading h1, .catalog-detail header h2 { margin: 0; letter-spacing: -.035em; }
+.catalog-heading h1 { font-size: clamp(26px, 3vw, 36px); }
+.catalog-heading p, .catalog-detail header p { color: #51645f; line-height: 1.65; }
+.catalog-layout { display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1fr); gap: clamp(18px, 3vw, 40px); align-items: start; }
+.catalog-index section { margin-bottom: 22px; }
+.catalog-index h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: #57716b; font-size: 13px; }
+.catalog-index button, .catalog-tabs button { font: inherit; border: 0; background: transparent; cursor: pointer; color: inherit; }
+.catalog-index button { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 9px 12px; border-radius: 6px; text-align: left; }
+.catalog-index button .anticon { opacity: 0; font-size: 11px; }
+.catalog-index button:hover, .catalog-index button[aria-current] { background: #deede6; color: #185342; }
+.catalog-index button[aria-current] .anticon { opacity: 1; }
+.catalog-detail { min-width: 0; background: white; border: 1px solid #cedbd5; border-radius: 12px; overflow: hidden; }
+.catalog-detail > header { background: #f0f6f2; padding: 24px clamp(18px, 3vw, 36px); }
+.catalog-detail header h2 { margin-top: 6px; font-size: 29px; }
+.catalog-detail header p { margin-bottom: 0; }
+.catalog-category { color: #376c58; font-size: 13px; }
+.catalog-tabs { display: flex; gap: 18px; border-bottom: 1px solid #d8e3dc; padding: 0 clamp(16px, 3vw, 34px); }
+.catalog-tabs button { padding: 14px 0 11px; border-bottom: 3px solid transparent; }
+.catalog-tabs button[aria-pressed=true] { color: #235e49; border-color: currentColor; font-weight: 650; }
+.catalog-detail > section { padding: clamp(18px, 3vw, 36px); overflow-wrap: anywhere; }
+.catalog-overview h3, .catalog-contract h3 { font-size: 15px; margin: 20px 0 6px; }
+.catalog-overview p { line-height: 1.65; margin: 4px 0; }
+.catalog-flow { display: grid; grid-template-columns: 1.2fr auto 1fr; gap: 14px; align-items: center; border-bottom: 1px solid #d8e3dc; padding-bottom: 20px; }
+.catalog-flow > div { align-self: stretch; padding: 12px 16px; background: #f5f8f6; border-radius: 6px; }
+.catalog-flow h3 { color: #4f6d62; margin-top: 0; }
+.catalog-flow > .anticon { color: #6c8f80; }
+.catalog-contract dl { margin: 0; }
+.catalog-contract dl > div { display: grid; grid-template-columns: 78px 1fr; gap: 10px; margin-bottom: 12px; }
+.catalog-contract dd { margin: 0; }
+.catalog-contract details { border-top: 1px solid #dae4de; padding: 12px 0; }
+.catalog-contract summary { cursor: pointer; }
+.catalog-detail pre { overflow: auto; max-height: 350px; }
+@media(max-width: 760px) { .catalog-layout { grid-template-columns: 1fr; } .catalog-index section { margin-bottom: 12px; }
+.catalog-index button { width: auto; display: inline-flex; margin-right: 4px; } .catalog-index button .anticon { display:none; } }
+@media(max-width: 450px) { .catalog-flow { grid-template-columns: 1fr; } .catalog-flow > .anticon { display: none; } }

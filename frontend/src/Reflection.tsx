@@ -1,8 +1,22 @@
 import type {Run} from './api';
-type Output={hypothesis_assessment?:string;evidence_summary?:string;proposed_next_hypothesis:string;proposed_next_experiment_settings?:string;rationale:string;limitations?:string[];proposed_improvements?:string[]};
-export function Reflection({run}:{run:Run}){
- const result=run.module_details?.reflection?.output as Output|undefined;
- if(!result)return <div className="waiting-card"><span>◷</span><h3>等待研究分析</h3><p>回测完成后，DeepSeek 将分析本轮结果。</p></div>;
- const reason=[result.rationale,result.evidence_summary,...(result.limitations??[]),...(result.proposed_improvements??[])].filter(Boolean).join('\n');
- return <div className="reflection-cards">{[['假设验证结果',result.hypothesis_assessment],['新假设',result.proposed_next_hypothesis],['提出原因',reason]].map(([title,body])=><article className="reflection-card" key={title}><h3>{title}</h3><p>{body||'暂无'}</p></article>)}<p className="training-footnote">以上为模型基于本轮结果生成的分析。</p></div>;
+
+type Output = {
+  decision?: string; hypothesis_assessment?: string; evidence_summary?: string; rationale: string;
+  proposed_next_hypothesis?: string; proposed_next_experiment_settings?: string;
+  limitations?: string[]; proposed_improvements?: string[];
+};
+
+export function Reflection({run}: {run: Run}) {
+  const result = run.module_details?.reflection?.output as Output | undefined;
+  if (!result) return <div className="waiting-card"><span>◷</span><h3>等待研究反思</h3></div>;
+  const sections = [
+    ['假设评估', result.hypothesis_assessment], ['证据摘要', result.evidence_summary], ['判断依据', result.rationale],
+    ['适用范围', result.limitations?.join('\n')], ['改进建议', result.proposed_improvements?.join('\n')],
+    ['后续假设', result.proposed_next_hypothesis], ['后续实验设置', result.proposed_next_experiment_settings],
+  ];
+  return <div className="reflection-cards">
+    {result.decision === 'ASSESSMENT_ONLY' && <p className="training-footnote">本次反思仅评议现有证据。</p>}
+    {sections.filter(([, body]) => body?.trim()).map(([title, body]) =>
+      <article className="reflection-card" key={title}><h3>{title}</h3><p className="v2-message-text">{body}</p></article>)}
+  </div>;
 }
