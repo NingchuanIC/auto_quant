@@ -442,9 +442,9 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
   }
   return <main className="v2-workspace" data-workflow-demo={demo ? 'true' : undefined}>
     <div className="v2-workspace-head">
-      <div className="v2-workspace-title">{demo && <span className="v2-demo-label">{demo.example_id ? '教学模拟数据' : '模拟研究'}</span>}
+      <div className="v2-workspace-title">
         <div className="lab-session-meta"><ExperimentOutlined aria-hidden="true" /><span>{marketName(session.market)}实验</span>
-          <span className="lab-meta-divider" /><span>{archived ? '已归档' : demo ? '演示记录' :
+          <span className="lab-meta-divider" /><span>{demo ? (demo.example_id ? '教学模拟数据' : '模拟研究') : archived ? '已归档' :
             latestExecution?.status === 'failed' || state.agent_error ? '需要处理' : hasPending ? '等待审批' :
             session.active_turn || state.executions.some(item => ['running', 'queued'].includes(item.status)) ? '运行中' : '等待下一步'}</span></div>
         <h1 title={title}>{demo?.example_id ? title.replace(/^模拟示例\s*·\s*/, '') : title}</h1></div>

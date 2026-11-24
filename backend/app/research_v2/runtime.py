@@ -237,9 +237,6 @@ class ResearchRuntime:
             raise ResearchError('INVALID_PARAMETERS', '；'.join(issues)[:1200]) from None
         except ValueError as exc:
             raise ResearchError('INVALID_PARAMETERS', str(exc)) from None
-        maximum = session.get('maximum_iterations')
-        if session.get('approval_mode') == 'auto' and maximum is not None and action.metadata.get('iteration', 1) > maximum:
-            raise ResearchError('MAX_ITERATIONS_REACHED', f'已达到本会话的 {maximum} 轮迭代上限')
         return capability, params, action
 
     def preview(self, session_id, draft):
@@ -249,6 +246,11 @@ class ResearchRuntime:
     def _proposal(self, records, draft, previous=None):
         key = previous['id'] if previous else identifier()
         capability, params, action = self._validate(records, draft, proposal_id=key)
+        # A policy change governs new proposals. Already issued proposals keep their approval scope.
+        maximum = action.session.get('maximum_iterations')
+        if (previous is None and action.session.get('approval_mode') == 'auto' and maximum is not None
+                and action.metadata.get('iteration', 1) > maximum):
+            raise ResearchError('MAX_ITERATIONS_REACHED', f'已达到本会话的 {maximum} 轮迭代上限')
         versions = {a['id']: a['version'] for a in action.artifacts}
         material = {**draft.model_dump(mode='json'),
                     'parameters': params.model_dump(mode='json', exclude_unset=capability.module_input is not None),

@@ -271,11 +271,17 @@ function FlowNavigation({steps, selectedStep, round, choose, children}: {
   useEffect(() => {
     const nav = rail.current;
     const active = nav?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
-    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
-    const bounds = nav.getBoundingClientRect();
-    const button = active.getBoundingClientRect();
-    if (button.left < bounds.left) nav.scrollLeft += button.left - bounds.left;
-    else if (button.right > bounds.right) nav.scrollLeft += button.right - bounds.right;
+    if (!nav || !active) return;
+    const showSelected = () => {
+      const bounds = nav.getBoundingClientRect();
+      const button = active.getBoundingClientRect();
+      if (button.left < bounds.left) nav.scrollLeft += button.left - bounds.left;
+      else if (button.right > bounds.right) nav.scrollLeft += button.right - bounds.right;
+    };
+    showSelected();
+    const observer = new ResizeObserver(showSelected);
+    observer.observe(nav);
+    return () => observer.disconnect();
   }, [selectedStep]);
 
   function handleKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {

@@ -270,14 +270,20 @@ async def test_iteration_handoff_is_optional_and_passes_through_the_qlib_express
                                  'content': payload.model_dump(mode='json')})
     for input_id in ('reflection', 'handoff'):
         begin = action(capability_id='stage.hypothesis', parameters={}, input_artifact_ids=[input_id])
-        checked = runtime.preview(session_id, begin)['preflight']
+        proposal = runtime.preview(session_id, begin)
+        checked = proposal['preflight']
         assert checked['iteration'] == 2
         assert checked['stage_input']['context']['factor_constraints'][0]['qlib_expression'] == factor.qlib_expression
     with store.transaction(session_id) as records:
+        records.put('proposal', proposal)
         records.update_session(maximum_iterations=1)
     with pytest.raises(ResearchError) as reached:
         runtime.preview(session_id, begin)
     assert reached.value.code == 'MAX_ITERATIONS_REACHED'
+    approved = runtime.approve(session_id, proposal['id'], Decision(version=proposal['version'],
+                               digest=proposal['digest'], deepseek_api_key='test-key'))
+    assert approved['status'] == 'queued'
+    await runtime.close()
 
 
 @pytest.mark.asyncio
