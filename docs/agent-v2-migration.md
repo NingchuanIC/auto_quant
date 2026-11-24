@@ -20,8 +20,8 @@ flowchart LR
 | `stage.hypothesis` | `HypothesisInput` → `HypothesisOutput` | 首轮使用首条假设。下一轮引用交接或反思，并直接沿用其 Qlib 表达式。 |
 | `stage.preparation` | `PreparationInput` → `PreparationOutput` | 一份研究假设。审批时可以调整原实验设置和基准因子。 |
 | `stage.experiment` | `ExperimentInput` → `ExperimentOutput` | 一份就绪的实验准备。两组使用同一获批设置。 |
-| `stage.evaluation` | `EvaluationInput` → `EvaluationOutput` | 一份完成的实验。使用该次实验的测试预测和原评估指标。 |
-| `stage.report` | `ReportInput` → `ReportOutput` | 已完成的评估。报告的指标数值来自原评估。 |
+| `stage.evaluation` | `EvaluationInput` → `EvaluationOutput` | 一份完成的实验。使用该次实验的验证期预测和原评估指标。 |
+| `stage.report` | `ReportInput` → `ReportOutput` | 已完成的评估。报告的指标和实际日期范围来自该评估。 |
 | `stage.reflection` | `ReflectionInput` → `ReflectionOutput` | 同一分支上的评估和假设，可附本轮报告。 |
 | `stage.iteration` | `IterationHandoff` → `IterationHandoff` | 已给出下一轮假设及有效 Qlib 表达式的反思。以独立节点标记收尾。 |
 

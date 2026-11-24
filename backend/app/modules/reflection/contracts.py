@@ -23,5 +23,7 @@ class ReflectionOutput(Contract):
     proposed_next_hypothesis: str
     proposed_next_experiment_settings: str = ""
     next_factor_specifications: list[FactorSpecification]
+    evidence_field: str = Field(default='', exclude_if=lambda value: not value)
+    validation_target: str = Field(default='', exclude_if=lambda value: not value)
     decision: str
     rationale: str

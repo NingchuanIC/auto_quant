@@ -40,6 +40,7 @@ def main():
     from app.research_v2.registered_stages import registered_stage_registry
 
     expected = {key: value for key, value in registered_stage_registry().entries.items() if key != 'stage.iteration'}
+    required = set(expected) - {'stage.diagnosis'}
     # The harness approves each proposal as returned; the agent selects the operations.
     brief = ('研究股票三日价格反转：使用 Qlib 表达式 Ref($close,3)/$close-1。请只完成一次包含分析报告和研究反思的完整迭代，'
              '根据已经得到的产物自己提出下一项操作，每项都等待审批。固定使用 A 股 test250、80 只股票、LightGBM、'
@@ -61,9 +62,13 @@ def main():
 
         previous = snapshot()
         visited = {node['capability_id'] for node in previous['nodes'] if node['status'] == 'completed'}
+        if any(a['type'] == 'StageEvaluation' and
+               a['content']['metadata'].get('basic_check', {}).get('status') == 'needs_diagnosis'
+               for a in previous['artifacts']):
+            required.add('stage.diagnosis')
         if options.resume:
             print(f'RESUME {sorted(visited)}', flush=True)
-            if len(visited) == len(expected):
+            if required <= visited:
                 def resume_observation():
                     runtime = research_runtimes[None]
                     runtime.remember_key(created['id'], key)
@@ -75,7 +80,7 @@ def main():
                     'request_id': str(uuid4()), 'deepseek_api_key': key,
                     'message': '继续原先的一次迭代。保留已完成的节点及批准参数，让 Agent 自行选出下一步并通过结构化工具申请审批。',
                 }).raise_for_status()
-        while len(visited) < len(expected):
+        while not required <= visited:
             current = wait_for(snapshot, lambda s: not s['session']['active_turn'], 135)
             if current['agent_error']:
                 raise AssertionError(current['agent_error'])
@@ -85,7 +90,7 @@ def main():
                                      f'{current["messages"][-1]["content"]}')
             action, = pending
             stage = action['capability_id']
-            if stage not in expected or stage in visited:
+            if stage not in required or stage in visited:
                 raise AssertionError(f'Unexpected stage proposed by agent: {stage}')
             spec = expected[stage]
             spec.module_input.model_validate(action['preflight']['stage_input'])
@@ -117,6 +122,8 @@ def main():
                     'test_start': '2018-07-02', 'test_end': '2018-08-31',
                 }, settings
             if stage == 'stage.evaluation':
+                if output.metadata['basic_check']['status'] == 'needs_diagnosis':
+                    required.add('stage.diagnosis')
                 series = client.get(base + f'/artifacts/{artifact["id"]}/series').raise_for_status().json()
                 assert output.evaluation_status == 'COMPLETED' and series['control'] and series['experiment']
                 print(f'Evaluation curve points: control={len(series["control"])}, experiment={len(series["experiment"])}', flush=True)
@@ -125,10 +132,15 @@ def main():
         ended = wait_for(snapshot, lambda s: not s['session']['active_turn'], 135)
         assert not ended['agent_error'], ended['agent_error']
         assert not any(item['status'] == 'pending' for item in ended['proposals']), 'Agent proposed another iteration'
-        assert len([item for item in ended['approvals'] if item['decision'] == 'approved']) == len(expected)
+        assert len([item for item in ended['approvals'] if item['decision'] == 'approved']) == len(required)
         reflection, = [item for item in ended['artifacts'] if item['type'] == 'StageReflection' and item['quality'] == 'verified']
         output = expected['stage.reflection'].output_schema.model_validate(reflection['content'])
-        assert output.hypothesis_assessment and output.decision and output.rationale and output.next_factor_specifications
+        assert output.hypothesis_assessment and output.rationale
+        assert output.decision in ('END', 'RECHECK_WINDOW', 'NEW_FACTOR')
+        if output.decision == 'END':
+            assert not output.next_factor_specifications and not output.validation_target
+        else:
+            assert output.next_factor_specifications and output.validation_target
         print(f'PASS one iteration, {len(visited)} agent-selected stages, all approvals recorded', flush=True)
 
 

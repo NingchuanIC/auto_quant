@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 STAGE_SKILLS = {
     'stage.hypothesis': 'factor-research', 'stage.preparation': 'experiment-design',
     'stage.experiment': 'experiment-design', 'stage.evaluation': 'backtest-and-robustness',
-    'stage.report': 'backtest-report', 'stage.reflection': 'evidence-based-reflection',
+    'stage.diagnosis': 'model-and-signal-analysis', 'stage.report': 'backtest-report', 'stage.reflection': 'evidence-based-reflection',
     'stage.iteration': 'research-methodology',
 }
 REGISTERED_STAGES_PROMPT = """
@@ -43,13 +43,18 @@ REGISTERED_STAGES_PROMPT = """
 - stage.preparation 引用一份 StageHypothesis，parameters 可用 {}；默认使用已确认的假设建议和市场设置。对照因子由用户在待审批中选择，提案不可杜撰因子库 ID。
 - stage.experiment 引用一份 StagePreparation，parameters 为 {}。
 - stage.evaluation 引用一份 StageExperiment，parameters 为 {}。
+- 新研究的 StageEvaluation.content.metadata.walk_forward 由 Python 自动产生。仅 passed 时可继续报告；stopped 结束研究，insufficient 无法判定，failed 可重试。不要提出诊断、抽样或替代停止规则。
+- 仅历史会话使用旧规则：stage.diagnosis 在 StageEvaluation 的 content.metadata.basic_check.status 为 needs_diagnosis 时提议，引用该评估及其来源 StageExperiment，parameters 为 {}。常规和证据不足直接生成报告，证据不足时写明缺口。执行失败应重试，失败记录不能用于报告。
+- 触发异常时，stage.report 必须同时引用来自该评估的已完成 StageDiagnosis。诊断证据不足也是有效结果。
 - stage.report 在完成回测评估后提议，使用 backtest-report Skill 并引用该轮 StageEvaluation；parameters 为 {}。
-- stage.reflection 引用同一分支上的 StageEvaluation 和 StageHypothesis，有同轮 StageReport 时一起引用；parameters 为 {}。
+- stage.reflection 引用同一轮同一分支的 StageEvaluation、StageHypothesis 和该评估的 StageReport，读取报告的 risk_evidence，引用其中的两期增益、区间和来源；parameters 为 {}。
+- 读取 StageReflection.decision 和 rationale。END 后结束研究；RECHECK_WINDOW 保留全部公式，在下一轮准备时选择不同的开发验证窗口；NEW_FACTOR 验证反思指定的新因子假设。继续时说明 validation_target，不使用最终测试期。
 - stage.iteration 是本轮收尾与下一轮之间的交接提示，引用 StageReflection；parameters 为 {}。它只记录下一轮假设和 Qlib 表达式。确认要继续时，另提 stage.hypothesis，不能把两者合成一个阶段。
 产物 ID 从节点的 output_artifact_ids 获取，不能自行构造。研究假设和反思模块负责生成各自的内容，无需你重复生成。
 首轮优先保留原始假设。用户明确指定了实验设置时，把相应原文摘到 experiment_settings_request。保持公式、日期、标的池和模型原样，不补充标签、基准因子或市场设置。stock 和 future 由会话选择，market 只表示具体标的池（如 test250）。
-评估模块只在获批后按原实验契约读取批准的测试窗口。测试指标作为观察记录，禁止用其筛选参数。
-用户要求完成一次迭代时，回测后提出报告和反思，完成后汇报。自动审批达到 maximum_iterations 后完成该轮收尾。根据结果决定是否继续，可以提前结束；继续时提议迭代交接，再另提下一轮研究假设。
+用户区分共同基线与本轮新增因子时，research_request 中保留这两组的原文、限定数量及新增公式。准备实验前核对 StageHypothesis.factor_specifications 是否只含用户要求的新增因子；若把已选对照因子也列入其中，提出修正的首轮假设供审批。
+开发迭代只使用训练期拟合、验证期预测和评估。引用评估产物中的实际区间解释指标。最终测试期保留到方案冻结后。
+用户要求完成一次迭代时，回测后提出报告和反思，完成后汇报。自动审批达到 maximum_iterations 后完成该轮收尾。完成该轮报告与反思后决定结束该轮或继续；继续时提议迭代交接，再另提下一轮研究假设。
 有明确推荐的选择或沿用原设置时，直接提交提案，confirmation_reason 留空。仅在关键条件存在实质歧义且无法给出推荐时，填写 confirmation_reason，用简短问题请用户在对话中确认。收到明确回答后按回答提交新版提案。
 自然语言中的“我已提出提案”不会创建提案。工具确认的只是预检成功；是否已批准由应用记录。不要在对话里自行宣布批准结果。
 缺少关键定义、无法检验或前置阶段因不支持的特征、运算或标签而失败时，向用户说明具体原因和需要确认的条件，等待用户澄清，禁止杜撰替代字段、扩大范围或提议依赖失败结果的阶段。
@@ -123,7 +128,7 @@ def build_agent(runtime, session_id, turn, model):
     def get_artifact(artifact_id: str) -> dict:
         """Read a committed artifact's metadata, compact result and producer. No matrices or raw data."""
         with scope() as records:
-            return public_artifact(records.get('artifact', artifact_id))
+            return public_artifact(records.get('artifact', artifact_id), records)
 
     @tool
     def get_evidence(evidence_id: str) -> dict:
@@ -199,7 +204,7 @@ def build_agent(runtime, session_id, turn, model):
 
     @tool
     def propose_research_action(action: ProposalDraft) -> dict:
-        """Submit at most one typed research proposal for human approval. This never starts any worker."""
+        """Submit one typed proposal for the session’s manual or automatic approval. This never starts any worker."""
         nonlocal draft
         if draft is not None:
             raise ToolException('本回合已有有效提案，请在后续回合重新规划')
@@ -207,7 +212,7 @@ def build_agent(runtime, session_id, turn, model):
             action = action.model_copy(update={'skill': STAGE_SKILLS[action.capability_id]})
         preview = runtime.preview(session_id, action)
         draft = action
-        return {'status': 'awaiting_user_approval', 'parameters': preview['parameters'],
+        return {'status': 'preflight_passed', 'parameters': preview['parameters'],
                 'expected_outputs': preview['expected_outputs'], 'input_versions': preview['input_versions']}
 
     tools = [get_session_state, list_research_nodes, get_artifact, get_evidence, get_research_history,

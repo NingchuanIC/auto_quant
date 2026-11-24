@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, expect, test, vi} from 'vitest';
+import riskSample from '../../backend/tests/fixtures/report-risk.json';
+import {AnalysisReport, type Report} from './AnalysisReport';
 import ResearchWorkbench from './ResearchWorkbench';
 import type {Proposal, ResearchState} from './researchApi';
 
@@ -137,6 +139,29 @@ test('lists only current sessions and searches full hypotheses as well as titles
   expect(fetcher.mock.calls.map(([url]) => url)).not.toContain('/api/runs');
 });
 
+test.each([true, false])('orders shuffled study nodes by their dependencies (timestamps present: %s)', async times => {
+  window.location.hash = '#research/imported';
+  vi.stubGlobal('EventSource', undefined);
+  const stages = ['hypothesis', 'preparation', 'experiment', 'evaluation', 'report'];
+  const nodes = stages.map((stage, i) => ({
+    id: stage, title: stage, capability_id: 'stage.' + stage, status: 'completed', iteration: 1,
+    parent_node_ids: i ? [stages[i-1]] : [], created_at: times ? `2026-11-24T04:25:0${i}Z` : undefined,
+    updated_at: '2026-11-24', execution_id: stage, proposal_id: stage, input_artifact_ids: [], output_artifact_ids: [],
+  }));
+  const state: ResearchState = {
+    session: {id: 'imported', title: '三窗验收', market: 'stock', status: 'active', brief: '检验动量',
+      active_turn: null, updated_at: '2026-11-24', holdout_start: null, plan: null},
+    cursor: 1, nodes: [nodes[1], nodes[4], nodes[0], nodes[3], nodes[2]], proposals: [], agent_error: null,
+    evidence: [], activity: [], messages: [], approvals: [], executions: [], artifacts: [],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ok: true, status: 200,
+    json: async () => url.endsWith('/imported') ? state : {}})));
+  render(<ResearchWorkbench />);
+  const flow = await screen.findByRole('navigation', {name: '流程节点'});
+  expect(within(flow).getAllByRole('button').map(button => button.querySelector('strong')?.textContent))
+    .toEqual(['原始假设', '研究假设', '实验准备', '实验执行', '结果评估', '分析报告']);
+});
+
 test('renders the original factor cards for a completed registered stage', async () => {
   window.location.hash = '#research/completed-hypothesis';
   vi.stubGlobal('EventSource', undefined);
@@ -205,4 +230,78 @@ test('shows a thinking badge and exposes factor selection on the preparation app
   fireEvent.click(within(agent).getByRole('button', {name: '保存对照因子'}));
   expect(await within(agent).findByText('版本 2')).toBeTruthy();
   expect(within(agent).getByRole('status').textContent).toBe('等待审批');
+});
+
+test.each([
+  {role: 'validation', interval: '2020-02-03 至 2020-02-26', label: '验证区间'},
+  {role: undefined, interval: '2022-05-02 至 2022-09-30', label: '测试区间'},
+])('renders the stored $label on the report node', async ({role, interval, label}) => {
+  window.location.hash = '#research/report';
+  vi.stubGlobal('EventSource', undefined);
+  const state: ResearchState = {
+    session: {id: 'report', title: '报告', brief: '窗口检查', market: 'stock', status: 'active',
+      active_turn: null, updated_at: '2023-01-01', holdout_start: null, plan: null},
+    cursor: 1, proposals: [], agent_error: null, evidence: [], activity: [], messages: [], approvals: [],
+    nodes: [{id: 'node', title: '回测报告', capability_id: 'stage.report', status: 'completed',
+      execution_id: 'execution', proposal_id: 'proposal', input_artifact_ids: [], output_artifact_ids: ['result'],
+      parent_node_ids: [], updated_at: '2023-01-01'}],
+    executions: [{id: 'execution', node_id: 'node', status: 'completed', error: null, progress: null}],
+    artifacts: [{id: 'result', type: 'StageReport', version: 1, schema_version: 1, node_id: 'node',
+      evidence_ids: [], metadata: {iteration: 1}, content: {test_window: interval, ...(role && {window_role: role,
+          risk_evidence: riskSample.report.risk_evidence}),
+        summary: '回测结果', findings: [], limitations: [], evaluation_warnings: []}}],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ok: true, status: 200, json: async () =>
+    url.endsWith('/events') ? [] : url.endsWith('/report') ? state : {}})));
+  render(<ResearchWorkbench />);
+  const flow = await screen.findByRole('navigation', {name: '流程节点'});
+  fireEvent.click(within(flow).getByRole('button', {name: /分析报告/}));
+  expect(await screen.findByText(`${label} ${interval}`)).toBeTruthy();
+  if (role) {
+    const risk = within(screen.getByRole('region', {name: '过拟合风险检查'}));
+    const received = riskSample.reflection_evidence;
+    expect(risk.getByText('已完成深入诊断')).toBeTruthy();
+    expect(risk.getByText('训练期改善明显，验证期尚未确认有正向增益。')).toBeTruthy();
+    for (const key of ['train', 'validation'] as const) {
+      const data = received.periods[key];
+      const row = within(risk.getByRole('row', {name: new RegExp(key === 'train' ? '训练期' : '验证期')}));
+      expect(row.getAllByRole('cell').map(td => Number(td.textContent))).toEqual([
+        data.mean_rank_ic_a, data.mean_rank_ic_b, data.mean_gain, data.valid_days]);
+    }
+    const ci = received.interval;
+    expect(risk.getByText(new RegExp(`\\[−${Math.abs(ci.lower).toFixed(3)}, \\+${ci.upper.toFixed(3)}\\]`))).toBeTruthy();
+    expect(risk.getByText(new RegExp(received.evaluation_id + '.*' + received.diagnosis_id))).toBeTruthy();
+  } else {
+    expect(screen.getByText('该轮未记录此项诊断')).toBeTruthy();
+  }
+});
+
+test('risk check distinguishes zero, missing observations and an unavailable interval', () => {
+  const report = structuredClone(riskSample.report) as Report;
+  const risk = report.risk_evidence!;
+  risk.periods.train = {mean_gain: 0, mean_rank_ic_a: 0, mean_rank_ic_b: null, valid_days: 0};
+  risk.interval = null;
+  risk.status = 'routine';
+  const {rerender} = render(<AnalysisReport report={report}/>);
+  expect(screen.getByText('未触发深入检查')).toBeTruthy();
+  const row = screen.getByRole('row', {name: /训练期/});
+  expect(within(row).getAllByRole('cell').map(td => td.textContent)).toEqual(['0.000','缺失','0.000','0']);
+  risk.status = 'insufficient';
+  risk.interval = {...riskSample.reflection_evidence.interval, lower: null, upper: null};
+  rerender(<AnalysisReport report={report}/>);
+  expect(screen.getByText('证据不足')).toBeTruthy();
+  expect(screen.getByText('不可估计')).toBeTruthy();
+});
+
+test('report displays the clustered-gain interval including its zero endpoint and sampling settings', () => {
+  const report = structuredClone(riskSample.report) as Report;
+  const risk = report.risk_evidence!;
+  risk.periods.validation = {mean_rank_ic_a: 0, mean_rank_ic_b: .1, mean_gain: .1, valid_days: 40};
+  risk.interval = {lower: 0, upper: .3, valid_days: 40, completed_draws: 2000,
+    config: {confidence: .95, block_length: 5, seed: 42}};
+  render(<AnalysisReport report={report}/>);
+  const section = within(screen.getByRole('region', {name: '过拟合风险检查'}));
+  expect(section.getByText('[0.000, +0.300]')).toBeTruthy();
+  expect(section.getByText('验证期平均增益的 95% 区间')).toBeTruthy();
+  expect(section.getByText(/40 个有效日 · 块长 5 日 · 完成 2000 次抽样 · 种子 42/)).toBeTruthy();
 });

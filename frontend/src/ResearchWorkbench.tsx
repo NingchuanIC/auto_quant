@@ -104,7 +104,7 @@ function Home({apiKey, canResearch, configureKey}: ResearchAccess) {
         <div className="v2-filters"><input type="search" aria-label="搜索研究标题或假设" placeholder="搜索标题或假设"
           value={search} onChange={e => setSearch(e.target.value)} />
           <select aria-label="按状态筛选" value={status} onChange={e => setStatus(e.target.value)}>
-            <option value="all">全部状态</option><option value="active">进行中</option><option value="archived">已归档</option>
+            <option value="all">全部状态</option><option value="active">进行中</option><option value="archived">已归档</option><option value="stopped">研究已停止</option>
           </select></div>
       </div>
       {visible.length ? <ul className="v2-session-list">{visible.map(item => <li key={item.id}>
@@ -228,6 +228,7 @@ function ApprovalHistory({state, readOnly}: {state: ResearchState; readOnly: boo
       return <details className="v2-disclosure" key={`${proposal.id}:${proposal.version}`}>
         <summary><strong>{proposal.title}</strong><span>{record?.source === 'auto' ? '自动批准' : status} · 版本 {proposal.version}</span></summary>
         <div><p>{proposal.research_question}</p><p>{proposal.rationale}</p>
+          {proposal.reused_execution && <p>已复用执行记录 {proposal.execution_id}</p>}
           {record?.feedback && <p>{record.feedback}</p>}
           {proposal.review_reason && <p>{proposal.review_reason}</p>}
           <DataView value={proposal.preflight.stage_input ?? proposal.parameters} />
@@ -301,13 +302,14 @@ function Workspace({id, apiKey, canResearch, configureKey}: {id: string} & Resea
   }, [agentPane, latestProposal?.id, latestProposal?.version]);
   if (!state) return <main className="v2-home">{connectionError ? <p role="alert">{connectionError}</p> : <p>读取研究工作区…</p>}</main>;
   const session = state.session;
-  const archived = session.status === 'archived';
+  const archived = session.status !== 'active';
+  const stopped = session.status === 'stopped';
   const viewingApproval = agentPane === 'approval';
   const proposals = state.proposals.filter(item => item.status === 'pending');
   const automatic = session.approval_mode === 'auto';
   const currentIteration = Math.max(0, ...state.nodes.map(node => node.iteration ?? 0));
   const thinking = !!session.active_turn || state.nodes.some(node => node.status === 'running' &&
-    ['stage.hypothesis', 'stage.report', 'stage.reflection'].includes(node.capability_id));
+    ['stage.hypothesis', 'stage.diagnosis', 'stage.report', 'stage.reflection'].includes(node.capability_id));
   const latestExecution = state.executions.at(-1);
   const historicalFailure = latestExecution?.status === 'failed' && !latestExecution.stage_notice
     ? latestExecution.error?.message : null;
@@ -333,11 +335,12 @@ function Workspace({id, apiKey, canResearch, configureKey}: {id: string} & Resea
       <div className="v2-workspace-title"><a href="#">← 研究会话</a><h1>{sessionTitle(session)}</h1>
         <p>{marketName(session.market)} · {statuses[session.status]} · {automatic ? `自动审批 · ${currentIteration || '待开始'} / ${session.maximum_iterations} 轮` : '人工审批'}</p></div>
       <div className="v2-workspace-controls"><span className="v2-sync" data-online={online}>{online ? '实时同步' : '轮询同步'}</span>
-        <button disabled={busy || !!session.active_turn || state.executions.some(item => ['queued', 'running'].includes(item.status))}
+        {!stopped && <button disabled={busy || !!session.active_turn || state.executions.some(item => ['queued', 'running'].includes(item.status))}
           onClick={() => void mutate(() => researchApi.status(id, archived ? 'active' : 'archived'))}>
           {archived ? '恢复研究' : '归档研究'}
-        </button></div>
+        </button>}</div>
     </div>
+    {stopped && <p role="status">{session.stop_reason}</p>}
     {(error || connectionError) && <p className="v2-error" role="alert">{error || connectionError}</p>}
     <div className="v2-mobile-switch" role="group" aria-label="工作区视图">
       <button type="button" aria-pressed={mobilePane === 'workflow'} onClick={() => setMobilePane('workflow')}>研究流程</button>
@@ -350,7 +353,7 @@ function Workspace({id, apiKey, canResearch, configureKey}: {id: string} & Resea
       <section className="v2-agent" aria-label="Deep Agent">
         <div className="v2-pane-head"><h2>研究助手</h2>
           <span role="status" className={thinking ? 'v2-thinking' : undefined}>
-            {thinking ? '正在思考' : archived ? '已归档' : !canResearch ? '等待 API 配置' : proposals.length ? '等待审批' : '就绪'}
+            {stopped ? '研究已停止' : thinking ? '正在思考' : archived ? '已归档' : !canResearch ? '等待 API 配置' : proposals.length ? '等待审批' : '就绪'}
           </span></div>
         <div className="v2-agent-switch" role="group" aria-label="助手视图">
           <button type="button" aria-pressed={!viewingApproval} onClick={() => setAgentPane('conversation')}>对话</button>

@@ -159,13 +159,13 @@ def test_registered_runtime_requires_stage_inputs_and_rejects_undeclared_actions
     store = SessionStore(tmp_path / 'sessions.sqlite3')
     runtime = ResearchRuntime(store, FactorLibrary(tmp_path / 'factors.sqlite3'))
     assert set(runtime.registry.entries) == {'stage.hypothesis', 'stage.preparation', 'stage.experiment',
-                                            'stage.evaluation', 'stage.report', 'stage.reflection', 'stage.iteration'}
+                                            'stage.evaluation', 'stage.diagnosis', 'stage.report', 'stage.reflection', 'stage.iteration'}
     session_id = store.create('校验权限', 'stock')['id']
     for unknown in ('factor.construct', 'python.execute'):
         with pytest.raises(ResearchError) as rejected:
             runtime.preview(session_id, action(capability_id=unknown))
         assert rejected.value.code == 'UNSUPPORTED_CAPABILITY'
-    for stage in ('preparation', 'experiment', 'evaluation', 'report', 'reflection', 'iteration'):
+    for stage in ('preparation', 'experiment', 'evaluation', 'diagnosis', 'report', 'reflection', 'iteration'):
         with pytest.raises(ResearchError) as rejected:
             runtime.preview(session_id, action(capability_id=f'stage.{stage}', parameters={}))
         assert rejected.value.code == 'INCOMPATIBLE_ARTIFACT'
@@ -222,10 +222,20 @@ async def test_iteration_handoff_is_optional_and_passes_through_the_qlib_express
     runtime = ResearchRuntime(store, FactorLibrary(tmp_path / 'factors.sqlite3'))
     session_id = store.create('迭代测试', 'stock', approval_mode='auto', maximum_iterations=2)['id']
     with store.transaction(session_id) as records:
+        records.put('artifact', {'id': 'evaluation', 'node_stage': 'evaluation', 'type': 'StageEvaluation',
+                                 'quality': 'verified', 'metadata': {'iteration': 1, 'stage_lineage': {}},
+                                 'content': {'metadata': {'evaluation_window': {'split': 'validation'},
+                                                          'basic_check': {'status': 'routine'}}}})
+        records.put('artifact', {'id': 'report', 'node_stage': 'report', 'type': 'StageReport', 'quality': 'verified',
+                                 'metadata': {'iteration': 1, 'stage_lineage': {'evaluation': 'evaluation'}},
+                                 'input_artifact_ids': ['evaluation'], 'content': {'evaluation_id': 'evaluation',
+                                     'window_role': 'validation', 'test_window': '验证期', 'summary': '本轮分析',
+                                     'findings': [], 'limitations': [], 'evaluation_warnings': []}})
         records.put('node', {'id': 'reflection-node', 'status': 'completed'})
         records.put('artifact', {'id': 'reflection', 'type': 'StageReflection', 'market': 'stock', 'quality': 'verified',
                                  'node_id': 'reflection-node', 'node_stage': 'reflection', 'version': 1,
-                                 'metadata': {'iteration': 1, 'stage_lineage': {}}, 'content': {
+                                 'metadata': {'iteration': 1, 'stage_lineage': {'evaluation': 'evaluation', 'report': 'report'}},
+                                 'input_artifact_ids': ['report', 'evaluation'], 'content': {
                                      'proposed_next_hypothesis': '使用三日反转', 'next_factor_specifications': [factor.model_dump()],
                                      'evidence_summary': '', 'hypothesis_assessment': '观察结果', 'limitations': [],
                                      'proposed_improvements': [], 'decision': 'REVIEW', 'rationale': '改用三日',
@@ -237,7 +247,7 @@ async def test_iteration_handoff_is_optional_and_passes_through_the_qlib_express
         records.put('node', {'id': 'handoff-node', 'status': 'completed'})
         records.put('artifact', {'id': 'handoff', 'type': 'StageIteration', 'market': 'stock', 'quality': 'verified',
                                  'node_id': 'handoff-node', 'node_stage': 'iteration', 'version': 1,
-                                 'metadata': {'iteration': 1, 'stage_lineage': {'reflection': 'reflection'}},
+                                 'metadata': handoff['preflight'], 'input_artifact_ids': ['reflection'],
                                  'content': payload.model_dump(mode='json')})
     for input_id in ('reflection', 'handoff'):
         begin = action(capability_id='stage.hypothesis', parameters={}, input_artifact_ids=[input_id])

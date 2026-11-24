@@ -1,4 +1,5 @@
 """Expose the original research modules as individually approved actions."""
+import asyncio
 import os
 
 from pydantic import Field
@@ -6,6 +7,7 @@ from pydantic import Field
 from app.contracts.base import Contract
 from app.core.config import CHARTS_ROOT, FUTURE_DATA_ROOT, STOCK_DATA_ROOT
 from app.integrations.qlib.contracts import FactorSpecification
+from app.integrations.qlib.daily_rank_ic import FILENAME as RANK_IC_FILE
 from app.integrations.qlib.evaluation import QlibEvaluationBackend
 from app.integrations.qlib.experiment import ExperimentError, QlibExperimentBackend
 from app.integrations.qlib.expressions import UnsafeExpression, validate_expression
@@ -13,7 +15,7 @@ from app.integrations.qlib.preparation import canonical
 from app.llm.gateway import LLMGateway
 from app.llm.providers.deepseek import DeepSeekError, DeepSeekProvider
 from app.modules.evaluation.contracts import EvaluationInput, EvaluationOutput
-from app.modules.experiment.contracts import ExperimentInput, ExperimentOutput
+from app.modules.experiment.contracts import ExperimentInput, ExperimentOutput, RankICSource
 from app.modules.hypothesis.contracts import HypothesisInput, HypothesisOutput
 from app.modules.hypothesis.llm import HypothesisBlockedError, LLMHypothesis
 from app.modules.preparation.contracts import PreparationInput, PreparationOutput, PreparationSettings
@@ -22,8 +24,14 @@ from app.modules.reflection.contracts import ReflectionInput, ReflectionOutput
 from app.modules.reflection.llm import LLMReflection
 from app.services.compute_queue import validate_trial_settings
 
+from .basic_check import basic_check
+from .walk_forward import DEFAULT_RULE
+from .block_bootstrap import BootstrapConfig
+from .diagnosis import DiagnosisInput, DiagnosisOutput, diagnose
+from .rank_ic_artifact import read_daily_rank_ic
 from .capabilities import Capability, Registry, Result, recorder_files, require_types, run_worker, verify_output
 from .contracts import EmptyInput, ResearchError
+from .report_evidence import risk_evidence
 from .report import ReportInput, ReportOutput, generate_report
 
 
@@ -39,6 +47,7 @@ class PreparationOptions(Contract):
 
 class IterationHandoff(Contract):
     reflection_id: str
+    recheck_window: bool = Field(default=False, exclude_if=lambda value: not value)
     completed_iteration: int = Field(ge=1)
     next_hypothesis: str = Field(min_length=1)
     factors: list[FactorSpecification] = Field(min_length=1)
@@ -75,12 +84,46 @@ def check_factor_expressions(factors, market):
 
 def handoff_from_reflection(source):
     output = ReflectionOutput.model_validate(source['content'])
+    if output.decision == 'END':
+        raise ResearchError('RESEARCH_ENDED', '本轮反思已决定结束研究')
     if not output.proposed_next_hypothesis.strip() or not output.next_factor_specifications:
         raise ResearchError('MISSING_NEXT_HYPOTHESIS', '反思尚未给出新的假设及可执行的 Qlib 表达式')
     settings = (source['metadata'].get('stage_input') or {}).get('experiment_settings')
-    return IterationHandoff(reflection_id=source['id'], completed_iteration=source['metadata']['iteration'],
-                            next_hypothesis=output.proposed_next_hypothesis, factors=output.next_factor_specifications,
+    return IterationHandoff(recheck_window=output.decision == 'RECHECK_WINDOW', reflection_id=source['id'], completed_iteration=source['metadata']['iteration'],
+                            next_hypothesis=(output.proposed_next_hypothesis + '\n待验证：' + output.validation_target
+                                             if output.decision == 'NEW_FACTOR' else output.proposed_next_hypothesis), factors=output.next_factor_specifications,
                             settings=settings or None)
+
+
+def require_ancestor(ancestor, child):
+    expected, iteration = inherited(ancestor)
+    meta = child['metadata']
+    if (ancestor.get('session_id') != child.get('session_id') or meta.get('iteration') != iteration
+            or any(meta['stage_lineage'].get(k) != v for k, v in expected.items())):
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '产物与本轮研究分支、轮次或来源不匹配')
+
+
+def committed_parent(action, child, stage):
+    key = child['metadata']['stage_lineage'].get(stage)
+    if not key or key not in child.get('input_artifact_ids', []):
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '缺少本轮已完成阶段的直接引用：' + stage)
+    artifact = action.lookup_artifact(key)
+    if artifact['type'] != 'Stage' + stage.title() or artifact['quality'] != 'verified':
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '所引用的阶段未成功完成')
+    require_ancestor(artifact, child)
+    return artifact
+
+
+def completed_reflection(action, source):
+    # Older reflections and handoffs could be committed without a report.
+    reflection = committed_parent(action, source, 'reflection') if source['type'] == 'StageIteration' else source
+    report = committed_parent(action, reflection, 'report')
+    evaluation = committed_parent(action, report, 'evaluation')
+    validate_analysis_report(action, evaluation, report)
+    handoff = handoff_from_reflection(reflection)
+    if source['type'] == 'StageIteration' and IterationHandoff.model_validate(source['content']) != handoff:
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '交接内容与来源反思不匹配')
+    return handoff
 
 
 def hypothesis_preflight(action, params):
@@ -88,8 +131,7 @@ def hypothesis_preflight(action, params):
     source = action.artifacts[0] if action.artifacts else None
     handoff = None
     if source:
-        handoff = (IterationHandoff.model_validate(source['content']) if source['type'] == 'StageIteration'
-                   else handoff_from_reflection(source))
+        handoff = completed_reflection(action, source)
     iteration = handoff.completed_iteration + 1 if handoff else 1
     request = handoff.next_hypothesis if handoff else (params.research_request or action.session['brief'])
     if not request or not request.strip():
@@ -101,6 +143,8 @@ def hypothesis_preflight(action, params):
     if handoff:
         check_factor_expressions(handoff.factors, action.session['market'])
         context['factor_constraints'] = [factor.model_dump(mode='json') for factor in handoff.factors]
+        if handoff.recheck_window:
+            context['recheck_window'] = True
         if handoff.settings:
             context['previous_settings'] = handoff.settings.model_dump(mode='json')
         lineage['previous_reflection'] = handoff.reflection_id
@@ -109,6 +153,13 @@ def hypothesis_preflight(action, params):
     record_input(action, HypothesisInput(research_request=request, context=context,
                                          experiment_settings_request=params.experiment_settings_request,
                                          iteration_id=f'iteration-{iteration}'), lineage, iteration)
+
+
+def reserve_test_window(action, settings):
+    holdout = {'start': str(settings.test_start), 'end': str(settings.test_end)}
+    if action.session.get('holdout') and action.session['holdout'] != holdout:
+        raise ResearchError('DATA_LEAKAGE_RISK', '当前会话的最终测试期已冻结')
+    action.metadata.update(holdout=holdout, window={'start': str(settings.valid_start), 'end': str(settings.valid_end)})
 
 
 def preparation_preflight(action, params):
@@ -123,6 +174,9 @@ def preparation_preflight(action, params):
     if overrides.get('baseline_factors') is not None:
         raise ResearchError('INVALID_FACTOR_POOL', '请引用因子库中的因子 ID，基准因子定义由系统加载')
     settings = PreparationSettings.model_validate({**settings, **overrides})
+    if artifact['metadata']['stage_input'].get('context', {}).get('recheck_window'):
+        if not prior or (str(settings.valid_start), str(settings.valid_end)) == (prior['valid_start'], prior['valid_end']):
+            raise ResearchError('NEW_WINDOW_REQUIRED', '复核原公式需要选择不同的开发验证窗口')
     if settings.asset_type != market:
         raise ResearchError('INCOMPATIBLE_DATASET', '实验设置必须使用当前研究市场')
     if os.environ.get('QUANT_TRIAL_MODE') == '1':
@@ -143,7 +197,8 @@ def preparation_preflight(action, params):
     if not (root / 'qlib_cn' / 'calendars' / 'day.txt').is_file():
         raise ResearchError('INSUFFICIENT_COVERAGE', '当前市场缺少本地行情与交易日历')
     lineage, iteration = inherited(artifact)
-    record_input(action, PreparationInput(hypothesis=hypothesis, settings=settings), lineage, iteration)
+    reserve_test_window(action, settings)
+    record_input(action, PreparationInput(hypothesis=hypothesis, settings=settings, research_validation_only=True), lineage, iteration)
 
 
 def experiment_preflight(action, params):
@@ -158,7 +213,9 @@ def experiment_preflight(action, params):
     if preparation.settings != approved.settings:
         raise ResearchError('INCOMPATIBLE_ARTIFACT', '实验准备结果中的配置与已批准的输入不同')
     lineage, iteration = inherited(artifact)
-    record_input(action, ExperimentInput(preparation=preparation, factor_specifications=hypothesis.factor_specifications,
+    reserve_test_window(action, preparation.settings)
+    record_input(action, ExperimentInput(research_validation_only=True, preparation=preparation,
+                                         rank_ic_source=RankICSource(session_id=action.session['id'], stage_lineage=lineage), factor_specifications=hypothesis.factor_specifications,
                                          run_id=action.proposal_id, iteration_id=f'iteration-{iteration}'), lineage, iteration)
 
 
@@ -168,46 +225,158 @@ def evaluation_preflight(action, params):
     experiment = ExperimentOutput.model_validate(artifact['content'])
     if experiment.execution_status != 'COMPLETED' or not has_both_groups(experiment.group_results):
         raise ResearchError('INCOMPATIBLE_ARTIFACT', '评估需要两组都已完成的实验结果')
+    if experiment.training_metadata.get('prediction_split') != 'validation':
+        raise ResearchError('DATA_LEAKAGE_RISK', '开发评估需要验证期预测，请用本轮准备结果重新执行实验')
     lineage, iteration = inherited(artifact)
     record_input(action, EvaluationInput(experiment=experiment), lineage, iteration)
+    # Preserve existing approval snapshots. Every newly proposed evaluation freezes
+    # the current rule, including new rounds in studies created before this release.
+    rule = DEFAULT_RULE.model_dump() if action.frozen is None else action.frozen.get('rolling_rule')
+    if rule is not None:
+        action.metadata['rolling_rule'] = rule
+
+
+def diagnosis_preflight(action, params):
+    require_types(action, ('StageEvaluation', 'StageExperiment'), minimum=2, maximum=2)
+    artifacts = {a['type']: a for a in action.artifacts}
+    if set(artifacts) != {'StageEvaluation', 'StageExperiment'}:
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '诊断需要本轮评估及其来源实验各一份')
+    evaluated, experiment = artifacts['StageEvaluation'], artifacts['StageExperiment']
+    lineage, iteration = inherited(evaluated)
+    evaluation = EvaluationOutput.model_validate(evaluated['content'])
+    check = evaluation.metadata.get('basic_check') or {}
+    if (evaluation.evaluation_status != 'COMPLETED' or check.get('status') != 'needs_diagnosis'
+            or not check.get('triggers') or check.get('evaluation_window', {}).get('split') != 'validation'):
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '此评估没有触发开发期异常诊断')
+    if lineage.get('experiment') != experiment['id'] or check.get('experiment_artifact_id') != experiment['id']:
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '诊断的逐日明细与评估来自不同实验')
+    require_ancestor(experiment, evaluated)
+    factors = experiment['metadata']['stage_input']['factor_specifications']
+    record_input(action, DiagnosisInput(evaluation_id=evaluated['id'], experiment_id=experiment['id'],
+                                        basic_check=check, config=params,
+                                        factor_ids=[f['factor_id'] for f in factors]), lineage, iteration)
+
+
+async def run_diagnosis(action, params):
+    inp = DiagnosisInput.model_validate(action.metadata['stage_input'])
+    experiment = next(a for a in action.artifacts if a['type'] == 'StageExperiment')
+    daily = await asyncio.to_thread(read_daily_rank_ic, experiment)
+    try:
+        output = await diagnose(inp, daily, gateway(action), action.context)
+    except DeepSeekError as exc:
+        raise ResearchError('MODEL_STAGE_FAILED', str(exc), retryable=True) from None
+    return Result(output, evidence={'evaluation_id': inp.evaluation_id, 'reading': output.reading,
+                                    'interval': output.interval.model_dump()})
+
+
+def check_diagnosis(evaluated, source):
+    require_ancestor(evaluated, source)
+    diagnosis = DiagnosisOutput.model_validate(source['content'])
+    if (diagnosis.evaluation_id != evaluated['id']
+            or diagnosis.experiment_id != evaluated['metadata']['stage_lineage'].get('experiment')):
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '诊断与本轮评估不匹配')
+    return {'artifact_id': source['id'], **diagnosis.model_dump(mode='json')}
+
+
+def require_check(metadata, diagnosis):
+    if rolling := metadata.get('walk_forward'):
+        if rolling['status'] != 'passed' or diagnosis:
+            raise ResearchError('ROLLING_VALIDATION_REQUIRED', '本轮滚动验证尚未放行，无法继续。')
+        return
+    if (metadata.get('evaluation_window') or {}).get('split') != 'validation':
+        return
+    status = (metadata.get('basic_check') or {}).get('status')
+    if status not in ('routine', 'needs_diagnosis', 'insufficient_evidence'):
+        raise ResearchError('MISSING_BASIC_CHECK', '开发评估缺少基础检查，请重新评估本轮实验')
+    if status == 'needs_diagnosis' and not diagnosis:
+        raise ResearchError('DIAGNOSIS_REQUIRED', '基础检查触发异常，请先完成并引用本轮评估的诊断')
+
+
+def validate_analysis_report(action, evaluated, report):
+    require_ancestor(evaluated, report)
+    stored = ReportOutput.model_validate(report['content'])
+    metadata = evaluated['content']['metadata']
+    if (stored.evaluation_id != evaluated['id'] or stored.window_role != 'validation'
+            or (metadata.get('evaluation_window') or {}).get('split') != 'validation'):
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '开发反思需要本轮验证期分析报告')
+    require_check(metadata, stored.diagnosis)
+    if stored.diagnosis:
+        source = committed_parent(action, report, 'diagnosis')
+        if stored.diagnosis != check_diagnosis(evaluated, source):
+            raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告与诊断来源不匹配')
+    return stored
 
 
 def report_preflight(action, params):
-    require_types(action, ('StageEvaluation',))
-    artifact, = action.artifacts
+    require_types(action, ('StageEvaluation', 'StageDiagnosis'), maximum=2)
+    artifacts = {a['type']: a for a in action.artifacts}
+    if 'StageEvaluation' not in artifacts or len(artifacts) != len(action.artifacts):
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告需要一份评估，可附该评估的诊断')
+    artifact = artifacts['StageEvaluation']
     evaluation = EvaluationOutput.model_validate(artifact['content'])
     if evaluation.evaluation_status != 'COMPLETED' or not has_both_groups(evaluation.groups):
         raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告需要两组都已完成的评估结果')
     groups = {item['group']: item['metrics'] for item in evaluation.groups}
-    if not any(value is not None for group in groups.values() for value in group.values()):
-        raise ResearchError('INSUFFICIENT_COVERAGE', '回测没有可分析的指标')
-    experiment = EvaluationInput.model_validate(artifact['metadata']['stage_input']).experiment
-    settings = PreparationSettings.model_validate(experiment.training_metadata['settings'])
+    window = evaluation.metadata.get('evaluation_window')
+    if window is None:
+        # Older evaluation workers recorded the test interval in evaluation metadata.
+        start, end = evaluation.metadata.get('test_start'), evaluation.metadata.get('test_end')
+        if not start or not end:
+            raise ResearchError('INCOMPATIBLE_ARTIFACT', '历史评估缺少实际使用的测试区间')
+        window = {'split': 'test', 'start': start, 'end': end}
     lineage, iteration = inherited(artifact)
+    diagnosis = check_diagnosis(artifact, artifacts['StageDiagnosis']) if 'StageDiagnosis' in artifacts else None
+    require_check(evaluation.metadata, diagnosis)
+    check = evaluation.metadata.get('basic_check') if window['split'] == 'validation' else None
+    if not any(value is not None for group in groups.values() for value in group.values()):
+        if not check or check['status'] != 'insufficient_evidence':
+            raise ResearchError('INSUFFICIENT_COVERAGE', '回测没有可分析的指标')
+    if diagnosis:
+        lineage['diagnosis'] = diagnosis['artifact_id']
     record_input(action, ReportInput(evaluation_id=artifact['id'], market=action.session['market'],
-                                    test_window=f'{settings.test_start} 至 {settings.test_end}',
+                                    window_role=window['split'], test_window=f"{window['start']} 至 {window['end']}",
+                                    diagnosis=diagnosis, basic_check=check, walk_forward=evaluation.metadata.get('walk_forward'),
                                     warnings=evaluation.warnings, **groups), lineage, iteration)
 
 
 def reflection_preflight(action, params):
-    require_types(action, ('StageHypothesis', 'StageEvaluation', 'StageReport'), minimum=2, maximum=3)
+    if action.artifacts and not any(a['type'] == 'StageReport' for a in action.artifacts):
+        raise ResearchError('REPORT_REQUIRED', '反思需要先完成并引用本轮验证期分析报告')
+    require_types(action, ('StageHypothesis', 'StageEvaluation', 'StageReport', 'StageDiagnosis'), minimum=3, maximum=4)
     artifacts = {artifact['type']: artifact for artifact in action.artifacts}
-    if len(artifacts) != len(action.artifacts) or not {'StageHypothesis', 'StageEvaluation'} <= artifacts.keys():
-        raise ResearchError('INCOMPATIBLE_ARTIFACT', '反思要求本轮的评估与假设各一份')
+    if len(artifacts) != len(action.artifacts) or not {'StageHypothesis', 'StageEvaluation', 'StageReport'} <= artifacts.keys():
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '反思需要本轮假设、验证期评估和已完成的分析报告各一份')
     evaluated = artifacts['StageEvaluation']
     source = artifacts['StageHypothesis']
     lineage, iteration = inherited(evaluated)
-    if lineage.get('hypothesis') != source['id']:
-        raise ResearchError('INCOMPATIBLE_ARTIFACT', '评估与假设来自不同研究分支')
-    if report := artifacts.get('StageReport'):
-        if ReportOutput.model_validate(report['content']).evaluation_id != evaluated['id']:
-            raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告与评估来自不同研究分支')
-        lineage['report'] = report['id']
+    require_ancestor(source, evaluated)
+    report = artifacts['StageReport']
+    stored_report = validate_analysis_report(action, evaluated, report)
+    diagnosis = stored_report.diagnosis
+    if 'StageDiagnosis' in artifacts and check_diagnosis(evaluated, artifacts['StageDiagnosis']) != diagnosis:
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告与反思选择了不同的诊断')
+    if diagnosis:
+        lineage['diagnosis'] = diagnosis['artifact_id']
+    lineage['report'] = report['id']
     hypothesis = HypothesisOutput.model_validate(source['content'])
     evaluation = EvaluationOutput.model_validate(evaluated['content'])
     if evaluation.evaluation_status != 'COMPLETED' or not has_both_groups(evaluation.groups):
         raise ResearchError('INCOMPATIBLE_ARTIFACT', '反思需要两组都已完成的评估结果')
+    if evaluation.metadata.get('evaluation_window', {}).get('split') != 'validation':
+        raise ResearchError('DATA_LEAKAGE_RISK', '开发反思需要本轮验证期评估')
     experiment = EvaluationInput.model_validate(evaluated['metadata']['stage_input']).experiment
+    source_check = evaluation.metadata.get('basic_check')
+    if stored_report.basic_check is not None and stored_report.basic_check != source_check:
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告的基础检查与本轮评估不一致')
+    risk = risk_evidence(evaluated['id'], source_check, diagnosis, evaluation.metadata.get('walk_forward'))
+    if stored_report.risk_evidence is not None and stored_report.risk_evidence != risk:
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告风险证据与本轮评估或诊断不一致')
+    evaluation.metadata['analysis_report'] = {'artifact_id': report['id'], 'summary': stored_report.summary,
+                                              'risk_evidence': stored_report.risk_evidence or risk,
+                                              'findings': [f.model_dump() for f in stored_report.findings],
+                                              'limitations': stored_report.limitations}
+    if diagnosis:
+        evaluation.metadata['overfitting_diagnosis'] = diagnosis
     record_input(action, ReflectionInput(evaluation=evaluation, factors=hypothesis.factor_specifications,
                                         hypothesis=hypothesis, experiment_settings=experiment.training_metadata['settings']),
                  lineage, iteration)
@@ -216,7 +385,7 @@ def reflection_preflight(action, params):
 def iteration_preflight(action, params):
     require_types(action, ('StageReflection',))
     source, = action.artifacts
-    handoff = handoff_from_reflection(source)
+    handoff = completed_reflection(action, source)
     check_factor_expressions(handoff.factors, action.session['market'])
     lineage, iteration = inherited(source)
     record_input(action, handoff, lineage, iteration)
@@ -262,8 +431,14 @@ async def run_experiment(action, params):
     if (output.execution_status != 'COMPLETED' or not has_both_groups(output.group_results)
             or output.training_metadata.get('settings') != inp.preparation.settings.model_dump(mode='json')):
         raise ResearchError('OUTPUT_VALIDATION_FAILED', '实验结果须包含使用已批准设置完成的对照组和实验组')
-    return Result(output, recorder_files(output.group_results, ('model.pkl', 'dataset_config.pkl', 'pred.pkl', 'label.pkl')),
-                  {'groups': output.group_results})
+    files = recorder_files(output.group_results, ('model.pkl', 'dataset_config.pkl', 'pred.pkl', 'label.pkl'))
+    owner = next(group for group in output.group_results if group['group'] == 'experiment')
+    detail, = recorder_files([owner], [RANK_IC_FILE])
+    files.append(detail)
+    output.training_metadata['daily_rank_ic'] = {
+        'status': 'available', 'filename': RANK_IC_FILE, 'recorder_id': owner['recorder_id'],
+    }
+    return Result(output, files, {'groups': output.group_results})
 
 
 async def run_evaluation(action, params):
@@ -271,6 +446,16 @@ async def run_evaluation(action, params):
     output = await QlibEvaluationBackend(action.events, isolate_recorder=True).execute(inp, action.context)
     if output.evaluation_status != 'COMPLETED' or not has_both_groups(output.groups):
         raise ResearchError('OUTPUT_VALIDATION_FAILED', '评估结果须包含对照组与实验组')
+    source = inp.experiment.training_metadata.get('daily_rank_ic', {
+        'status': 'unavailable', 'reason': 'experiment_has_no_daily_rank_ic',
+    })
+    output.metadata['daily_rank_ic'] = {**source, 'experiment_artifact_id': action.artifacts[0]['id']}
+    if 'rolling_rule' in action.metadata:
+        output.metadata['walk_forward'] = dict(status='queued', current=0, windows=[], seed=42,
+            attempt=1, rule=action.metadata['rolling_rule'], experiment_id=action.artifacts[0]['id'])
+    else:
+        daily = await asyncio.to_thread(read_daily_rank_ic, action.artifacts[0])
+        output.metadata['basic_check'] = basic_check(daily, output)
     path = CHARTS_ROOT / action.context.run_id / f'{action.context.iteration_id}.json'
     return Result(output, [path], {group['group']: group['metrics'] for group in output.groups})
 
@@ -281,7 +466,11 @@ async def run_reflection(action, params):
         output = await LLMReflection(gateway(action)).execute(inp, action.context)
     except DeepSeekError as exc:
         raise ResearchError('MODEL_STAGE_FAILED', str(exc), retryable=True) from None
-    return Result(output, evidence={'assessment': output.hypothesis_assessment, 'decision': output.decision})
+    report = inp.evaluation.metadata['analysis_report']
+    output.limitations = list(dict.fromkeys([*output.limitations, *report['limitations']]))
+    return Result(output, evidence={'report_id': report['artifact_id'], 'assessment': output.hypothesis_assessment,
+                                    'decision': output.decision, 'rationale': output.rationale,
+                                    'validation_target': output.validation_target})
 
 
 async def run_report(action, params):
@@ -290,7 +479,7 @@ async def run_report(action, params):
         output = await generate_report(gateway(action), inp, action.context)
     except DeepSeekError as exc:
         raise ResearchError('MODEL_STAGE_FAILED', str(exc), retryable=True) from None
-    return Result(output, evidence={'evaluation_id': inp.evaluation_id, 'metrics': [item.metric for item in output.findings]})
+    return Result(output, evidence={'evaluation_id': inp.evaluation_id, 'risk_evidence': output.risk_evidence, 'metrics': [item.metric for item in output.findings]})
 
 
 async def run_iteration(action, params):
@@ -306,11 +495,13 @@ def registered_stage_registry():
          PreparationOptions, PreparationInput, PreparationOutput, preparation_preflight, run_preparation, True, False),
         ('experiment', '实验执行：引用一份已就绪的 StagePreparation。按获批设置训练对照组及实验组；parameters 为 {}。',
          EmptyInput, ExperimentInput, ExperimentOutput, experiment_preflight, run_experiment, True, False),
-        ('evaluation', '结果评估：引用一份 StageExperiment。使用原指标和测试区间进行评估；parameters 为 {}。',
+        ('evaluation', '结果评估：引用一份 StageExperiment。在开发验证区间回测，新研究自动执行滚动验证；parameters 为 {}。',
          EmptyInput, EvaluationInput, EvaluationOutput, evaluation_preflight, run_evaluation, True, False),
-        ('report', '分析报告：引用一份 StageEvaluation，分析对照、实验两组指标；parameters 为 {}。',
+        ('diagnosis', '过拟合风险诊断：仅用于旧版基础检查触发异常的 StageEvaluation 及其来源 StageExperiment，parameters 默认为 {}。',
+         BootstrapConfig, DiagnosisInput, DiagnosisOutput, diagnosis_preflight, run_diagnosis, False, True),
+        ('report', '分析报告：引用一份 StageEvaluation，新研究须经滚动验证放行，旧版异常评估须附 StageDiagnosis，分析对照、实验两组指标；parameters 为 {}。',
          EmptyInput, ReportInput, ReportOutput, report_preflight, run_report, False, True),
-        ('reflection', '研究反思：引用同一分支上的 StageEvaluation 及 StageHypothesis 各一份，可添加同轮 StageReport；parameters 为 {}。',
+        ('reflection', '研究反思：引用同一分支上的 StageEvaluation 及 StageHypothesis 各一份，必须同时引用该评估的 StageReport，报告内的诊断会随报告进入反思；parameters 为 {}。',
          EmptyInput, ReflectionInput, ReflectionOutput, reflection_preflight, run_reflection, False, True),
         ('iteration', '迭代交接：引用一份 StageReflection，标记本轮收尾并记录已有的下一轮 Qlib 表达式；parameters 为 {}。仅记录交接。',
          EmptyInput, IterationHandoff, IterationHandoff, iteration_preflight, run_iteration, False, False),
@@ -325,6 +516,8 @@ def registered_stage_registry():
 def save_stage_factor(runtime, session_id, artifact_id, factor_id):
     with runtime.store.transaction(session_id, write=False) as records:
         session = records.session()
+        if session['status'] == 'stopped':
+            runtime._active(records)
         reflection = records.get('artifact', artifact_id)
         if reflection['type'] != 'StageReflection' or reflection['quality'] != 'verified':
             raise ResearchError('INCOMPATIBLE_ARTIFACT', '本轮尚未完成评估与反思')

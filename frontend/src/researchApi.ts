@@ -3,7 +3,7 @@ import type {ApprovalMode, AssetType, CurvePoint} from './api';
 type Data = Record<string, unknown>;
 export type ResearchError = {code: string; message: string; retryable: boolean};
 export type ResearchSession = {
-  id: string; title: string | null; market: AssetType; status: 'active' | 'archived';
+  id: string; title: string | null; market: AssetType; status: 'active' | 'archived' | 'stopped'; stop_reason?: string;
   brief: string | null; active_turn: string | null; updated_at: string; holdout_start: string | null;
   approval_mode?: ApprovalMode; maximum_iterations?: number | null;
   plan: {summary: string; next_question: string; open_questions: string[]} | null;
@@ -14,12 +14,12 @@ export type Proposal = {
   parameters: Data; preflight: Data; input_artifact_ids: string[]; parent_node_ids: string[];
   evidence_refs: string[]; expected_outputs: string[]; limitations: string[];
   preserved_settings: string[]; changed_conditions: string[]; success_criteria: string[]; failure_criteria: string[];
-  created_at?: string; confirmation_reason?: string | null; review_reason?: string;
+  created_at?: string; reused_execution?: boolean; execution_id?: string; confirmation_reason?: string | null; review_reason?: string;
 };
 export type ResearchNode = {
   id: string; title: string; status: string; capability_id: string; execution_id: string; proposal_id: string;
   input_artifact_ids: string[]; output_artifact_ids: string[]; parent_node_ids: string[];
-  updated_at: string; branch_ended?: boolean;
+  created_at?: string; updated_at: string; branch_ended?: boolean; round_completed?: boolean;
   iteration?: number | null;
 };
 export type ResearchArtifact = {
@@ -85,6 +85,8 @@ export const researchApi = {
   edit: (id: string, proposal: Proposal, parameters: Data, feedback: string) =>
     request(`${sessionUrl(id)}/proposals/${proposal.id}`, 'PUT',
       {version: proposal.version, digest: proposal.digest, parameters, feedback}),
+  rolling: (id: string, evaluationId: string, attempt: number, command: 'retry' | 'cancel') =>
+    request(`${sessionUrl(id)}/artifacts/${evaluationId}/rolling/${command}?attempt=${attempt}`, 'POST'),
   cancel: (id: string, executionId: string) => request(`${sessionUrl(id)}/executions/${executionId}/cancel`, 'POST'),
   retry: (id: string, executionId: string) => request(`${sessionUrl(id)}/executions/${executionId}/retry`, 'POST'),
   logs: (id: string, executionId: string) => request<ResearchEvent[]>(`${sessionUrl(id)}/executions/${executionId}/events`),

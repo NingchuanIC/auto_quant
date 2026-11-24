@@ -1,0 +1,331 @@
+{
+  "report": {
+    "risk_evidence": {
+      "status": "diagnosed",
+      "evaluation_id": "sample-evaluation",
+      "diagnosis_id": "sample-diagnosis",
+      "periods": {
+        "train": {
+          "valid_days": 20,
+          "low_breadth_days": 0,
+          "unscorable_days": 0,
+          "mean_rank_ic_a": 0.0,
+          "mean_rank_ic_b": 0.06,
+          "mean_gain": 0.06
+        },
+        "validation": {
+          "valid_days": 20,
+          "low_breadth_days": 0,
+          "unscorable_days": 1,
+          "mean_rank_ic_a": 0.02,
+          "mean_rank_ic_b": 0.022,
+          "mean_gain": 0.002
+        }
+      },
+      "interval": {
+        "method": "moving_block_percentile",
+        "config": {
+          "seed": 42,
+          "confidence": 0.95,
+          "block_length": 10,
+          "draws": 2000
+        },
+        "valid_days": 20,
+        "mean_gain": 0.0019999999999999996,
+        "excluded_rows": {
+          "ineligible_day": 1
+        },
+        "run_lengths": [
+          10,
+          10
+        ],
+        "candidate_blocks": 2,
+        "completed_draws": 2000,
+        "lower": -0.008000000000000002,
+        "upper": 0.011999999999999999,
+        "reason": null
+      },
+      "thresholds": {
+        "min_valid_days": 20,
+        "min_shared_instruments": 5,
+        "positive_train_gain": 0.02,
+        "negligible_validation_gain": 0.005,
+        "large_gain_drop": 0.03,
+        "high_validation_gain": 0.08,
+        "high_cumulative_return": 0.5
+      },
+      "absolute_gain_change": 0.057999999999999996,
+      "triggers": [
+        "训练增益 0.0600 达到 0.02，验证增益 0.0020，降至接近零的范围（≤ 0.005）。两期相差 0.0580 个 Rank IC 点。"
+      ],
+      "gaps": [],
+      "conclusion": "训练期改善明显，验证期尚未确认有正向增益。",
+      "findings": [
+        "本轮组合的训练期平均增益为 +0.0600，验证期为 +0.0020 个 Rank IC 点。",
+        "区间包含零，不足以确认验证期有正向增益。",
+        "结合训练期的改善与验证期的衰减，可提示过拟合迹象，原因还需独立验证。"
+      ],
+      "interpretation": "训练期的改善在验证期衰减，区间仍包含零。",
+      "next_step": "固定动量公式，换一个开发窗口检验增益能否复现。"
+    },
+    "evaluation_id": "sample-evaluation",
+    "basic_check": {
+      "version": 1,
+      "status": "needs_diagnosis",
+      "threshold_status": "pending_calibration",
+      "thresholds": {
+        "min_valid_days": 20,
+        "min_shared_instruments": 5,
+        "positive_train_gain": 0.02,
+        "negligible_validation_gain": 0.005,
+        "large_gain_drop": 0.03,
+        "high_validation_gain": 0.08,
+        "high_cumulative_return": 0.5
+      },
+      "periods": {
+        "train": {
+          "valid_days": 20,
+          "low_breadth_days": 0,
+          "unscorable_days": 0,
+          "mean_rank_ic_a": 0.0,
+          "mean_rank_ic_b": 0.06,
+          "mean_gain": 0.06
+        },
+        "validation": {
+          "valid_days": 20,
+          "low_breadth_days": 0,
+          "unscorable_days": 1,
+          "mean_rank_ic_a": 0.02,
+          "mean_rank_ic_b": 0.022,
+          "mean_gain": 0.002
+        }
+      },
+      "absolute_gain_change": 0.057999999999999996,
+      "cumulative_returns": {
+        "control": 0.01,
+        "experiment": 0.01
+      },
+      "evaluation_window": {
+        "split": "validation",
+        "start": "2020-06-01",
+        "end": "2020-06-29"
+      },
+      "experiment_artifact_id": "sample-experiment",
+      "daily_rank_ic_sha256": "74d59f5adc7c093984f558e2b8f75977f98383bcc743be3bc07c5bbe6eedf143",
+      "evidence_gaps": [],
+      "triggers": [
+        {
+          "code": "gain_disappeared",
+          "train_gain": 0.06,
+          "validation_gain": 0.002,
+          "absolute_gain_change": 0.057999999999999996,
+          "message": "训练增益 0.0600 达到 0.02，验证增益 0.0020，降至接近零的范围（≤ 0.005）。两期相差 0.0580 个 Rank IC 点。"
+        }
+      ]
+    },
+    "diagnosis": {
+      "artifact_id": "sample-diagnosis",
+      "evaluation_id": "sample-evaluation",
+      "experiment_id": "sample-experiment",
+      "daily_rank_ic_sha256": "74d59f5adc7c093984f558e2b8f75977f98383bcc743be3bc07c5bbe6eedf143",
+      "triggers": [
+        {
+          "code": "gain_disappeared",
+          "train_gain": 0.06,
+          "validation_gain": 0.002,
+          "absolute_gain_change": 0.057999999999999996,
+          "message": "训练增益 0.0600 达到 0.02，验证增益 0.0020，降至接近零的范围（≤ 0.005）。两期相差 0.0580 个 Rank IC 点。"
+        }
+      ],
+      "periods": {
+        "train": {
+          "valid_days": 20,
+          "low_breadth_days": 0,
+          "unscorable_days": 0,
+          "mean_rank_ic_a": 0.0,
+          "mean_rank_ic_b": 0.06,
+          "mean_gain": 0.06
+        },
+        "validation": {
+          "valid_days": 20,
+          "low_breadth_days": 0,
+          "unscorable_days": 1,
+          "mean_rank_ic_a": 0.02,
+          "mean_rank_ic_b": 0.022,
+          "mean_gain": 0.002
+        }
+      },
+      "evaluation_window": {
+        "split": "validation",
+        "start": "2020-06-01",
+        "end": "2020-06-29"
+      },
+      "thresholds": {
+        "min_valid_days": 20,
+        "min_shared_instruments": 5,
+        "positive_train_gain": 0.02,
+        "negligible_validation_gain": 0.005,
+        "large_gain_drop": 0.03,
+        "high_validation_gain": 0.08,
+        "high_cumulative_return": 0.5
+      },
+      "absolute_gain_change": 0.057999999999999996,
+      "cumulative_returns": {
+        "control": 0.01,
+        "experiment": 0.01
+      },
+      "factor_ids": [
+        "momentum10"
+      ],
+      "scope": "本轮新增因子组合的整体增益",
+      "interval": {
+        "method": "moving_block_percentile",
+        "config": {
+          "seed": 42,
+          "confidence": 0.95,
+          "block_length": 10,
+          "draws": 2000
+        },
+        "valid_days": 20,
+        "mean_gain": 0.0019999999999999996,
+        "excluded_rows": {
+          "ineligible_day": 1
+        },
+        "run_lengths": [
+          10,
+          10
+        ],
+        "candidate_blocks": 2,
+        "completed_draws": 2000,
+        "lower": -0.008000000000000002,
+        "upper": 0.011999999999999999,
+        "reason": null
+      },
+      "reading": "includes_zero",
+      "evidence_sufficient_for_interval": true,
+      "possible_overfitting": true,
+      "return_anomaly_unverified": false,
+      "findings": [
+        "本轮组合的训练期平均增益为 +0.0600，验证期为 +0.0020 个 Rank IC 点。",
+        "区间包含零，不足以确认验证期有正向增益。",
+        "结合训练期的改善与验证期的衰减，可提示过拟合迹象，原因还需独立验证。"
+      ],
+      "risk_interpretation": "训练期的改善在验证期衰减，区间仍包含零。",
+      "next_step": "固定动量公式，换一个开发窗口检验增益能否复现。"
+    },
+    "test_window": "2020-06-01 至 2020-06-29",
+    "window_role": "validation",
+    "summary": "本轮检验加入动量因子后，两组在验证期的排名与收益表现。",
+    "findings": [
+      {
+        "metric": "cumulative_return",
+        "interpretation": "两组累计收益相同。",
+        "control": 0.01,
+        "experiment": 0.01
+      }
+    ],
+    "limitations": [
+      "验证期已用于开发，结论仅适用于本轮因子组合。"
+    ],
+    "evaluation_warnings": []
+  },
+  "reflection_evidence": {
+    "status": "diagnosed",
+    "evaluation_id": "sample-evaluation",
+    "diagnosis_id": "sample-diagnosis",
+    "periods": {
+      "train": {
+        "valid_days": 20,
+        "low_breadth_days": 0,
+        "unscorable_days": 0,
+        "mean_rank_ic_a": 0.0,
+        "mean_rank_ic_b": 0.06,
+        "mean_gain": 0.06
+      },
+      "validation": {
+        "valid_days": 20,
+        "low_breadth_days": 0,
+        "unscorable_days": 1,
+        "mean_rank_ic_a": 0.02,
+        "mean_rank_ic_b": 0.022,
+        "mean_gain": 0.002
+      }
+    },
+    "interval": {
+      "method": "moving_block_percentile",
+      "config": {
+        "seed": 42,
+        "confidence": 0.95,
+        "block_length": 10,
+        "draws": 2000
+      },
+      "valid_days": 20,
+      "mean_gain": 0.0019999999999999996,
+      "excluded_rows": {
+        "ineligible_day": 1
+      },
+      "run_lengths": [
+        10,
+        10
+      ],
+      "candidate_blocks": 2,
+      "completed_draws": 2000,
+      "lower": -0.008000000000000002,
+      "upper": 0.011999999999999999,
+      "reason": null
+    },
+    "thresholds": {
+      "min_valid_days": 20,
+      "min_shared_instruments": 5,
+      "positive_train_gain": 0.02,
+      "negligible_validation_gain": 0.005,
+      "large_gain_drop": 0.03,
+      "high_validation_gain": 0.08,
+      "high_cumulative_return": 0.5
+    },
+    "absolute_gain_change": 0.057999999999999996,
+    "triggers": [
+      "训练增益 0.0600 达到 0.02，验证增益 0.0020，降至接近零的范围（≤ 0.005）。两期相差 0.0580 个 Rank IC 点。"
+    ],
+    "gaps": [],
+    "conclusion": "训练期改善明显，验证期尚未确认有正向增益。",
+    "findings": [
+      "本轮组合的训练期平均增益为 +0.0600，验证期为 +0.0020 个 Rank IC 点。",
+      "区间包含零，不足以确认验证期有正向增益。",
+      "结合训练期的改善与验证期的衰减，可提示过拟合迹象，原因还需独立验证。"
+    ],
+    "interpretation": "训练期的改善在验证期衰减，区间仍包含零。",
+    "next_step": "固定动量公式，换一个开发窗口检验增益能否复现。"
+  },
+  "reflection": {
+    "evidence_summary": "来源评估 sample-evaluation，诊断 sample-diagnosis。训练期平均增益 +0.0600。验证期平均增益 +0.0020。验证期 95% 区间 [-0.0080, +0.0120]。训练期改善明显，验证期尚未确认有正向增益。",
+    "hypothesis_assessment": "训练期改善明显，验证期尚未确认有正向增益。",
+    "limitations": [
+      "验证期已用于开发，结论仅适用于本轮因子组合。"
+    ],
+    "proposed_improvements": [],
+    "proposed_next_hypothesis": "保持原公式，在另一个开发验证窗口复核：冻结动量公式，检验另一开发窗口中的平均排名增益能否稳定为正。",
+    "proposed_next_experiment_settings": "",
+    "next_factor_specifications": [
+      {
+        "factor_id": "momentum10",
+        "factor_name": "Momentum10",
+        "description": "Illustrative 10-period momentum",
+        "hypothesis": "验证动量增益",
+        "expression_type": "qlib",
+        "qlib_expression": "$close / Ref($close, 10) - 1",
+        "required_fields": [
+          "$close"
+        ],
+        "lookback_window": 10,
+        "frequency": "day",
+        "expected_direction": "positive",
+        "implementation_type": "QLIB_EXPRESSION"
+      }
+    ],
+    "evidence_field": "interval",
+    "validation_target": "冻结动量公式，检验另一开发窗口中的平均排名增益能否稳定为正。",
+    "decision": "RECHECK_WINDOW",
+    "rationale": "验证期增益区间包含零，尚无依据把训练期改善解释为稳定效果。"
+  }
+}

@@ -1,7 +1,9 @@
-import {lazy, Suspense, useEffect, useRef, useState} from 'react';
+import {lazy, Suspense, useEffect, useMemo, useRef, useState} from 'react';
 import {researchApi, type Execution, type ResearchArtifact, type ResearchEvent, type ResearchNode,
   type ResearchState} from './researchApi';
 import RegisteredStageView, {stageTitles, type RegisteredStage} from './RegisteredStageView';
+
+import {RollingStatus, type RollingCheck} from './RollingStatus';
 
 const PortfolioCurves = lazy(() => import('./PortfolioCurves'));
 
@@ -10,7 +12,7 @@ function registeredStage(capability: string) {
   return capability.startsWith('stage.') && Object.hasOwn(stageTitles, stage) ? stage as RegisteredStage : undefined;
 }
 
-export const statuses: Record<string, string> = {active: '进行中', archived: '已归档', queued: '排队中',
+export const statuses: Record<string, string> = {active: '进行中', stopped: '研究已停止', invalidated: '已失效', archived: '已归档', queued: '排队中',
   running: '执行中', completed: '已完成', failed: '失败', canceled: '已取消',
   approved: '已批准', rejected: '已拒绝', pending: '待审批', superseded: '已替换'};
 
@@ -80,6 +82,26 @@ function ArtifactInspector({id, value, onAnalyze}: {
       {!!value.integrity?.length && <DataView value={value.integrity} />}
     </div></details>
   </article>;
+}
+
+function workflowOrder(nodes: ResearchNode[]) {
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const visited = new Set<string>();
+  const ordered: ResearchNode[] = [];
+  function visit(node: ResearchNode) {
+    if (visited.has(node.id)) return;
+    visited.add(node.id);
+    for (const id of node.parent_node_ids) {
+      const parent = byId.get(id);
+      if (parent) visit(parent);
+    }
+    ordered.push(node);
+  }
+  // Creation time preserves the order of independent branches and retries.
+  // Parent links also work for older snapshots without creation timestamps.
+  const chronological = [...nodes].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''));
+  chronological.forEach(visit);
+  return ordered;
 }
 
 function layout(nodes: ResearchNode[]) {
@@ -158,13 +180,15 @@ export function ResearchCanvas({state, onAnalyze, mutate, busy}: {
   useEffect(() => {
     if (contentPane.current) contentPane.current.scrollTop = 0;
   }, [selectedId]);
-  const {session, nodes, artifacts, executions, proposals} = state;
+  const {session, artifacts, executions, proposals} = state;
+  const nodes = useMemo(() => workflowOrder(state.nodes), [state.nodes]);
   const node = nodes.find(item => item.id === selectedId);
   const execution = executions.find(item => item.id === node?.execution_id);
   const proposal = proposals.find(item => item.id === node?.proposal_id);
   const progress = execution?.progress;
   const outputs = artifacts.filter(item => node?.output_artifact_ids.includes(item.id));
   const stage = node ? registeredStage(node.capability_id) : undefined;
+  const rolling = stage === 'evaluation' ? (outputs[0]?.content.metadata as {walk_forward?: RollingCheck})?.walk_forward : undefined;
   const executing = node?.status === 'queued' || node?.status === 'running';
   const retryable = node?.status === 'failed' || node?.status === 'canceled';
   return <>
@@ -207,6 +231,8 @@ export function ResearchCanvas({state, onAnalyze, mutate, busy}: {
       {executing && <div className="v2-progress"><p>{progress?.message || (node.status === 'queued' ? '等待执行资源' : '正在执行研究操作')}
         {progress?.group && ` · ${progress.group}`}</p>
         {!!progress?.total && <progress value={progress.current} max={progress.total} aria-label="训练进度" />}</div>}
+      {rolling && <RollingStatus check={rolling} busy={busy} onAction={session.status === 'active' ?
+        command => mutate(() => researchApi.rolling(session.id, outputs[0].id, rolling.attempt, command)) : undefined}/>}
       {stage && <RegisteredStageView key={node.id} stage={stage} state={state} node={node} execution={execution}
         proposal={proposal} result={outputs[0]} onStop={() => researchApi.cancel(session.id, execution.id)} />}
       {!stage && outputs.length > 0 && <div className="v2-output-list">

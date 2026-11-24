@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .contracts import ResearchError
+from .report_evidence import risk_evidence
 
 
 def now():
@@ -38,6 +39,13 @@ class Records:
             query += ' LIMIT ? OFFSET ?'
             args += (limit, offset)
         return [json.loads(row[0]) for row in self.conn.execute(query, args)]
+
+    def rolling_ids(self, *statuses):
+        placeholders = ','.join('?' for _ in statuses)
+        return [row[0] for row in self.conn.execute(
+            "SELECT id FROM records WHERE session_id=? AND kind='artifact' AND "
+            f"json_extract(body,'$.content.metadata.walk_forward.status') IN ({placeholders})",
+            (self.session_id, *statuses))]
 
     def recent(self, kind, limit):
         rows = self.conn.execute(
@@ -99,7 +107,23 @@ class Records:
         ).fetchone()[0]
 
 
-def public_artifact(artifact):
+def public_artifact(artifact, records=None):
+    if artifact['type'] == 'StageReport' and not artifact['content'].get('risk_evidence'):
+        # Upgrade the read view of historical reports without changing their stored records.
+        report = artifact['content']
+        check = report.get('basic_check')
+        source = report.get('evaluation_id')
+        if (not check and source and records and report.get('window_role') == 'validation'
+                and source in artifact.get('input_artifact_ids', [])):
+            try:
+                evaluation = records.get('artifact', source)
+            except ResearchError as error:
+                if error.code != 'NOT_FOUND':
+                    raise
+            else:
+                if evaluation['type'] == 'StageEvaluation':
+                    check = evaluation['content'].get('metadata', {}).get('basic_check')
+        artifact = {**artifact, 'content': {**report, 'risk_evidence': risk_evidence(source, check, report.get('diagnosis'))}}
     return {**{key: value for key, value in artifact.items() if key != 'files'},
             'integrity': [{'name': Path(item['path']).name, 'size': item['size'], 'sha256': item['sha256']}
                           for item in artifact['files']]}
@@ -151,7 +175,7 @@ class SessionStore:
                     'proposal_history': [{**item, 'status': 'revised'} for item in revised],
                     'evidence': records.items('evidence'),
                     'agent_error': latest_turns[0].get('error') if latest_turns else None,
-                    'artifacts': [public_artifact(item) for item in records.items('artifact')],
+                    'artifacts': [public_artifact(item, records) for item in records.items('artifact')],
                     'activity': [json.loads(row[0]) for row in reversed(records.conn.execute(
                         "SELECT payload FROM events WHERE session_id=? AND type='agent.activity' ORDER BY seq DESC LIMIT 25",
                         (session_id,),

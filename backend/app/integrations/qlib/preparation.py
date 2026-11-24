@@ -18,7 +18,7 @@ ALIASES = {"open":"$open", "high":"$high", "low":"$low", "close":"$close", "volu
 INSTRUMENT_ALIASES = {"期货池列表", "期货池", "期货合约池", "期货合约池列表", "期货合约池成分", "期货合约池成分列表", "期货合约列表", "合约列表", "股票池列表", "股票池", "标的列表", "股票列表", "证券列表", "股票池成分", "股票池成分列表", "instruments", "instrument list", "stock universe", "universe"}
 CALENDAR_ALIASES = {"交易日历", "交易日", "交易日期", "trading calendar", "trading days", "calendar"}
 INSTRUMENT_CALENDAR_ALIASES = {"股票池与交易日历", "股票池和交易日历", "股票池及交易日历", "标的列表与交易日历", "标的和交易日历", "股票池与交易日", "股票池和交易日", "universe and trading calendar"}
-LABEL_ALIASES = {"未来收益标签", "未来收益率标签", "前瞻收益标签", "未来收益", "预测目标", "收益标签", "future return label", "forward return label"}
+LABEL_ALIASES = {"未来收益标签", "未来1日收益标签", "未来收益率标签", "前瞻收益标签", "未来收益", "预测目标", "收益标签", "future return label", "forward return label"}
 LABEL_EXPRESSION = "Ref($close, -2)/Ref($close, -1)-1"
 
 def missing_stock_feature_files(feature_root, instruments, fields):

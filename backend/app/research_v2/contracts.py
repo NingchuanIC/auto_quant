@@ -71,7 +71,7 @@ class ProposalDraft(ProposalDetails):
 
 class StageProposalDraft(ProposalDetails):
     capability_id: Literal['stage.hypothesis', 'stage.preparation', 'stage.experiment', 'stage.evaluation',
-                           'stage.report', 'stage.reflection', 'stage.iteration']
+                           'stage.diagnosis', 'stage.report', 'stage.reflection', 'stage.iteration']
 
 
 class StageDecision(Contract):

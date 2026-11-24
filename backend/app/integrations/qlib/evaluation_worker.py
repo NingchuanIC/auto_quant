@@ -15,7 +15,59 @@ def safe(value):
     except (TypeError, ValueError): return None
 
 
-def future_simulation(payload, tracking, charts):
+def check_signal_window(pred, label, window):
+    if not pred.index.sort_values().equals(label.index.sort_values()):
+        raise ValueError('预测和标签的日期或标的不一致')
+    dates = pred.index.get_level_values('datetime')
+    if (dates.empty or str(dates.min().date()) < window['start']
+            or str(dates.max().date()) > window['end']):
+        raise ValueError('预测或标签超出评估区间')
+
+
+def development_coverage(signals, window):
+    """Identify uncomparable in-window observations. Invalid contracts still fail."""
+    import numpy as np
+    dates, indices = [], []
+    issues = []
+    for pred, label in signals.values():
+        for frame in (pred, label):
+            if set(frame.index.names) != {'datetime', 'instrument'} or not frame.index.is_unique:
+                raise ValueError('预测和标签必须使用唯一的交易日、标的索引')
+            days = frame.index.get_level_values('datetime')
+            if days.hasnans:
+                raise ValueError('预测或标签包含无效日期')
+            if len(days):
+                dates.extend([days.min().date().isoformat(), days.max().date().isoformat()])
+        index = pred.index.sort_values()
+        indices.append(index)
+        if not index.equals(label.index.sort_values()):
+            issues.append('预测和标签的日期或标的不一致')
+        if pred.empty or not np.isfinite(pred.iloc[:, 0]).all():
+            issues.append('预测缺失或包含非有限值')
+        if label.empty or not np.isfinite(label.iloc[:, 0]).any():
+            issues.append('缺少可用收益标签')
+    if not dates or min(dates) < window['start'] or max(dates) > window['end']:
+        raise ValueError('缺少区间内日期，或预测、标签超出批准的评估区间')
+    if not indices[0].equals(indices[1]):
+        issues.append('两组预测的日期或标的不一致')
+    if issues:
+        return {'split': 'validation', 'start': min(dates), 'end': max(dates)}, '本轮无法公平回测：' + '；'.join(dict.fromkeys(issues))
+    return None
+
+
+def finish_evaluation(payload, charts, groups, series, benchmark, config):
+    window = payload['window']
+    dates = [row['date'] for rows in series.values() for row in rows]
+    start, end = min(dates), max(dates)
+    if not window['start'] <= start <= end <= window['end']:
+        raise ValueError('评估曲线超出批准的区间')
+    path = charts / f"{payload['iteration_id']}.json"
+    path.write_text(json.dumps(series, ensure_ascii=False, allow_nan=False), encoding='utf-8')
+    emit('result', groups=groups, benchmark=benchmark, config=config, series_file=str(path),
+         evaluation_window={'split': window['split'], 'start': start, 'end': end})
+
+
+def future_simulation(payload, tracking, charts, signals):
     """Research-only equal-weight forward-return study, not a futures backtest."""
     import numpy as np
     import pandas as pd
@@ -26,8 +78,10 @@ def future_simulation(payload, tracking, charts):
         emit('progress', group=name, message='正在计算期货信号和研究性收益模拟')
         with R.start(experiment_id=group['experiment_id'], recorder_id=group['recorder_id'], resume=True):
             recorder = R.get_recorder()
-            pred = recorder.load_object('pred.pkl').iloc[:, 0].rename('pred')
-            label = recorder.load_object('label.pkl').iloc[:, 0].rename('label')
+            pred, label = signals[name] if signals else (recorder.load_object('pred.pkl'), recorder.load_object('label.pkl'))
+            pred = pred.iloc[:, 0].rename('pred')
+            label = label.iloc[:, 0].rename('label')
+            check_signal_window(pred, label, payload['window'])
             if pred.empty or pred.isna().any(): raise ValueError(f'{name} 的预测为空或包含缺失值')
             index = pred.index.sort_values()
             if common is None: common = index
@@ -42,7 +96,7 @@ def future_simulation(payload, tracking, charts):
                 top = part.sort_values('pred', ascending=False).head(max(1, int(np.ceil(len(part) * .2))))
                 daily.append((date, top.label.mean()))
             returns = pd.Series({date: value for date, value in daily}, dtype=float).dropna()
-            if returns.empty: raise ValueError('期货测试区间没有可计算的前瞻收益')
+            if returns.empty: raise ValueError('期货评估区间没有可计算的前瞻收益')
             nav = (1 + returns).cumprod()
             dd = nav / nav.cummax().clip(lower=1.0) - 1
             sd = returns.std()
@@ -58,9 +112,7 @@ def future_simulation(payload, tracking, charts):
                              'relative_return': None, 'drawdown': safe(dd.loc[date]), 'daily_return': safe(returns.loc[date]), 'turnover': None}
                             for date in returns.index]
             groups.append({'group': name, 'metrics': metrics, 'recorder_id': group['recorder_id'], 'experiment_id': group['experiment_id'], 'artifacts': []})
-    path = charts / f"{payload['iteration_id']}.json"
-    path.write_text(json.dumps(series, ensure_ascii=False, allow_nan=False), encoding='utf-8')
-    emit('result', groups=groups, benchmark='无', config={'type': 'future_signal_research', 'top_fraction': .2}, series_file=str(path))
+    finish_evaluation(payload, charts, groups, series, '无', {'type': 'future_signal_research', 'top_fraction': .2})
 
 def main():
     payload=json.loads(sys.stdin.readline())
@@ -83,22 +135,39 @@ def main():
     is_future = settings.get('asset_type', 'stock') == 'future'
     data_dir = FUTURE_DATA_ROOT / 'qlib_cn' if is_future else DATA_DIR
     qlib.init(provider_uri=str(data_dir), region='cn', kernels=1, feature_provider=feature_provider_config(FUTURE_FEATURE_ROOT if is_future else FEATURE_ROOT), exp_manager={'class':'MLflowExpManager','module_path':'qlib.workflow.expm','kwargs':{'uri':tracking.as_uri(),'default_exp_name':'research'}})
+    signals = {}
+    if payload.get('paired_development_check') and payload['window']['split'] == 'validation':
+        for group in payload['groups']:
+            source = R.get_recorder(experiment_id=group['experiment_id'], recorder_id=group['recorder_id'])
+            signals[group['group']] = (source.load_object('pred.pkl'), source.load_object('label.pkl'))
+        coverage = development_coverage(signals, payload['window'])
+        if coverage:
+            observed, reason = coverage
+            # Save coverage and a missing return, never a fabricated zero-return curve.
+            path = charts / f"{iteration_id}.json"
+            path.write_text(json.dumps({name: [] for name in signals}), encoding='utf-8')
+            groups = [{**group, 'metrics': {'cumulative_return': None}, 'artifacts': []} for group in payload['groups']]
+            emit('result', groups=groups, evaluation_window=observed, coverage_issue=reason,
+                 series_file=str(path), config={}, benchmark='无')
+            return
     if is_future:
-        future_simulation(payload, tracking, charts)
+        future_simulation(payload, tracking, charts, signals)
         return
     if payload.get('isolate_recorder'):
         isolated = []
         for group in payload['groups']:
-            source = R.get_recorder(experiment_id=group['experiment_id'], recorder_id=group['recorder_id'])
-            pred = source.load_object('pred.pkl')
-            label = source.load_object('label.pkl')
+            if signals:
+                pred, label = signals[group['group']]
+            else:
+                source = R.get_recorder(experiment_id=group['experiment_id'], recorder_id=group['recorder_id'])
+                pred, label = source.load_object('pred.pkl'), source.load_object('label.pkl')
             with R.start(experiment_name=f'analysis-{run_id}'):
                 recorder = R.get_recorder()
                 recorder.save_objects(**{'pred.pkl': pred, 'label.pkl': label})
                 isolated.append({**group, 'experiment_id': recorder.experiment_id, 'recorder_id': recorder.id})
         payload['groups'] = isolated
     benchmark='SH000905' if settings['market']=='csi500' else 'SH000300'
-    config={'strategy':{'class':'TopkDropoutStrategy','module_path':'qlib.contrib.strategy.signal_strategy','kwargs':{'signal':'<PRED>','topk':50,'n_drop':5}},'executor':{'class':'SimulatorExecutor','module_path':'qlib.backtest.executor','kwargs':{'time_per_step':'day','generate_portfolio_metrics':True}},'backtest':{'start_time':settings['test_start'],'end_time':settings['test_end'],'account':100000000,'benchmark':benchmark,'exchange_kwargs':{'freq':'day','limit_threshold':0.095,'deal_price':'close','open_cost':0.0005,'close_cost':0.0015,'min_cost':5}}}
+    config={'strategy':{'class':'TopkDropoutStrategy','module_path':'qlib.contrib.strategy.signal_strategy','kwargs':{'signal':'<PRED>','topk':50,'n_drop':5}},'executor':{'class':'SimulatorExecutor','module_path':'qlib.backtest.executor','kwargs':{'time_per_step':'day','generate_portfolio_metrics':True}},'backtest':{'start_time':payload['window']['start'],'end_time':payload['window']['end'],'account':100000000,'benchmark':benchmark,'exchange_kwargs':{'freq':'day','limit_threshold':0.095,'deal_price':'close','open_cost':0.0005,'close_cost':0.0015,'min_cost':5}}}
     groups=[]; series={}; common_codes=None; common_index=None
     for group in payload['groups']:
         group_name=group['group']
@@ -106,6 +175,7 @@ def main():
         with R.start(experiment_id=group['experiment_id'],recorder_id=group['recorder_id'],resume=True):
             recorder=R.get_recorder()
             pred=recorder.load_object('pred.pkl')
+            check_signal_window(pred, recorder.load_object('label.pkl'), payload['window'])
             if pred.empty or pred.iloc[:, 0].isna().any(): raise ValueError(f'{group_name} 的预测为空或包含缺失值')
             index=pred.index.sort_values()
             if common_index is None: common_index=index
@@ -140,9 +210,7 @@ def main():
             series[group_name]=records
             groups.append({'group':group_name,'metrics':metrics,'recorder_id':group['recorder_id'],'experiment_id':group['experiment_id'],'artifacts':['sig_analysis/ic.pkl','sig_analysis/ric.pkl','portfolio_analysis/report_normal_1day.pkl','portfolio_analysis/port_analysis_1day.pkl']})
             emit('progress',group=group_name,message='回测完成')
-    path=charts / f'{iteration_id}.json'
-    path.write_text(json.dumps(series,ensure_ascii=False,allow_nan=False),encoding='utf-8')
-    emit('result',groups=groups,benchmark=benchmark,config=config,series_file=str(path))
+    finish_evaluation(payload, charts, groups, series, benchmark, config)
 
 if __name__ == '__main__':
     try: main()

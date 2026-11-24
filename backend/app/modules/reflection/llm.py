@@ -1,6 +1,7 @@
 import ast
 import json
 import re
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
@@ -91,6 +92,21 @@ class Observation(Contract):
     hypothesis_assessment: str = Field(min_length=1)
 
 
+class RiskDecision(Observation):
+    decision: Literal['END', 'RECHECK_WINDOW', 'NEW_FACTOR']
+    rationale: str = Field(min_length=1)
+    evidence_field: Literal['periods', 'interval', 'triggers', 'gaps', 'status']
+    validation_target: str = ''
+
+    @model_validator(mode='after')
+    def check_evidence(self, info: ValidationInfo):
+        if not info.context['risk_evidence'].get(self.evidence_field) or not self.rationale.strip():
+            raise ValueError('决定须引用报告中已有的证据并说明理由')
+        if (self.decision != 'END') != bool(self.validation_target.strip()):
+            raise ValueError('继续研究须说明下一轮待检验的问题，结束时留空')
+        return self
+
+
 class Proposal(Contract):
     original_factor_id: str = Field(min_length=1)
     factor_prompt: FactorPrompt
@@ -117,8 +133,15 @@ class LLMReflection(ReflectionModule):
                               '比较实际提供的指标，说明支持或不支持假设的观察及数据局限。'
                               '不要推断未提供的结果、因果或提出新方案。仅返回 JSON：'
                               '{"hypothesis_assessment":"基于结果的观察与验证结论"}。')
+        if 'analysis_report' in input_data.evaluation.metadata:
+            observation_system += '依据 analysis_report 的发现与结论边界进行反思；基础检查或诊断证据不足时须明确缺口。'
+        diagnosis = input_data.evaluation.metadata.get('overfitting_diagnosis')
+        if diagnosis:
+            observation_system += '结合本轮 overfitting_diagnosis 的区间结论、证据边界和因子组合范围进行反思。'
         if input_data.experiment_settings.get('asset_type') == 'future':
             observation_system += '这是期货信号收益研究性模拟，不是实际交易回测；不得声称已考虑成本、换月、保证金或实盘可交易性。'
+        report = input_data.evaluation.metadata.get('analysis_report') or {}
+        risk = report.get('risk_evidence')
         async def ask(system, payload, schema):
             for attempt in range(3):
                 request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name='reflection',
@@ -126,7 +149,7 @@ class LLMReflection(ReflectionModule):
                                      user_prompt=json.dumps(payload, ensure_ascii=False), temperature=0.2)
                 response = await self.gateway.generate(request)
                 try:
-                    result = schema.model_validate(response.response, context={'asset_type': input_data.experiment_settings.get('asset_type', 'stock')})
+                    result = schema.model_validate(response.response, context={'asset_type': input_data.experiment_settings.get('asset_type', 'stock'), 'risk_evidence': risk})
                     explanation = getattr(result, 'hypothesis_assessment', None) or getattr(result, 'rationale', '')
                     if CROSS_ROUND_COMPARISON.search(explanation):
                         raise ValueError('未提供跨轮对照结果')
@@ -134,7 +157,40 @@ class LLMReflection(ReflectionModule):
                 except (ValidationError, ValueError):
                     if attempt == 2: raise DeepSeekError('DeepSeek 多次返回的研究分析格式无效，请重试') from None
                     system += '\n上次输出格式错误或声称了没有提供证据的跨轮比较；仅使用本轮实验组与基础对照组数据。'
-        observation = await ask(observation_system, evidence, Observation)
+        decision = None
+        evidence_summary = ''
+        if risk is not None:
+            instruction = ('你是本轮研究反思负责人。根据 analysis_report.risk_evidence、两组回测指标和报告边界做决定。'
+                           '区间包含零时保留验证期正向增益尚未确认的结论。收益触发与排名证据分开解释。'
+                           '返回 JSON：hypothesis_assessment、decision、rationale、evidence_field、validation_target。'
+                           'decision 三选一：END 结束研究；RECHECK_WINDOW 在不同开发窗口保持整组公式复核；'
+                           'NEW_FACTOR 提出具体的局部新因子假设。rationale 说明所引证据如何支持决定。'
+                           'evidence_field 选择实际有值的 periods、interval、triggers、gaps 或 status。'
+                           '继续时 validation_target 明确下一轮要验证什么，结束时留空。数值用报告原值。')
+            decision = await ask(instruction, evidence, RiskDecision)
+            observation = decision
+            evidence_summary = f"来源评估 {risk['evaluation_id']}"
+            if risk['diagnosis_id']:
+                evidence_summary += f"，诊断 {risk['diagnosis_id']}"
+            for split, label in [('train', '训练期'), ('validation', '验证期')]:
+                gain = (risk['periods'].get(split) or {}).get('mean_gain')
+                if gain is not None:
+                    evidence_summary += f'。{label}平均增益 {gain:+.4f}'
+            ci = risk['interval']
+            if ci and ci['lower'] is not None and ci['upper'] is not None:
+                evidence_summary += f"。验证期 {ci['config']['confidence']:.0%} 区间 [{ci['lower']:+.4f}, {ci['upper']:+.4f}]"
+            if risk['conclusion']:
+                evidence_summary += '。' + risk['conclusion']
+            if decision.decision != 'NEW_FACTOR':
+                recheck = decision.decision == 'RECHECK_WINDOW'
+                return ReflectionOutput(
+                    evidence_summary=evidence_summary, hypothesis_assessment=decision.hypothesis_assessment,
+                    decision=decision.decision, rationale=decision.rationale, evidence_field=decision.evidence_field,
+                    validation_target=decision.validation_target,
+                    proposed_next_hypothesis=('保持原公式，在另一个开发验证窗口复核：' + decision.validation_target) if recheck else '',
+                    next_factor_specifications=input_data.factors if recheck else [], limitations=[], proposed_improvements=[])
+        else:
+            observation = await ask(observation_system, evidence, Observation)
         factors = {f.factor_id: f for f in input_data.factors if f.qlib_expression}
         if not factors: raise DeepSeekError('缺少本轮可执行的新因子，无法提出局部改进')
         # Only the actual factor fields are included. No feature catalog or experiment settings.
@@ -146,6 +202,11 @@ class LLMReflection(ReflectionModule):
                                for f in factors.values()],
                    'hypothesis_assessment': observation.hypothesis_assessment,
                    'groups': input_data.evaluation.groups}
+        if decision:
+            payload.update(risk_evidence=risk, validation_target=decision.validation_target, decision_reason=decision.rationale)
+        if diagnosis:
+            payload['diagnosis_reference'] = {'artifact_id': diagnosis['artifact_id'], 'findings': diagnosis['findings'],
+                                              'next_step': diagnosis['next_step']}
         system = ('你是量化因子研究助手。结合本轮验证观察与实验结果，在所给新因子中选择一个做局部改进，'
                   'control 是不含本轮新增因子的对照组，experiment 是在相同对照因子上加入当前新因子的实验组；两组不是当前参数与旧参数的对比。'
                   '没有给出上一轮结果，不得声称不同轮次、不同窗口或不同版本之间已有表现差异，也不能把对照组标为旧因子。'
@@ -174,9 +235,11 @@ class LLMReflection(ReflectionModule):
                                                'qlib_expression': candidate.qlib_expression,
                                                'required_fields': candidate.required_fields})
         return ReflectionOutput(
-            evidence_summary='', hypothesis_assessment=observation.hypothesis_assessment,
+            evidence_summary=evidence_summary, hypothesis_assessment=observation.hypothesis_assessment,
             limitations=[], proposed_improvements=[],
             proposed_next_hypothesis=f'新因子名称：{candidate.factor_name}\n新因子详细要求：{candidate.description}\nQlib表达式：{candidate.qlib_expression}\n所需注册Feature：{", ".join(candidate.required_fields)}',
             proposed_next_experiment_settings='', next_factor_specifications=[next_factor],
-            decision='REVIEW', rationale=proposal.rationale,
+            decision='NEW_FACTOR' if decision else 'REVIEW', evidence_field=decision.evidence_field if decision else '',
+            validation_target=decision.validation_target if decision else '',
+            rationale=(decision.rationale + ' ' + proposal.rationale) if decision else proposal.rationale,
         )

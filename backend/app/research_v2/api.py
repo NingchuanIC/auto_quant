@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.core.config import ARTIFACT_ROOT
+from .rank_ic_artifact import read_daily_rank_ic
 
 from .contracts import CreateSession, Decision, EditProposal, Message, ResearchError
 from .runtime import file_record
@@ -87,6 +88,22 @@ def router_for(runtime_for, stream_allowed):
             return [{'sequence': seq, 'type': kind, 'timestamp': timestamp, 'payload': json.loads(payload)}
                     for seq, kind, timestamp, payload in reversed(rows.fetchall())]
 
+    @api.post('/{session_id}/artifacts/{artifact_id}/rolling/{command}')
+    async def rolling(request: Request, session_id: str, artifact_id: str, command: Literal['cancel', 'retry'],
+                      attempt: int = Query(ge=1)):
+        return runtime_for(request).rolling.request(session_id, artifact_id, attempt, command)
+
+    @api.get('/{session_id}/artifacts/{artifact_id}/daily-rank-ic')
+    async def daily_rank_ic(request: Request, session_id: str, artifact_id: str):
+        with runtime_for(request).store.transaction(session_id, write=False) as records:
+            artifact = records.get('artifact', artifact_id)
+            if artifact['type'] == 'StageEvaluation':
+                source_id = artifact.get('metadata', {}).get('stage_lineage', {}).get('experiment')
+                if not source_id:
+                    return {'status': 'unavailable', 'reason': 'missing_experiment_lineage'}
+                artifact = records.get('artifact', source_id)
+        return read_daily_rank_ic(artifact)
+
     @api.get('/{session_id}/artifacts/{artifact_id}/series')
     async def series(request: Request, session_id: str, artifact_id: str):
         with runtime_for(request).store.transaction(session_id, write=False) as records:
@@ -116,7 +133,8 @@ def router_for(runtime_for, stream_allowed):
 
     @api.get('/{session_id}/artifacts/{artifact_id}')
     async def artifact(request: Request, session_id: str, artifact_id: str):
-        return public_artifact(get_record(request, session_id, 'artifact', artifact_id))
+        with runtime_for(request).store.transaction(session_id, write=False) as records:
+            return public_artifact(records.get('artifact', artifact_id), records)
 
     @api.post('/{session_id}/artifacts/{artifact_id}/factors/{factor_id}', status_code=201)
     async def save_factor(request: Request, session_id: str, artifact_id: str, factor_id: str):

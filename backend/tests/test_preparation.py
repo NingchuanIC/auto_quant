@@ -62,6 +62,13 @@ def test_dates_must_not_overlap():
     with pytest.raises(ValidationError):
         PreparationSettings(train_end='2016-01-01', valid_start='2015-01-01')
 
+def test_one_day_label_name_from_workbench_hypothesis():
+    name = '未来1日收益标签'
+    assert label_uses_default(name, '从t+1收盘价至t+2收盘价的单日收益，用于验证股票收益排序；系统当前仅支持该标签口径。')
+    assert label_uses_default(name + '(t+1收盘至t+2收盘)', '由收盘价派生')
+    assert not label_uses_default(name, '从t日收盘至t+1收盘的收益')
+    assert not label_uses_default('未来5日收益标签', '由收盘价派生')
+
 def test_data_names_are_not_guessed():
     assert canonical('收盘价') == '$close'
     assert canonical('财务数据') == '财务数据'
