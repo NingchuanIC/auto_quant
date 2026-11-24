@@ -14,3 +14,12 @@
 
 .research-flow-shell { grid-area: flow; min-width: 0; }
 .research-flow-shell > button { margin: 4px var(--workspace-pad) 8px; }
+.assessment-trends {margin:18px 0;color:#233d4c}
+.trend-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}
+.trend-grid figure {margin:0;padding:14px;border:1px solid #d5e4e7;border-radius:12px;background:linear-gradient(150deg,#f1f8f7,#fff 75%);min-width:0}
+.trend-grid figcaption {font-size:16px;font-weight:650}
+.trend-plot {overflow-x:auto}
+.trend-plot svg {display:block;min-width:100%;height:175px}
+.trend-plot text {font:11px system-ui;fill:#4a6271}
+.trend-legend {display:flex;gap:18px;margin-bottom:8px;font-size:13px;font-weight:600}
+.assessment-trends>small {display:block;margin-top:8px;color:#516775}

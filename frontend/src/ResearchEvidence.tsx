@@ -1,3 +1,4 @@
+import {EvaluationTrends} from './EvaluationTrends';
 import {useState} from 'react';
 import {Button, Modal} from 'antd';
 import type {ResearchState} from './researchApi';
@@ -50,6 +51,7 @@ export function ResearchComparison({state,onInspect}: {state: ResearchState; onI
       {missing.length > 0 && <p>{missing.map(roundName).join('、')}：尚无评估产物。</p>}
       {state.session.workflow_demo ? results.map(r => <div key={r.artifact.id}><h4>{roundName(r.round)} · 模拟数据</h4>
         <WorkflowDemoArtifact artifact={r.artifact}/></div>) : base && <>
+        <EvaluationTrends records={results}/>
         {results.length > 1 && <label>比较基准 <select value={base.artifact.id} onChange={e => setReference(e.target.value)}>
           {results.map(r => <option key={r.artifact.id} value={r.artifact.id}>{label(r)}</option>)}</select></label>}
         <div className="evidence-scroll" tabIndex={0}><table><caption>各次评估的实验组结果与相对基准的变化</caption>
