@@ -11,7 +11,16 @@ class DeepSeekProvider:
         self._transport = transport
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
-        body = {"model": request.model, "messages": [{"role": "system", "content": request.system_prompt}, {"role": "user", "content": request.user_prompt}], "response_format": {"type": "json_object"}, "thinking": {"type": "enabled"}, "reasoning_effort": "high", "max_tokens": 60000, "stream": False}
+        system_prompt = request.system_prompt
+        # DeepSeek requires an explicit JSON mention in the messages for json_object mode.
+        if "json" not in system_prompt.lower() and "json" not in request.user_prompt.lower():
+            system_prompt += "\n请返回 JSON 对象。"
+        body = {
+            "model": request.model,
+            "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": request.user_prompt}],
+            "response_format": {"type": "json_object"}, "thinking": {"type": "enabled"},
+            "reasoning_effort": "high", "max_tokens": 60000, "stream": False,
+        }
         try:
             async with httpx.AsyncClient(timeout=360, transport=self._transport, trust_env=True) as client:
                 for attempt in range(3):
