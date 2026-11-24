@@ -30,6 +30,7 @@ from .contracts import (
     PortfolioResult, PredictionSet, RegimeInput, RegimeResult, Report, ReportInput, ResearchError, RobustnessResult,
     SavedFactor, SignalResult, TrainInput, ValidatedFactor, Window,
 )
+from .iteration_summary import IterationSummary
 
 SKILLS = (
     'research-methodology', 'factor-research', 'experiment-design',
@@ -154,6 +155,7 @@ class Capability:
     prepare_parameters: Callable | None = None
     approval_check: Callable | None = None
     stage: dict | None = None
+    iteration_update: Callable[[Contract], IterationSummary] | None = None
 
     def describe(self):
         return {**(self.stage or {}),

@@ -7,21 +7,26 @@
 .evidence-scroll { overflow-x: auto; margin-block: 12px; }
 .evidence-scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .evidence-scroll caption { text-align: left; padding-bottom: 8px; font-weight: 600; }
-.evidence-scroll th, .evidence-scroll td { padding: 8px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--line,#ddd); }
-.evidence-scroll thead th { white-space: nowrap; background: var(--panel,#fafafa); }
+.evidence-scroll th, .evidence-scroll td { padding: 8px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--aq-line); }
+.evidence-scroll thead th { white-space: nowrap; background: var(--aq-paper); }
 .evidence-scroll small { display: block; max-width: 28ch; overflow-wrap: anywhere; margin-top: 4px; }
 .evidence-scroll pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 42ch; }
 
-.research-flow-shell { grid-area: flow; min-width: 0; }
-.research-flow-shell > button { margin: 4px var(--workspace-pad) 8px; }
-.assessment-trends {margin:18px 0;color:#233d4c}
-.trend-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}
-.trend-grid figure {margin:0;padding:14px;border:1px solid #d5e4e7;border-radius:12px;background:linear-gradient(150deg,#f1f8f7,#fff 75%);min-width:0}
-.trend-grid figcaption {font-size:16px;font-weight:650}
-.trend-plot {overflow-x:auto}
-.trend-plot svg {display:block;min-width:100%;height:175px}
-.trend-plot text {font:11px system-ui;fill:#4a6271}
-.trend-legend {display:flex;gap:18px;margin-bottom:8px;font-size:13px;font-weight:600}
-.assessment-trends>small {display:block;margin-top:8px;color:#516775}
-
-.trend-picker{display:flex;align-items:center;gap:10px;font-weight:600;margin:0 0 12px}.trend-picker select{border:1px solid #bdd2d2;border-radius:6px;padding:5px 10px;color:#174c49;background:white}.trend-plot svg{height:auto;max-height:245px}
+.iteration-summary p { color: var(--aq-quiet); }
+.iteration-summary-table th[scope="row"] { white-space: nowrap; }
+.iteration-assessment { width: 55%; min-width: 12ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.iteration-evidence-details { padding: 10px 12px; border: 1px solid var(--aq-line); border-radius: 8px; }
+.iteration-evidence-details > summary { color: var(--aq-strong); font-weight: 650; }
+.iteration-evidence-details > label { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.iteration-evidence-details > label select { min-width: 0; }
+.assessment-trends { margin-block: 14px; padding: 12px; border: 1px solid var(--aq-line); border-radius: 8px; background: var(--aq-paper); }
+.assessment-trends > small { display: block; margin-top: 8px; color: var(--aq-quiet); }
+.trend-picker { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 650; }
+.trend-picker select { border: 1px solid var(--aq-line); border-radius: 6px; color: var(--aq-ink); background: var(--aq-panel); }
+.trend-plot { overflow-x: auto; }
+.trend-plot svg { display: block; min-width: 100%; }
+.trend-plot text { font: 12px system-ui; fill: var(--aq-quiet); }
+.trend-guide line { stroke: var(--aq-line); stroke-dasharray: 3 4; }
+.trend-scope line { stroke: var(--aq-quiet); stroke-dasharray: 2 4; }
+.trend-line { stroke: var(--aq-accent); stroke-width: 2; }
+.trend-point { fill: var(--aq-accent); }

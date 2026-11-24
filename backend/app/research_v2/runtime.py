@@ -31,7 +31,7 @@ CODE_FILES = (
     *sorted(Path(__file__).with_name('stages').rglob('stage.json')),
     Path(__file__), Path(__file__).with_name('capabilities.py'), Path(__file__).with_name('analysis_worker.py'),
     Path(__file__).with_name('registered_stages.py'), Path(__file__).with_name('report.py'),
-    Path(__file__).with_name('measurement_statistics.py'),
+    Path(__file__).with_name('measurement_statistics.py'), Path(__file__).with_name('iteration_summary.py'),
     *(Path(__file__).with_name(name) for name in ('walk_forward.py', 'rolling_training.py', 'basic_check.py')),
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'train_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'evaluation_worker.py',
@@ -505,6 +505,8 @@ class ResearchRuntime:
                 execution = records.get('execution', execution_id)
                 if execution['status'] != 'running':
                     return
+                if result.error is None and capability.iteration_update is not None:
+                    records.update_iteration_summary(action.metadata['iteration'], capability.iteration_update(output))
                 self._terminal(records, execution, 'failed' if result.error else 'completed',
                                artifact=artifact, evidence=evidence, error=result.error, observe=not closeout)
                 if closeout:

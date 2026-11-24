@@ -35,6 +35,12 @@ export type ResearchConclusion = {
   validation?: {measurement_check: {comparisons: (MeasurementEstimate & {evidence_id: string})[]} | null;
     criterion_check?: CriterionCheck | null};
 };
+export type IterationSummary = {
+  rank_ic: number | null;
+  cumulative_return: number | null;
+  max_drawdown: number | null;
+  assessment: string | null;
+};
 export type ResearchSession = {
   activity_status?: ActivityStatus; latest_stage_title?: string | null;
   id: string; title: string | null; market: AssetType; status: 'active' | 'archived' | 'stopped';
@@ -42,6 +48,7 @@ export type ResearchSession = {
   brief: string | null; active_turn: string | null; updated_at: string; holdout_start: string | null;
   approval_mode?: ApprovalMode; maximum_iterations?: number | null; research_preferences?: string;
   workflow_demo?: WorkflowDemo | null;
+  iteration_summaries?: Record<string, IterationSummary>;
   conclusion?: ResearchConclusion | null;
   plan: {summary: string; next_question: string; open_questions: string[]} | null;
 };
@@ -62,6 +69,7 @@ export type ResearchNode = {
 export type ResearchArtifact = {
   id: string; type: string; version: number; schema_version: number; node_id: string;
   evidence_ids: string[]; metadata: Data; content: Data;
+  quality?: 'verified' | 'failed' | 'synthetic';
   provenance?: Data; integrity?: {name: string; size: number; sha256: string}[];
 };
 export type Execution = {

@@ -7,6 +7,6 @@
   "skill": "research-methodology",
   "requires_model": false,
   "order": 9,
-  "review": "核对下一轮假设以及交接的因子表达式。",
+  "review": "核对写入迭代汇总的本轮评价、下一轮假设及交接的因子表达式。",
   "category": "报告与迭代"
 }

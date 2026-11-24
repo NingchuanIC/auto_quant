@@ -1,47 +1,68 @@
 import {useState} from 'react';
-import {comparisonIssues, formatValue, metricValue, type EvaluationRecord} from './evaluationEvidence';
+import type {IterationSummary} from './researchApi';
+import {comparisonIssues, formatValue, measures, type EvaluationRecord} from './evaluationEvidence';
 
-const groups = [{key:'control', label:'对照组', color:'#61758c'}, {key:'experiment', label:'实验组', color:'#007e78'}] as const;
+export type SummaryRow = {round: number; summary: IterationSummary; evaluation?: EvaluationRecord};
 
-const metrics = [
-  {key:'cumulative_return',title:'累计收益',rate:true}, {key:'rank_ic',title:'Rank IC',rate:false},
-  {key:'max_drawdown',title:'最大回撤',rate:true}, {key:'annualized_return',title:'年化收益',rate:true},
-  {key:'ic',title:'IC',rate:false}, {key:'average_turnover',title:'平均换手率',rate:true},
-  {key:'total_cost',title:'累计成本',rate:true},
-];
-export function EvaluationTrends({records}: {records: EvaluationRecord[]}) {
-  const [selected,setSelected] = useState('cumulative_return');
-  const available = metrics.filter(m => records.some(r => groups.some(g => metricValue(r[g.key],m.key) !== null)));
-  const active = available.find(m => m.key === selected) ?? available[0];
+function scopeChange(previous: SummaryRow, current: SummaryRow) {
+  const a = previous.evaluation;
+  const b = current.evaluation;
+  if (!a || !b || !comparisonIssues(a, b).length) return null;
+  return a.start !== b.start || a.end !== b.end ? '换窗' : '口径变化';
+}
+
+export function EvaluationTrends({rows}: {rows: SummaryRow[]}) {
+  const [selected, setSelected] = useState<(typeof measures)[number]['key']>('rank_ic');
+  const available = measures.filter(metric => rows.some(row => row.summary[metric.key] !== null));
+  const active = available.find(metric => metric.key === selected) ?? available[0];
   if (!active) return null;
-  if (!records.length) return null;
-  const width = Math.max(360, 100 + records.length * 65);
-  const x = (i: number) => records.length === 1 ? width / 2 : 60 + i * (width - 90) / (records.length - 1);
-  return <section className="assessment-trends" aria-label="评估指标趋势">
-    <label className="trend-picker">展示指标 <select value={active.key} onChange={e=>setSelected(e.target.value)}>{available.map(m=><option key={m.key} value={m.key}>{m.title}</option>)}</select></label>
-    <div className="trend-legend">{groups.map(g => <span key={g.key} style={{color:g.color}}>{g.key === 'control' ? '○' : '●'} {g.label}</span>)}</div>
-    <div className="trend-grid">{[active].map(m => {
-      const values = records.flatMap(r => groups.map(g => metricValue(r[g.key],m.key))).filter((v): v is number => v !== null);
-      const min = Math.min(0,...values), max = Math.max(0,...values);
-      const y = (v: number) => max === min ? 75 : 129 - 108*(v-min)/(max-min);
-      return <figure key={m.key}><figcaption>{m.title}</figcaption>{!values.length ? <p>尚无指标数据</p> :
-        <div className="trend-plot"><svg width={width} viewBox={'0 0 '+width+' 165'} role="img" aria-label={m.title+'按评估记录变化'}>
-          {[...new Set([max,0,min])].map(v=><g key={v}><line x1="52" x2={width-18} y1={y(v)} y2={y(v)} stroke="#d7e2e7" strokeDasharray="3 4"/>
-            <text x="46" y={y(v)+4} textAnchor="end">{m.rate?(100*v).toFixed(1)+'%':v.toFixed(3)}</text></g>)}
-          {records.map((r,i)=>i>0 && comparisonIssues(r,records[i-1]).length>0 && <g key={r.artifact.id}>
-            <line x1={(x(i-1)+x(i))/2} x2={(x(i-1)+x(i))/2} y1="18" y2="135" stroke="#a16a34" strokeDasharray="2 4"/>
-            <text x={(x(i-1)+x(i))/2} y="13" textAnchor="middle">{r.start!==records[i-1].start || r.end!==records[i-1].end?'换窗':'口径变化'}</text></g>)}
-          {groups.map(g=>records.map((r,i)=>{
-            const v=metricValue(r[g.key],m.key);
-            if(v===null)return null;
-            const prev=i ? metricValue(records[i-1][g.key],m.key) : null;
-            return <g key={g.key+r.artifact.id}>{prev!==null && !comparisonIssues(r,records[i-1]).length &&
-              <line x1={x(i-1)} x2={x(i)} y1={y(prev)} y2={y(v)} stroke={g.color} strokeWidth="2" strokeDasharray={g.key==='control'?'5 3':undefined}/>}
-              <circle cx={x(i)} cy={y(v)} r={g.key==='control'?5:3} stroke={g.color} strokeWidth="2" fill={g.key==='control'?'white':g.color}>
-                <title>{r.artifact.id} · {g.label} {formatValue(v,m.rate)}</title></circle></g>;
-          }))}
-          {records.map((r,i)=><text key={r.artifact.id} x={x(i)} y="154" textAnchor="middle">轮 {r.round??'？'} · #{i+1}</text>)}
-        </svg></div>}</figure>;
-    })}</div><small>横轴按评估记录排列。窗口或评估口径不一致时断开连线。</small>
+
+  const points = rows.map(({summary}) => summary[active.key]);
+  const values = points.filter((value): value is number => value !== null);
+  const width = Math.max(420, 100 + rows.length * 72);
+  const min = Math.min(0, ...values);
+  const max = Math.max(0, ...values);
+  const x = (index: number) => rows.length === 1 ? width / 2 : 78 + index * (width - 110) / (rows.length - 1);
+  const y = (value: number) => max === min ? 77 : 130 - 106 * (value - min) / (max - min);
+  const changes = rows.map((row, index) => index ? scopeChange(rows[index - 1], row) : null);
+
+  return <section className="assessment-trends" aria-label="迭代指标趋势">
+    <label className="trend-picker">趋势指标
+      <select value={active.key} onChange={event => {
+        const metric = available.find(item => item.key === event.target.value);
+        if (metric) setSelected(metric.key);
+      }}>
+        {available.map(metric => <option key={metric.key} value={metric.key}>{metric.label}</option>)}
+      </select>
+    </label>
+    <div className="trend-plot" tabIndex={0}>
+      <svg width={width} height="164" viewBox={`0 0 ${width} 164`} role="img" aria-label={`${active.label}按研究轮次变化`}>
+        {[...new Set([max, 0, min])].map(value => <g key={value} className="trend-guide">
+          <line x1="65" x2={width - 18} y1={y(value)} y2={y(value)} />
+          <text x="59" y={y(value) + 4} textAnchor="end">{formatValue(value, active.rate)}</text>
+        </g>)}
+        {changes.map((change, index) => {
+          if (!change) return null;
+          const midpoint = (x(index - 1) + x(index)) / 2;
+          return <g key={rows[index].round} className="trend-scope">
+            <line x1={midpoint} x2={midpoint} y1="18" y2="135" />
+            <text x={midpoint} y="13" textAnchor="middle">{change}</text>
+          </g>;
+        })}
+        {rows.map(({round}, index) => {
+          const value = points[index];
+          const previous = points[index - 1];
+          return <g key={round}>
+            {previous != null && value !== null && !changes[index] && round === rows[index - 1].round + 1 &&
+              <line className="trend-line" x1={x(index - 1)} x2={x(index)} y1={y(previous)} y2={y(value)} />}
+            {value !== null && <circle className="trend-point" cx={x(index)} cy={y(value)} r="4">
+              <title>第 {round} 轮 · {active.label} {formatValue(value, active.rate)}</title>
+            </circle>}
+            <text x={x(index)} y="154" textAnchor="middle">第 {round} 轮</text>
+          </g>;
+        })}
+      </svg>
+    </div>
+    <small>缺少指标、轮次不连续或回测比较条件变化时，折线断开。</small>
   </section>;
 }

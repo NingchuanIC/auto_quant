@@ -6,7 +6,7 @@ import {researchApi, type CriterionCheck, type CriterionObservation, type Criter
   type ResearchState} from './researchApi';
 import RegisteredStageView, {stageTitles, type RegisteredStage} from './RegisteredStageView';
 import {stageUI} from './stages/registry';
-import {ResearchComparison} from './ResearchEvidence';
+import {ResearchIterationSummary} from './ResearchEvidence';
 import WorkflowDemoArtifact from './WorkflowDemoArtifact';
 import {MeasurementEstimates} from './Measurement';
 import {canRetryExecution, recoveryFor, RecoveryNotice} from './ResearchRecovery';
@@ -413,7 +413,7 @@ function FlowNavigation({steps, selectedStep, round, choose, children}: {
   }
 
   return <nav className="v2-flow" aria-label="流程节点" data-round={round ?? undefined}>
-    <div className="lab-flow-heading"><h2>实验路径</h2>{children}</div>
+    <div className="lab-flow-heading"><h2>实验路径</h2><div className="lab-flow-controls">{children}</div></div>
     <div className="v2-flow-track" ref={rail} role="toolbar" aria-label="切换研究步骤" aria-orientation="horizontal">
       {steps.map((step, index) =>
         <button key={step.key} type="button" className="v2-flow-step" aria-label={step.label} data-stage={step.key}
@@ -499,8 +499,8 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
           inspect(preferredRecord(records.filter(record => record.round === nextRound))?.key ?? 'origin', nextRound);
         }}>{rounds.map(value => <option key={value ?? 'unknown'} value={value ?? ''}>{roundName(value)}</option>)}</select></label> :
         round !== null && <span>{roundName(round)}</span>}
+      <ResearchIterationSummary key={session.id} state={state} onInspect={selectNode} />
     </FlowNavigation>
-    <ResearchComparison key={session.id} state={state} onInspect={selectNode} />
     <section className="v2-canvas" aria-label="流程内容" ref={contentPane}><div className="v2-reading-column">
     {selectedKey === 'conclusion' && displayedConclusion ? <Conclusion conclusion={displayedConclusion} state={state}
       selectNode={selectNode} selectVersion={setSelectedVersion} /> :

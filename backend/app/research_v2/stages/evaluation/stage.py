@@ -1,5 +1,6 @@
 from ...capabilities import Result, require_types
 from ...contracts import EmptyInput, ResearchError
+from ...iteration_summary import evaluation_summary
 from ..common import has_both_groups, inherited, record_input
 from ..definition import define_stage
 from app.core.config import CHARTS_ROOT
@@ -27,8 +28,12 @@ async def run_evaluation(action, params):
     return Result(output, [path], {group['group']: group['metrics'] for group in output.groups})
 
 
+def iteration_update(output):
+    return evaluation_summary(output.groups)
+
+
 stage = define_stage(
-    __file__, description='引用一份 StageExperiment。使用原指标和测试区间进行评估；parameters 为 {}。',
+    __file__, description='引用一份 StageExperiment。使用原指标和测试区间进行评估，记录本轮实验组的 Rank IC、累计收益和最大回撤；parameters 为 {}。',
     parameters=EmptyInput, module_input=EvaluationInput, output=EvaluationOutput,
-    preflight=evaluation_preflight, execute=run_evaluation, worker=True,
+    preflight=evaluation_preflight, execute=run_evaluation, worker=True, iteration_update=iteration_update,
 )

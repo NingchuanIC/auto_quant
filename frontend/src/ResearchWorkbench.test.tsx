@@ -144,7 +144,8 @@ test('a new session reveals only reached stages and exposes actual operation dat
   vi.stubGlobal('fetch', fetcher);
   const app = render(<ResearchWorkbench />);
   const initialFlow = await screen.findByRole('navigation', {name: '流程节点'});
-  expect(within(initialFlow).getAllByRole('button')).toHaveLength(1);
+  const stageRail = within(initialFlow).getByRole('toolbar', {name: '切换研究步骤'});
+  expect(within(stageRail).getAllByRole('button')).toHaveLength(1);
   const start = within(initialFlow).getByRole('button', {name: /原始假设/});
   expect(start.getAttribute('aria-current')).toBe('step');
   expect(within(initialFlow).queryByRole('button', {name: /结果评估/})).toBeNull();

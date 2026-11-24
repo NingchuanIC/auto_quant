@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .contracts import ResearchError
+from .iteration_summary import legacy_summaries, merge_summary
 
 
 def now():
@@ -151,6 +152,7 @@ class Records:
             'id': self.session_id, 'title': title, 'market': market, 'status': 'active',
             'brief': brief, 'plan': None, 'holdout_start': None, 'holdout_used': False,
             'active_turn': None, 'summary': None, 'created_at': timestamp, 'updated_at': timestamp,
+            'iteration_summaries': {},
             'approval_mode': approval_mode, 'maximum_iterations': maximum_iterations,
             'research_preferences': research_preferences,
         })
@@ -161,6 +163,13 @@ class Records:
         session = {**self.session(), **changes, 'updated_at': now()}
         self.put('session', session, update=True)
         return session
+
+    def update_iteration_summary(self, iteration, update):
+        summaries = self.session().get('iteration_summaries')
+        if summaries is None:
+            summaries = legacy_summaries(self.items('artifact'))
+        merge_summary(summaries, iteration, update)
+        self.update_session(iteration_summaries=summaries)
 
     def event(self, event_type, payload=None, **related):
         timestamp = now()
@@ -283,6 +292,9 @@ class SessionStore:
     def snapshot(self, session_id):
         with self.transaction(session_id, write=False) as records:
             session = records.session()
+            artifacts = records.items('artifact')
+            if 'iteration_summaries' not in session:
+                session['iteration_summaries'] = legacy_summaries(artifacts)
             fields = ('node', 'execution', 'proposal', 'message', 'approval')
             latest_turns = records.recent('turn', 1)
             latest = latest_turns[0] if latest_turns else {}
@@ -300,7 +312,7 @@ class SessionStore:
                     'conclusion_versions': records.conclusion_versions(), 'conclusion_revision': revision,
                     'agent_error': checkpoint_error or (latest.get('error') if not revision else None),
                     'retryable_event_turn_id': latest_turns[0]['id'] if checkpoint_error else None,
-                    'artifacts': [public_artifact(item) for item in records.items('artifact')],
+                    'artifacts': [public_artifact(item) for item in artifacts],
                     'activity': [json.loads(row[0]) for row in reversed(records.conn.execute(
                         "SELECT payload FROM events WHERE session_id=? AND type='agent.activity' ORDER BY seq DESC LIMIT 25",
                         (session_id,),

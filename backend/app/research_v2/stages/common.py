@@ -16,6 +16,7 @@ class IterationHandoff(Contract):
     next_hypothesis: str = Field(min_length=1)
     factors: list[FactorSpecification] = Field(min_length=1)
     settings: PreparationSettings | None = None
+    assessment: str | None = None
 
 
 def record_input(action, inp, lineage=None, iteration=1):
@@ -53,7 +54,7 @@ def handoff_from_reflection(source):
     settings = (source['metadata'].get('stage_input') or {}).get('experiment_settings')
     return IterationHandoff(reflection_id=source['id'], completed_iteration=source['metadata']['iteration'],
                             next_hypothesis=output.proposed_next_hypothesis, factors=output.next_factor_specifications,
-                            settings=settings or None)
+                            settings=settings or None, assessment=output.hypothesis_assessment)
 
 
 def gateway(action):

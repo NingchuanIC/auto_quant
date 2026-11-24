@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, expect, test, vi} from 'vitest';
-import {EvidenceReport, ResearchComparison} from './ResearchEvidence';
+import {EvidenceReport, ResearchIterationSummary} from './ResearchEvidence';
 import {evaluationRecord} from './evaluationEvidence';
 import type {ResearchArtifact, ResearchState} from './researchApi';
 
 afterEach(cleanup);
 function evaluation(id: string, round: number, gain: number, end = '2024-12-31'): ResearchArtifact {
-  return {id, node_id: 'node-'+id, type: 'StageEvaluation', version:1, schema_version:1, evidence_ids:[],
+  return {id, node_id: 'node-'+id, type: 'StageEvaluation', version:1, schema_version:1, evidence_ids:[], quality:'verified',
     metadata:{iteration:round}, content:{metadata:{test_start:'2024-01-01',test_end:end,market:'test250',
       benchmark:'SH000300',sample_fingerprint:'sample',label_expression:'label',mode:'QLIB',strategy:{topk:50}},
       groups:[{group:'control',metrics:{cumulative_return:0}},{group:'experiment',metrics:{cumulative_return:gain}}]}};
@@ -25,9 +25,10 @@ test('an evaluation with no report shows measured differences and preserves miss
 });
 test('keeps retries separate, switches comparison baseline and opens the exact assessment', async () => {
   const inspect = vi.fn();
-  render(<ResearchComparison state={state} onInspect={inspect}/>);
+  render(<ResearchIterationSummary state={state} onInspect={inspect}/>);
   fireEvent.click(screen.getByRole('button',{name:'迭代汇总'}));
   const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByText('回测证据与比较'));
   expect(within(dialog).getAllByText('查看评估')).toHaveLength(3);
   expect(within(dialog).getByText('Δ +2.00 个百分点')).toBeTruthy();
   expect(within(dialog).getByText('测试终点不同')).toBeTruthy();
@@ -39,8 +40,34 @@ test('keeps retries separate, switches comparison baseline and opens the exact a
 test('legacy records with missing scope cannot produce a cross-evaluation delta', () => {
   const old=evaluation('old',1,.08);
   old.content.metadata={};
-  render(<ResearchComparison state={{...state,artifacts:[state.artifacts[0],old]}} onInspect={vi.fn()}/>);
+  render(<ResearchIterationSummary state={{...state,artifacts:[state.artifacts[0],old]}} onInspect={vi.fn()}/>);
   fireEvent.click(screen.getByText('迭代汇总'));
+  fireEvent.click(screen.getByText('回测证据与比较'));
   expect(screen.getByText(/样本指纹缺失/)).toBeTruthy();
   expect(screen.queryByText('Δ +4.00 个百分点')).toBeNull();
+});
+
+test('plots the saved values once per round, keeps missing metrics empty and breaks the line across a window change', () => {
+  const third = evaluation('third', 3, .2, '2025-12-31');
+  render(<ResearchIterationSummary state={{...state, artifacts: [...state.artifacts, third], session: {
+    ...state.session, iteration_summaries: {
+      '1': {rank_ic: .1, cumulative_return: .12, max_drawdown: -.03, assessment: '排序能力提高。'},
+      '2': {rank_ic: .2, cumulative_return: .15, max_drawdown: null, assessment: null},
+      '3': {rank_ic: .3, cumulative_return: .20, max_drawdown: 0, assessment: '继续观察。'},
+    },
+  }}} onInspect={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', {name: '迭代汇总'}));
+  const table = within(screen.getByRole('table', {name: '各轮指标与评价'}));
+  expect(table.getAllByRole('row')).toHaveLength(4);
+  expect(table.getByRole('cell', {name: '12.00%'})).toBeTruthy();
+  expect(table.getByRole('cell', {name: '排序能力提高。'})).toBeTruthy();
+  expect(table.getByRole('cell', {name: '0.00%'})).toBeTruthy();
+  const chart = screen.getByRole('img', {name: 'Rank IC按研究轮次变化'});
+  expect(chart.querySelectorAll('circle')).toHaveLength(3);
+  expect(chart.querySelectorAll('.trend-line')).toHaveLength(1);
+  expect(within(chart).getByText('换窗')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('趋势指标'), {target: {value: 'max_drawdown'}});
+  const drawdown = screen.getByRole('img', {name: '最大回撤按研究轮次变化'});
+  expect(drawdown.querySelectorAll('circle')).toHaveLength(2);
+  expect(drawdown.querySelectorAll('.trend-line')).toHaveLength(0);
 });

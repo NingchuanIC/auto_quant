@@ -137,6 +137,8 @@ def build_agent(runtime, session_id, turn, model):
                        'proposals': [{key: item.get(key) for key in ('id', 'title', 'status', 'review_reason')}
                                      for item in records.recent('proposal', 4)]}
             session = records.session()
+            # Planning uses the evidence tools. Dashboard history includes test-window results.
+            session.pop('iteration_summaries', None)
             return {'session': session, 'summary': summary, 'capabilities': runtime.registry.catalog(session['market'])}
 
     @tool

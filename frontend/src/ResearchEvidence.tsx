@@ -1,6 +1,7 @@
-import {EvaluationTrends} from './EvaluationTrends';
+import {EvaluationTrends, type SummaryRow} from './EvaluationTrends';
 import {useState} from 'react';
 import {Button, Modal} from 'antd';
+import {LineChartOutlined} from '@ant-design/icons';
 import type {ResearchState} from './researchApi';
 import WorkflowDemoArtifact from './WorkflowDemoArtifact';
 import {comparisonIssues, designChanges, difference, evaluationRecord, formatValue, measures, metricValue, type EvaluationRecord} from './evaluationEvidence';
@@ -35,23 +36,13 @@ export function EvidenceReport({record}: {record: EvaluationRecord}) {
   </section>;
 }
 
-export function ResearchComparison({state,onInspect}: {state: ResearchState; onInspect: (nodeId: string) => void}) {
-  const [open,setOpen] = useState(false);
+function EvaluationComparison({results, onInspect}: {results: EvaluationRecord[]; onInspect: (nodeId: string) => void}) {
   const [reference,setReference] = useState('');
-  const results = open ? state.artifacts.filter(a => a.type === 'StageEvaluation').map(a => evaluationRecord(state,a))
-    .sort((a,b) => (a.round ?? Infinity) - (b.round ?? Infinity)) : [];
   const base = results.find(r => r.artifact.id === reference) ?? results[0];
   const label = (r: EvaluationRecord) => roundName(r.round) + ' · ' + r.artifact.id;
-  const missing = [...new Set(state.nodes.map(n => n.iteration).filter((n): n is number => typeof n === 'number'))]
-    .filter(n => !results.some(r => r.round === n)).sort((a,b) => a-b);
-  return <><Button size="small" onClick={() => setOpen(true)}>迭代汇总</Button>
-    <Modal open={open} title="研究迭代汇总" width={980} footer={null} onCancel={() => setOpen(false)}>
-      <section className="research-evidence"><h3>{state.session.title || state.session.brief || '本次研究'}</h3>
-      {results.length === 0 && <p>尚无评估产物。完成评估后即可在这里对比。</p>}
-      {missing.length > 0 && <p>{missing.map(roundName).join('、')}：尚无评估产物。</p>}
-      {state.session.workflow_demo ? results.map(r => <div key={r.artifact.id}><h4>{roundName(r.round)} · 模拟数据</h4>
-        <WorkflowDemoArtifact artifact={r.artifact}/></div>) : base && <>
-        <EvaluationTrends records={results}/>
+  if (!base) return null;
+  return <details className="iteration-evidence-details" aria-label="回测证据与比较">
+        <summary>回测证据与比较</summary>
         {results.length > 1 && <label>比较基准 <select value={base.artifact.id} onChange={e => setReference(e.target.value)}>
           {results.map(r => <option key={r.artifact.id} value={r.artifact.id}>{label(r)}</option>)}</select></label>}
         <div className="evidence-scroll" tabIndex={0}><table><caption>各次评估的实验组结果与相对基准的变化</caption>
@@ -62,7 +53,7 @@ export function ResearchComparison({state,onInspect}: {state: ResearchState; onI
             const changes = isBase ? [] : designChanges(r,base);
             const parent = results.find(item => item.artifact.id === r.parentId);
             return <tr key={r.artifact.id}><th scope="row">{roundName(r.round)}
-              <Button type="link" size="small" onClick={() => {setOpen(false);onInspect(r.artifact.node_id);}}>查看评估</Button>
+              <Button type="link" size="small" onClick={() => onInspect(r.artifact.node_id)}>查看评估</Button>
               <small>{r.artifact.id}</small>{parent && <small>来源：{label(parent)}</small>}</th>
               <td>{r.hypothesis || '假设未记录'}<small>{r.model || '模型未记录'} · {windowName(r)}</small>
               {changes.length > 0 && <ul>{changes.map(c => <li key={c}>{c}</li>)}</ul>}
@@ -71,7 +62,50 @@ export function ResearchComparison({state,onInspect}: {state: ResearchState; onI
               {measures.map(m => {const v=metricValue(r.experiment,m.key); return <td key={m.key}>{formatValue(v,m.rate)}
                 {!isBase && !issues.length && <small>Δ {formatValue(difference(v,metricValue(base.experiment,m.key)),m.rate,true)}</small>}</td>;})}
               <td>{isBase ? '比较基准' : issues.length ? issues.join('、') : '评估口径一致'}</td></tr>;
-          })}</tbody></table></div></>}
-      </section>
+          })}</tbody></table></div>
+  </details>;
+}
+
+export function ResearchIterationSummary({state, onInspect}: {state: ResearchState; onInspect: (nodeId: string) => void}) {
+  const [open, setOpen] = useState(false);
+  const {session} = state;
+  const demo = session.workflow_demo;
+  const evaluations = open ? state.artifacts
+    .filter(artifact => artifact.type === 'StageEvaluation' && (demo || artifact.quality === 'verified'))
+    .map(artifact => evaluationRecord(state, artifact))
+    .sort((a, b) => (a.round ?? Infinity) - (b.round ?? Infinity)) : [];
+  const byRound = new Map(evaluations.map(record => [record.round, record]));
+  const rows: SummaryRow[] = Object.entries(open ? session.iteration_summaries ?? {} : {})
+    .map(([key, summary]) => ({round: Number(key), summary, evaluation: byRound.get(Number(key))}))
+    .sort((a, b) => a.round - b.round);
+
+  return <><Button size="small" icon={<LineChartOutlined aria-hidden="true" />} aria-haspopup="dialog"
+    onClick={() => setOpen(true)}>迭代汇总</Button>
+    <Modal open={open} title="研究迭代汇总" width={860} footer={null} onCancel={() => setOpen(false)}>
+      {open && <div className="research-evidence iteration-summary">
+        {demo && (evaluations.length ? evaluations.map(({artifact, round}) => <section key={artifact.id}>
+          <h3>{roundName(round)} · 模拟数据</h3><WorkflowDemoArtifact artifact={artifact} />
+        </section>) : <p>模拟回测完成后，可在这里查看结果。</p>)}
+        {!demo &&
+          <>
+            {rows.length > 0 ? <>
+              <p>汇总采用每轮最近一次成功回测的实验组测试期指标，以及最近一次迭代交接的评价。</p>
+              <EvaluationTrends rows={rows} />
+              <div className="evidence-scroll" tabIndex={0}>
+                <table className="iteration-summary-table">
+                  <caption>各轮指标与评价</caption>
+                  <thead><tr><th scope="col">轮次</th>{measures.map(metric => <th scope="col" key={metric.key}>{metric.label}</th>)}
+                    <th scope="col">本轮评价</th></tr></thead>
+                  <tbody>{rows.map(({round, summary}) => <tr key={round}>
+                    <th scope="row">{roundName(round)}</th>
+                    {measures.map(metric => <td key={metric.key}>{formatValue(summary[metric.key], metric.rate)}</td>)}
+                    <td className="iteration-assessment">{summary.assessment ?? '—'}</td>
+                  </tr>)}</tbody>
+                </table>
+              </div>
+            </> : <p>完成模型回测或迭代交接后，汇总会显示本轮记录。</p>}
+            <EvaluationComparison results={evaluations} onInspect={nodeId => {setOpen(false); onInspect(nodeId);}} />
+          </>}
+      </div>}
     </Modal></>;
 }

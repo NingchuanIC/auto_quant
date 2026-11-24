@@ -48,6 +48,7 @@
 }
 .v2-workspace .v2-flow { flex: none; margin: 0; padding: 18px var(--sheet-pad) 0; }
 .lab-flow-heading { justify-content: space-between; margin-bottom: 11px; color: var(--quiet); font-size: 11px; }
+.lab-flow-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 10px; }
 .lab-flow-heading h2, .lab-assistant-heading > span, .lab-receipt-head h3 {
   margin: 0; color: var(--ink); font-size: 14px; font-weight: 650;
 }

@@ -22,6 +22,28 @@ function canvas(state: ResearchState) {
   return <ResearchCanvas state={state} busy={false} mutate={vi.fn()} />;
 }
 
+test('the registered handoff card and research summary display the saved round assessment', async () => {
+  const assessment = '实验组的排序能力略有提升。';
+  const handoff = {...node('handoff', 'iteration', 1, 'completed'), output_artifact_ids: ['handoff-result']};
+  render(canvas({
+    ...base,
+    session: {...base.session, iteration_summaries: {
+      '1': {rank_ic: .05, cumulative_return: .03, max_drawdown: -.07, assessment},
+    }},
+    nodes: [handoff],
+    executions: [{id: handoff.execution_id, node_id: handoff.id, status: 'completed', error: null, progress: null}],
+    artifacts: [{id: 'handoff-result', type: 'StageIteration', node_id: handoff.id, version: 1, schema_version: 1,
+      evidence_ids: [], metadata: {iteration: 1}, content: {completed_iteration: 1, assessment,
+        next_hypothesis: '比较更短的窗口', factors: []}}],
+  }));
+  expect(await screen.findByRole('heading', {name: '本轮评价'})).toBeTruthy();
+  const nav = within(screen.getByRole('navigation', {name: '流程节点'}));
+  fireEvent.click(nav.getByRole('button', {name: '迭代汇总'}));
+  const summary = within(await screen.findByRole('dialog', {name: '研究迭代汇总'}));
+  expect(summary.getByRole('cell', {name: assessment})).toBeTruthy();
+  expect(summary.getByRole('cell', {name: '-7.00%'})).toBeTruthy();
+});
+
 test('a retry stays current while another attempt, stage or round is inspected', () => {
   const nodes = [
     node('initial', 'hypothesis', 1, 'completed'), node('handoff', 'iteration', 1, 'completed'),
