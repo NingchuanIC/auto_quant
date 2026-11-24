@@ -136,10 +136,12 @@ def test_workbench_diagnosis_flow(tmp_path, monkeypatch, case, mode):
         client.post(base + '/messages', json=dict(request_id=str(uuid4()), message='检验动量',
                                                    deepseek_api_key='offline')).raise_for_status()
         while True:
+            # Auto approval may run preparation, Qlib training and evaluation in one wait.
+            # Use the shared Qlib integration timeout even when no manual prompt intervenes.
             snapshot = wait_until(state, lambda s: not s['session']['active_turn'] and (
                 any(p['status'] == 'pending' for p in s['proposals']) or
                 any(e['status'] == 'failed' and not e.get('retry_proposal_id') for e in s['executions']) or
-                any(n.get('round_completed') for n in s['nodes']) or s['agent_error']), seconds=45)
+                any(n.get('round_completed') for n in s['nodes']) or s['agent_error']))
             assert not snapshot['agent_error'], snapshot['agent_error']
             failed = next((e for e in snapshot['executions'] if e['status'] == 'failed' and not e.get('retry_proposal_id')), None)
             if failed:

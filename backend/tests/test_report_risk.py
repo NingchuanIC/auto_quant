@@ -150,7 +150,7 @@ async def test_report_evidence_reaches_decision(monkeypatch, decision, tmp_path)
         assert handoff.recheck_window == (decision == 'RECHECK_WINDOW')
         if handoff.recheck_window:
             assert out['next_factor_specifications'] == action.metadata['stage_input']['factors']
-            assert result == json.loads(FIXTURE.read_text())
+            assert result == json.loads(FIXTURE.read_text(encoding='utf-8'))
             # Open the next hypothesis through the same chain used by the workbench.
             ancestors = {a['id']: a for a in action.artifacts}
             ancestors['sample-diagnosis'] = action.lookup_artifact('sample-diagnosis')
@@ -181,7 +181,7 @@ async def test_report_evidence_reaches_decision(monkeypatch, decision, tmp_path)
 
 
 def test_historical_reports_recover_only_recorded_evidence(tmp_path):
-    saved = json.loads(FIXTURE.read_text())['report']
+    saved = json.loads(FIXTURE.read_text(encoding='utf-8'))['report']
     legacy = {k: v for k, v in saved.items() if k not in ('risk_evidence', 'diagnosis', 'basic_check')}
     evaluation = artifact('evaluation', {'metadata': {'basic_check': saved['basic_check']}}, {})
     report = artifact('report', legacy, {'evaluation': evaluation['id']}, [evaluation['id']])

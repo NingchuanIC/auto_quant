@@ -374,7 +374,7 @@ def test_coverage_gaps_cannot_hide_out_of_window_or_duplicate_inputs():
 
 def test_reopen_legacy_session_from_workbench():
     from test_report_risk import artifact, FIXTURE
-    sample = json.loads(FIXTURE.read_text())['report']
+    sample = json.loads(FIXTURE.read_text(encoding='utf-8'))['report']
     with TestClient(app) as client:
         base = '/api/research/sessions'
         sid = client.post(base, json=dict(title='历史研究', deepseek_api_key='offline')).raise_for_status().json()['id']
