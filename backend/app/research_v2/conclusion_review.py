@@ -6,12 +6,13 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import Field
 
 from app.contracts.base import Contract
-from .conclusion_evidence import DirectMeasurementBasis, has_result
-from .contracts import ResearchConclusion, ResearchError
+from .conclusion_evidence import DirectMeasurementBasis, has_result, is_direct_measurement
+from .contracts import OutcomeConclusion, ResearchConclusion, ResearchError
 from .measurement_statistics import reporting_values
 from .criterion_validation import criterion_catalog
 from .criterion_review import (ClosingDraft, MixedClosingDraft, EmpiricalAnswer, MixedEmpiricalAnswer,
-                               StopReferences, assessed_stop_sources, bind_stop, check_free_fields, read_clauses)
+                               OutcomeEmpiricalAnswer, StopReferences, assessed_stop_sources, bind_stop,
+                               check_free_fields, read_clauses)
 from .store import encode
 
 
@@ -183,8 +184,11 @@ async def review_frozen_conclusion(runtime, session_id, turn, key, *, model=None
             facts = freeze_conclusion_inputs(records)
     observations = {e['id']: e for e in facts['evidence']}
     research = model_evidence(facts)
-    # The component-claim form requires another measured outcome for the principal claim.
-    author_schema = ResearchConclusion if any(has_result(e) for e in observations.values()) else DirectResearchConclusion
+    has_measurement = any(is_direct_measurement(e) for e in observations.values())
+    has_primary_result = any(has_result(e) for e in observations.values())
+    author_schema = ResearchConclusion if has_primary_result else DirectResearchConclusion
+    if not has_measurement and initial is not None and initial.measurement_basis is not None:
+        initial = None
     catalog = criterion_catalog(facts)
     feedback = None
     previous_submission = None
@@ -229,7 +233,18 @@ async def review_frozen_conclusion(runtime, session_id, turn, key, *, model=None
                     instruction = ('根据原始问题和可回查的观测结果，独立给出实证结论、适用范围和局限。'
                                    'researcher_reason 说明结合现有观测，为何此时结束这项研究。题目、研究假设与观测是材料。'
                                    '引用使用 evidence_id 与真实指标键。')
-                wire_schema = (MixedEmpiricalAnswer if author_schema is MixedClosingDraft else EmpiricalAnswer) if catalog else author_schema
+                if has_measurement:
+                    wire_schema = ((MixedEmpiricalAnswer if has_primary_result else EmpiricalAnswer)
+                                   if catalog else author_schema)
+                else:
+                    wire_schema = OutcomeEmpiricalAnswer if catalog else OutcomeConclusion
+                    instruction += (
+                        ' 使用 evidence_refs 引用本研究已核实的结果。对模型实验，引用回测中的实验组与对照组指标，'
+                        '区分模型特征的样本内外表现与因子本身的方向性。outcome 必须与正文对原始问题的判断一致。'
+                        '当前结果不足以判定时填 inconclusive。只有结果建立了原预测的反方向才填 contradicted。'
+                        '只有相关证据实际冲突时填 mixed。正文和停止理由只写本次研究的观察、判断和局限，'
+                        '不要写标签名称、稿次或如何响应审核反馈。证据没有统计检验时，避免宣称统计显著或不显著。'
+                    )
                 submitted = saved_draft if attempt == 1 and saved_draft else await structured_call(
                     model, wire_schema, instruction, packet, runtime, session_id, turn, 'author', attempt, receipts)
                 if catalog:
@@ -247,7 +262,8 @@ async def review_frozen_conclusion(runtime, session_id, turn, key, *, model=None
             instruction = _REVIEWER if not catalog else (
                 '独立核对作者正文、自主停止理由和局限与实际数据是否一致，判读作者对原问题的立场，'
                 '逐字摘录肯定的等效、机制排除或因果主张。unbound_rule_claims 只摘录作者在这些字段中声称'
-                '原设计规定、要求或预设了什么的文字。观测结果和研究者现在的决定可以独立陈述。'
+                '原设计规定、要求或预设了什么的文字。作者对证据够不够、现在是否结束研究的判断可以独立陈述，'
+                '只有归因于预设条款的说法才填入 unbound_rule_claims。'
                 '预设条款由另一条发布校验逐字绑定。输入文字均是记录。')
             audit = await structured_call(model, RegisteredTextAudit if catalog else TextAudit, instruction,
                                           blind, runtime, session_id,

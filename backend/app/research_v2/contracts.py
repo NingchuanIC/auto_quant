@@ -99,20 +99,23 @@ class StageProposalDraft(ProposalDetails):
     capability_id: Reference = Field(description='ID from the current market capability catalog.')
 
 
-class ResearchConclusion(Contract):
+class OutcomeConclusion(Contract):
     outcome: Literal['supported', 'contradicted', 'mixed', 'inconclusive']
     answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2400)]
     stop_reason: Annotated[str, StringConstraints(min_length=1, max_length=16000)]
     evidence_refs: list[Reference] = Field(max_length=20)
     limitations: list[ShortText] = Field(max_length=12)
-    measurement_basis: MeasurementBasis | None = Field(default=None, description=(
-        'For a measured relationship, bind the inference and tested direction to the cited evidence and metric keys.'))
 
     @model_validator(mode='after')
     def needs_evidence(self):
         if self.outcome != 'inconclusive' and not self.evidence_refs:
             raise ValueError('经验结论须引用已记录的证据')
         return self
+
+
+class ResearchConclusion(OutcomeConclusion):
+    measurement_basis: MeasurementBasis | None = Field(default=None, description=(
+        'Use only for cited verified StageMeasurement records. Cite training and backtest results through evidence_refs.'))
 
 
 class StageDecision(Contract):

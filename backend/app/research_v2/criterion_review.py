@@ -11,15 +11,18 @@ from .contracts import ResearchConclusion, ResearchError, Reference, ShortText
 from .criterion_validation import CriterionAssessment, audit_criteria, bind_assessments, render_criterion_stop
 
 
-class EmpiricalAnswer(Contract):
+class OutcomeEmpiricalAnswer(Contract):
     outcome: Literal['supported', 'contradicted', 'mixed', 'inconclusive']
     answer: str = Field(min_length=1, max_length=2400, description='Empirical answer to the original question.')
     limitations: list[ShortText] = Field(max_length=12)
     evidence_refs: list[Reference] = Field(max_length=20)
-    measurement_basis: DirectMeasurementBasis | None = None
     researcher_reason: ShortText = Field(description=(
         'Your own reason for ending this study now, in terms of the observed evidence and remaining uncertainty. '
         'The platform renders the registered terms from their sources.'))
+
+
+class EmpiricalAnswer(OutcomeEmpiricalAnswer):
+    measurement_basis: DirectMeasurementBasis | None = None
 
 
 class MixedEmpiricalAnswer(EmpiricalAnswer):

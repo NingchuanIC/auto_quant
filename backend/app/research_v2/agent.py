@@ -238,7 +238,7 @@ def build_agent(runtime, session_id, turn, model):
 
     @tool
     def conclude_research(decision: ResearchConclusion) -> dict:
-        """Close this study with the director's answer, verified evidence references, limitations and reason to stop."""
+        """Close this study with verified evidence IDs. measurement_basis is reserved for legacy StageMeasurement."""
         nonlocal conclusion
         if draft is not None or conclusion is not None:
             raise ToolException('本回合已提交决策')

@@ -5,7 +5,7 @@ from langchain_core.runnables import RunnableLambda
 
 from app.research_v2.conclusion_review import RegisteredTextAudit, model_evidence, review_frozen_conclusion, review_packet
 from app.research_v2.contracts import ResearchError
-from app.research_v2.criterion_review import (ClauseReading, ClauseReadings, ClosingDraft, MixedEmpiricalAnswer,
+from app.research_v2.criterion_review import (ClauseReading, ClauseReadings, ClosingDraft, OutcomeEmpiricalAnswer,
     StopReferences, bind_stop, check_free_fields, observation_index)
 from app.research_v2.criterion_validation import bind_paths, criterion_catalog
 from app.research_v2.criterion_witnesses import WitnessSelections, cited_readings, indexed_witnesses
@@ -123,7 +123,7 @@ async def test_research_author_and_stop_selector_have_separate_inputs_and_receip
     rule = '观测期届满，停止本次研究。'
     facts, reads, draft = evidence_rule(rule)
     facts['brief'] = '数值是否改善？'
-    facts['evidence'][0]['kind'] = 'StageDiagnostic'
+    facts['evidence'][0]['kind'] = 'StageEvaluation'
     runtime = ResearchRuntime(SessionStore(tmp_path / 'db'), None)
     sid = runtime.store.create('检查', 'stock')['id']
     with runtime.store.transaction(sid) as records:
@@ -136,13 +136,16 @@ async def test_research_author_and_stop_selector_have_separate_inputs_and_receip
                 packets[schema] = packet
                 values = {ClauseReadings: lambda: ClauseReadings(readings=reads[0]),
                     StopReferences: lambda: StopReferences(stop_refs=draft.stop_refs),
-                    MixedEmpiricalAnswer: lambda: MixedEmpiricalAnswer(**draft.model_dump(exclude={'stop_refs'})),
+                    OutcomeEmpiricalAnswer: lambda: OutcomeEmpiricalAnswer(
+                        **draft.model_dump(exclude={'stop_refs', 'measurement_basis'})),
                     RegisteredTextAudit: lambda: RegisteredTextAudit(position='undetermined', design_claims=[],
                                                                      discrepancies=[], unbound_rule_claims=[])}
                 return {'raw': AIMessage(content='', id=schema.__name__), 'parsed': values[schema]()}
             return RunnableLambda(generate)
     result = await review_frozen_conclusion(runtime, sid, {'id': 'test', 'frozen': facts}, None, model=Model())
-    assert rule not in str(packets[MixedEmpiricalAnswer]) and 'stop_refs' not in str(packets[MixedEmpiricalAnswer])
+    assert rule not in str(packets[OutcomeEmpiricalAnswer]) and 'stop_refs' not in str(packets[OutcomeEmpiricalAnswer])
+    assert 'measurement_basis' not in OutcomeEmpiricalAnswer.model_json_schema()['properties']
+    assert result.conclusion.evidence_refs == ['lab'] and result.conclusion.measurement_basis is None
     assert packets[StopReferences]['available_stop_sources'][0]['text'] == rule
     assert 'outcome' not in packets[RegisteredTextAudit]['submission']
     assert result.conclusion.stop_reason.count(rule) == 1

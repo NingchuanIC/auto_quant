@@ -42,11 +42,15 @@ RESULT_KINDS = {'StageExperiment', 'StageEvaluation', 'StageDiagnostic', 'Signal
                 'FitDiagnostics', 'RegimeResult', 'RobustnessResult'}
 
 
+def is_direct_measurement(evidence):
+    return evidence.get('kind') == 'StageMeasurement' and evidence.get('quality') == 'verified'
+
+
 def measurement_catalog(records):
     """Return observations and their design, without assigning a scientific verdict."""
     catalog = []
     for evidence in records.items('evidence'):
-        if evidence.get('kind') != 'StageMeasurement' or evidence.get('quality') != 'verified':
+        if not is_direct_measurement(evidence):
             continue
         observed = evidence['observations']
         statistics = observed['statistics']

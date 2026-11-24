@@ -8,7 +8,7 @@ from app.research_v2.conclusion_review import (
     DirectResearchConclusion, TextAudit, check_text, digest, model_evidence, public_claims, review_frozen_conclusion,
     structured_call,
 )
-from app.research_v2.contracts import ResearchConclusion, ResearchError
+from app.research_v2.contracts import OutcomeConclusion, ResearchConclusion, ResearchError
 from app.research_v2.runtime import ResearchRuntime
 from app.research_v2.store import SessionStore
 
@@ -99,7 +99,9 @@ async def test_fresh_author_repairs_label_without_receiving_reader_verdict(tmp_p
     runtime = ResearchRuntime(store, None)
     events = []
     runtime.activity = lambda sid, tid, event: events.append(event)
-    responses = iter([decision(outcome='contradicted'), reader(), decision(), reader()])
+    def author(**changes):
+        return OutcomeConclusion.model_validate(decision(**changes).model_dump(exclude={'measurement_basis'}))
+    responses = iter([author(outcome='contradicted'), reader(), author(), reader()])
     packets = []
 
     class Model:
@@ -111,7 +113,17 @@ async def test_fresh_author_repairs_label_without_receiving_reader_verdict(tmp_p
                 return {'parsed': value, 'raw': AIMessage(content='', id=f'response-{len(packets)}')}
             return RunnableLambda(generate)
 
-    reply = await review_frozen_conclusion(runtime, sid, {'id': 'review', 'frozen': facts}, None, model=Model())
+    initial = decision(measurement_basis={
+        'expected_direction': 'positive', 'inference': 'directional_association',
+        'comparisons': [{'evidence_id': observed['id'], 'metric': 'rank_ic'}],
+    })
+    with store.transaction(sid, write=False) as records:
+        with pytest.raises(ResearchError) as error:
+            runtime.validate_conclusion(records, initial)
+        assert error.value.code == 'CONCLUSION_EVIDENCE_MISMATCH'
+    reply = await review_frozen_conclusion(runtime, sid, {'id': 'review', 'frozen': facts}, None,
+                                           model=Model(), initial=initial)
+    assert reply.conclusion.measurement_basis is None
     assert reply.content == reply.conclusion.answer and reply.conclusion.outcome == 'inconclusive'
     assert packets[0]['research']['evidence'][0]['evidence_id'] == observed['id']
     assert 'outcome' not in packets[1]['submission'] and 'outcome' not in packets[3]['submission']
