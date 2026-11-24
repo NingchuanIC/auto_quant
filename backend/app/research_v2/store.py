@@ -263,6 +263,8 @@ class SessionStore:
                 title = node.get('title')
                 if session['status'] == 'archived':
                     status = 'archived'
+                elif session['status'] == 'stopped':
+                    status = 'concluded'
                 elif status in ('running', 'queued'):
                     pass
                 elif pending:

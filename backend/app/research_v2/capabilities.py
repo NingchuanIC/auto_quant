@@ -123,7 +123,6 @@ class Action:
     proposal_id: str = ''
     research_question: str = ''
     model_key: str = field(default='', repr=False)
-    lookup_artifact: Callable | None = None
 
 
 @dataclass

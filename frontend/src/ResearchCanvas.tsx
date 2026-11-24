@@ -18,7 +18,7 @@ function registeredStage(capability: string) {
   return capability.startsWith('stage.') && Object.hasOwn(stageTitles, stage) ? stage as RegisteredStage : undefined;
 }
 
-export const statuses: Record<string, string> = {active: '进行中', archived: '已归档', queued: '排队中',
+export const statuses: Record<string, string> = {active: '进行中', archived: '已归档', stopped: '已结束', queued: '排队中',
   running: '执行中', completed: '已完成', failed: '失败', canceled: '已取消',
   approved: '已批准', rejected: '已拒绝', pending: '待审批', superseded: '已替换',
   current: '当前', upcoming: '未开始', ended: '分支已终止'};
@@ -441,11 +441,12 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
     if (demo) setSelection(null);
   }, [demo?.step]);
   const records = flowRecords(state);
-  const archived = session.status === 'archived';
-  const reached = preferredRecord(records);
+  const readOnly = session.status !== 'active';
+  const closeout = artifacts.find(item => item.id === session.stop_report_id);
+  const reached = (closeout && records.find(record => record.node?.id === closeout.node_id)) ?? preferredRecord(records);
   const {conclusion} = session;
   const displayedConclusion = state.conclusion_versions?.find(item => item.turn_id === selectedVersion) ?? conclusion;
-  const current = archived || demo?.finished || conclusion ? undefined : reached;
+  const current = readOnly || demo?.finished || conclusion ? undefined : reached;
   const rounds = [...new Set(records.map(record => record.round))].sort((a, b) => (a ?? 0) - (b ?? 0));
   const round = selection && rounds.includes(selection.round) ? selection.round : reached?.round ?? null;
   const roundRecords = records.filter(record => record.round === round).sort((a, b) => {
@@ -454,11 +455,12 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
     return first && second ? first.localeCompare(second) : 0;
   });
   const chosen = selection?.key === 'origin' ? undefined :
-    roundRecords.find(record => record.key === selection?.key) ?? preferredRecord(roundRecords);
+    roundRecords.find(record => record.key === selection?.key) ??
+      (reached?.round === round ? reached : preferredRecord(roundRecords));
   const selectedKey = conclusion && (!selection || selection.key === 'conclusion') ? 'conclusion' : chosen?.key ?? 'origin';
   const node = chosen?.node;
   const selectedId = node?.id ?? null;
-  const originCurrent = !archived && !records.length && !conclusion;
+  const originCurrent = !readOnly && !records.length && !conclusion;
   const originStatus = originCurrent ? 'current' : session.brief ? 'completed' : 'archived';
   const steps: NavigationStep[] = [{key: 'origin', name: '原始假设', status: originStatus, current: originCurrent,
     label: ['原始假设', statusName(originStatus), session.brief ? '研究起点' : '待输入'].join(' · ')},
@@ -468,7 +470,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
       const label = [name, roundName(record.round), statusName(record.status),
         isCurrent && '当前阶段', record.title !== name && record.title].filter(Boolean).join(' · ');
       return {key: record.key, name, status: record.status, current: isCurrent, label};
-    }), ...(conclusion ? [{key: 'conclusion', name: '研究结论', status: 'completed', current: !archived, label: '研究结论 · 已收尾'}] : [])];
+    }), ...(conclusion ? [{key: 'conclusion', name: '研究结论', status: 'completed', current: !readOnly, label: '研究结论 · 已收尾'}] : [])];
   function inspect(key: string, nextRound = round) {
     setSelection({key, round: nextRound});
     onSelectStep?.();
@@ -515,7 +517,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
         {node.parent_node_ids.map(id => <Button size="small" key={id} onClick={() => selectNode(id)}>{nodes.find(item => item.id === id)?.title ?? id}</Button>)}
       </div>}
       {(execution.status === 'failed' || execution.status === 'canceled') && <RecoveryNotice
-        guidance={recoveryFor(state, execution)} error={execution.error} onDraft={archived || demo ? undefined : onDraftRecovery} />}
+        guidance={recoveryFor(state, execution)} error={execution.error} onDraft={readOnly || demo ? undefined : onDraftRecovery} />}
       {executing && <div className="v2-progress"><p>{progress?.message || (node.status === 'queued' ? '等待执行资源' : '正在执行研究操作')}
         {progress?.group && ` · ${progress.group}`}</p>
         {!!progress?.total && <progress value={progress.current} max={progress.total} aria-label="训练进度" />}</div>}
@@ -547,7 +549,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
             .filter(([, values]) => values.length).map(([label, values]) =>
               <div key={label}><dt>{label}</dt><dd>{values.join('、')}</dd></div>)}
         </dl>
-        {onReview && proposal.status === 'pending' && !archived &&
+        {onReview && proposal.status === 'pending' && !readOnly &&
           <Button className="lab-review-link" type="primary" onClick={onReview}>审阅提案与设置</Button>}
         <details className="v2-disclosure"><summary>执行参数与预检</summary><div>
           <DataView value={proposal.preflight.stage_input ?? proposal.parameters} />

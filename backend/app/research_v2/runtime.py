@@ -19,6 +19,7 @@ from .capabilities import Action, SKILLS, dataset
 from .conclusion_inputs import freeze_conclusion_inputs
 from .contracts import ProposalDraft, ResearchError
 from .registered_stages import registered_stage_registry
+from .stages.report.stage import aggregate_result
 from .store import encode, now
 
 logger = logging.getLogger(__name__)
@@ -31,11 +32,13 @@ CODE_FILES = (
     Path(__file__), Path(__file__).with_name('capabilities.py'), Path(__file__).with_name('analysis_worker.py'),
     Path(__file__).with_name('registered_stages.py'), Path(__file__).with_name('report.py'),
     Path(__file__).with_name('measurement_statistics.py'),
+    *(Path(__file__).with_name(name) for name in ('walk_forward.py', 'rolling_training.py', 'basic_check.py')),
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'train_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'evaluation_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'preparation.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'expressions.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'labels.py',
+    Path(__file__).parents[1] / 'integrations' / 'qlib' / 'daily_rank_ic.py',
     Path(__file__).parents[1] / 'modules' / 'reflection' / 'llm.py',
 )
 CODE_VERSION = hashlib.sha256(b''.join(path.read_bytes() for path in CODE_FILES)).hexdigest()
@@ -193,6 +196,8 @@ class ResearchRuntime:
     def _validate(self, records, draft, frozen=None, *, proposal_id=''):
         capability = self.registry.get(draft.capability_id)
         session = records.session()
+        if session['status'] == 'stopped':
+            self._active(records)
         if session['market'] not in capability.compatible_markets:
             raise ResearchError('UNSUPPORTED_CAPABILITY', '当前市场不支持此能力')
         if draft.skill not in SKILLS:
@@ -231,7 +236,7 @@ class ResearchRuntime:
         with self.store.transaction(session_id, write=False) as records:
             return self._proposal(records, draft)
 
-    def _proposal(self, records, draft, previous=None):
+    def _proposal(self, records, draft, previous=None, *, authorized_closeout=False):
         key = previous['id'] if previous else identifier()
         draft = draft.model_copy(update={
             field: [records.reference_id(kind, ref, field) for ref in getattr(draft, field)]
@@ -241,7 +246,7 @@ class ResearchRuntime:
         capability, params, action = self._validate(records, draft, proposal_id=key)
         # A policy change governs new proposals. Already issued proposals keep their approval scope.
         maximum = action.session.get('maximum_iterations')
-        if (previous is None and action.session.get('approval_mode') == 'auto' and maximum is not None
+        if (previous is None and not authorized_closeout and action.session.get('approval_mode') == 'auto' and maximum is not None
                 and action.metadata.get('iteration', 1) > maximum):
             raise ResearchError('MAX_ITERATIONS_REACHED', f'已达到本会话的 {maximum} 轮迭代上限')
         versions = {a['id']: a['version'] for a in action.artifacts}
@@ -265,13 +270,16 @@ class ResearchRuntime:
 
     def _active(self, records):
         session = records.session()
+        if session['status'] == 'stopped':
+            raise ResearchError('RESEARCH_STOPPED', session['stop_reason'], 409)
         if session['status'] != 'active':
             raise ResearchError('SESSION_ARCHIVED', '请先恢复此研究', 409)
         return session
 
-    def _decision_proposal(self, records, proposal_id, body):
-        self._active(records)
+    def _decision_proposal(self, records, proposal_id, body, *, allow_approved_after_stop=False):
         proposal = records.get('proposal', proposal_id)
+        if not (allow_approved_after_stop and proposal['status'] == 'approved' and records.session()['status'] == 'stopped'):
+            self._active(records)
         if proposal['version'] != body.version or proposal['digest'] != body.digest:
             raise ResearchError('STALE_PROPOSAL', '提案已改变，请重新查看', 409)
         return proposal
@@ -319,7 +327,8 @@ class ResearchRuntime:
         capability, _, action = self._validate(records, self._proposal_draft(proposal), proposal['preflight'],
                                                proposal_id=proposal['id'])
         session_id = records.session_id
-        if capability.requires_model and not (key or self.keys.get(session_id) or self.server_key):
+        is_bundle = capability.capability_id == 'stage.report' and 'sections' in action.metadata.get('stage_input', {})
+        if capability.requires_model and not is_bundle and not (key or self.keys.get(session_id) or self.server_key):
             raise ResearchError('MISSING_MODEL_KEY', '此研究阶段需要已配置的 DeepSeek API Key。', 428, retryable=True)
         if (capability.version != proposal['capability_version'] or action.metadata != proposal['preflight']
                 or {a['id']: a['version'] for a in action.artifacts} != proposal['input_versions']):
@@ -359,7 +368,7 @@ class ResearchRuntime:
     def approve(self, session_id, proposal_id, body):
         key = body.deepseek_api_key.get_secret_value().strip() if body.deepseek_api_key else ''
         with self.store.transaction(session_id) as records:
-            proposal = self._decision_proposal(records, proposal_id, body)
+            proposal = self._decision_proposal(records, proposal_id, body, allow_approved_after_stop=True)
             if proposal['status'] == 'approved':
                 execution = records.get('execution', proposal['execution_id'])
             else:
@@ -396,7 +405,7 @@ class ResearchRuntime:
         if not task.cancelled() and task.exception():
             logger.error('Research task %s failed', key, exc_info=task.exception())
 
-    def _terminal(self, records, execution, status, *, artifact=None, evidence=None, error=None):
+    def _terminal(self, records, execution, status, *, artifact=None, evidence=None, error=None, observe=True):
         if execution['status'] not in ('queued', 'running'):
             return
         node = records.get('node', execution['node_id'])
@@ -439,9 +448,11 @@ class ResearchRuntime:
             'last_execution': {'id': execution['id'], 'status': status, 'error': execution['error']},
         })
         # A failed or canceled stage leaves its evidence visible but never triggers a successor.
-        if status != 'completed' and node['capability_id'].startswith('stage.'):
+        if not observe or (status != 'completed' and node['capability_id'].startswith('stage.')):
             return
         output = f' 产物 {artifact["id"]}（{artifact["type"]}）。' if artifact else ''
+        if artifact and node['capability_id'] == 'stage.walk_forward':
+            output += f' {artifact["content"]["summary"]} 请将本检测报告和来源回测纳入同轮聚合报告。'
         reason = f' 失败原因：{error}。' if status == 'failed' and error else ''
         self._observe(records, f'{node["capability_id"]} 执行 {execution["id"]} 状态为 {status}。{output}{reason} 请根据实际结果决定下一步。')
 
@@ -487,24 +498,17 @@ class ResearchRuntime:
                     observed, _ = await asyncio.to_thread(dataset, meta['market'], meta['pool'], meta['fields'])
                     if meta != observed:
                         raise ResearchError('INCOMPATIBLE_DATASET', '执行期间行情发生变化，结果未提交')
-            artifact_id = identifier()
-            evidence = ({'id': identifier(), 'artifact_id': artifact_id, 'node_id': node['id'],
-                         'kind': capability.artifact_type, 'quality': 'failed' if result.error else 'verified',
-                         'observations': result.evidence}
-                        if result.evidence is not None else None)
-            artifact = {'id': artifact_id, 'version': 1, 'schema_version': capability.version, 'type': capability.artifact_type,
-                        'market': action.session['market'], 'session_id': session_id, 'node_id': node['id'],
-                        'execution_id': execution_id, 'input_artifact_ids': proposal['input_artifact_ids'],
-                        'created_at': now(), 'quality': 'failed' if result.error else 'verified', 'metadata': action.metadata,
-                        'provenance': {'capability_version': capability.version, 'research_code_sha256': CODE_VERSION,
-                                       'qlib_version': version('pyqlib') if capability.worker else None},
-                        'content': output.model_dump(mode='json'), 'files': files,
-                        'evidence_ids': [evidence['id']] if evidence else []}
-            if capability.module_input:
-                artifact['node_stage'] = capability.capability_id.removeprefix('stage.')
+            artifact, evidence = self._result_records(action.session, node, proposal, capability, action.metadata,
+                                                      output, result, files)
+            closeout = not result.error and capability.capability_id == 'stage.walk_forward' and output.status == 'stopped'
             with self.store.transaction(session_id) as records:
-                self._terminal(records, records.get('execution', execution_id), 'failed' if result.error else 'completed',
-                               artifact=artifact, evidence=evidence, error=result.error)
+                execution = records.get('execution', execution_id)
+                if execution['status'] != 'running':
+                    return
+                self._terminal(records, execution, 'failed' if result.error else 'completed',
+                               artifact=artifact, evidence=evidence, error=result.error, observe=not closeout)
+                if closeout:
+                    self._finish_walk_forward(records, artifact)
 
         with self.store.transaction(session_id, write=False) as records:
             run = records.get('execution', execution_id)
@@ -530,6 +534,64 @@ class ResearchRuntime:
             with self.store.transaction(session_id) as records:
                 self._terminal(records, records.get('execution', execution_id), status, error=error)
         self._maybe_observe(session_id)
+
+    @staticmethod
+    def _result_records(session, node, proposal, capability, metadata, output, result, files):
+        artifact_id = identifier()
+        quality = 'failed' if result.error else 'verified'
+        evidence = ({'id': identifier(), 'artifact_id': artifact_id, 'node_id': node['id'],
+                     'kind': capability.artifact_type, 'quality': quality, 'observations': result.evidence}
+                    if result.evidence is not None else None)
+        artifact = {'id': artifact_id, 'version': 1, 'schema_version': capability.version, 'type': capability.artifact_type,
+                    'market': session['market'], 'session_id': session['id'], 'node_id': node['id'],
+                    'execution_id': node['execution_id'], 'input_artifact_ids': proposal['input_artifact_ids'],
+                    'created_at': now(), 'quality': quality, 'metadata': metadata,
+                    'provenance': {'capability_version': capability.version, 'research_code_sha256': CODE_VERSION,
+                                   'qlib_version': version('pyqlib') if capability.worker else None},
+                    'content': output.model_dump(mode='json'), 'files': files,
+                    'evidence_ids': [evidence['id']] if evidence else []}
+        if capability.module_input:
+            artifact['node_stage'] = capability.capability_id.removeprefix('stage.')
+        return artifact, evidence
+
+    def _finish_walk_forward(self, records, artifact):
+        # The approved check authorizes this deterministic closeout. Commit both reports and the stop together.
+        capability = self.registry.get('stage.report')
+        evaluation_id = artifact['metadata']['stage_input']['evaluation_id']
+        reason = artifact['content']['summary']
+        draft = ProposalDraft(
+            capability_id=capability.capability_id, skill=capability.stage['skill'], title='过拟合检测聚合报告',
+            research_question='汇总触发回测和滚动过拟合证据。', rationale=reason,
+            input_artifact_ids=[evaluation_id, artifact['id']], parameters={},
+            success_criteria=['保留已批准且同轮同假设的回测与独立检测报告。'],
+            failure_criteria=['输入来源或轮次不一致。'],
+        )
+        proposal = self._proposal(records, draft, authorized_closeout=True)
+        records.put('proposal', proposal)
+        records.event('proposal.created', proposal, proposal_id=proposal['id'])
+        execution = self._approve_pending(records, proposal, '', source='walk_forward_closeout')
+        node = records.get('node', execution['node_id'])
+        metadata = proposal['preflight']
+        result = aggregate_result(metadata['stage_input'])
+        output = capability.output_schema.model_validate(result.content.model_dump())
+        capability.output_validator(output)
+        bundle, evidence = self._result_records(records.session(), node, proposal, capability, metadata, output, result, [])
+        records.update_session(status='stopped', stop_reason=reason, stop_report_id=bundle['id'])
+        if turn_id := records.session()['active_turn']:
+            self._finish_turn(records, turn_id, content=reason)
+            if task := self.turns.get(turn_id):
+                task.cancel()
+        for pending in records.items('proposal'):
+            if pending['status'] == 'pending':
+                records.put('proposal', {**pending, 'status': 'superseded'}, update=True)
+                records.event('proposal.superseded', proposal_id=pending['id'])
+        for other in records.items('execution'):
+            if other['id'] != execution['id'] and other['status'] in ('queued', 'running'):
+                self._terminal(records, other, 'canceled', error=ResearchError('RESEARCH_STOPPED', reason), observe=False)
+                if task := self.jobs.get(other['id']):
+                    task.cancel()
+        self._terminal(records, execution, 'completed', artifact=bundle, evidence=evidence, observe=False)
+        records.event('session.updated', {'status': 'stopped', 'stop_reason': reason, 'stop_report_id': bundle['id']})
 
     def cancel(self, session_id, execution_id):
         with self.store.transaction(session_id) as records:
@@ -595,6 +657,8 @@ class ResearchRuntime:
     def archive(self, session_id, archived):
         with self.store.transaction(session_id) as records:
             session = records.session()
+            if session['status'] == 'stopped':
+                self._active(records)
             if archived and (session['active_turn'] or any(
                 run['status'] in ('queued', 'running') for run in records.items('execution')
             )):

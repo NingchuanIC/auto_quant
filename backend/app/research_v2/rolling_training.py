@@ -1,65 +1,84 @@
-"""Run only paired model fits and ranking scores for a committed evaluation."""
+"""Re-fit the frozen model pair for each approved walk-forward window."""
 import asyncio
+import hashlib
 import json
 from uuid import uuid4
 
 from app.contracts.base import ExecutionContext
 from app.core.config import FUTURE_DATA_ROOT, STOCK_DATA_ROOT
 from app.integrations.qlib.daily_rank_ic import FILENAME
-from app.integrations.qlib.experiment import QlibExperimentBackend, RollingSampleShortage
-from app.modules.experiment.contracts import ExperimentInput, RankICSource
+from app.integrations.qlib.experiment import ExperimentError, QlibExperimentBackend, RollingSampleShortage
+from app.integrations.qlib.labels import label_expression
+from app.modules.experiment.contracts import RankICSource
 from app.modules.preparation.contracts import PreparationSettings
+
 from .capabilities import recorder_files
-from .walk_forward import RollingRule, windows, score, decision
+from .contracts import ResearchError
+from .walk_forward import decision, score
 
 
-class QuietEvents:
-    def emit(self, *args, **kwargs):
-        pass
+def calendar_path(settings):
+    root = FUTURE_DATA_ROOT if settings.asset_type == 'future' else STOCK_DATA_ROOT
+    return root / 'qlib_cn/calendars/day.txt'
 
 
-async def run_windows(evaluation, experiment, state, save):
-    original = ExperimentInput.model_validate(experiment['metadata']['stage_input'])
-    settings = original.preparation.settings
-    if not original.research_validation_only or not settings.baseline_factors:
-        raise ValueError('缺少冻结的开发期实验或对照因子配置')
-    rule = RollingRule.model_validate(state['rule'])
-    if evaluation.get('content', {}).get('metadata', {}).get('backtest_status') == 'insufficient_evidence':
-        return decision([], rule, '原开发期评估缺少可比较的回测结果。')
-    if 'plan' not in state:
-        root = FUTURE_DATA_ROOT if settings.asset_type == 'future' else STOCK_DATA_ROOT
-        calendar = (root / 'qlib_cn/calendars/day.txt').read_text().splitlines()
-        plan, gap = windows(calendar, settings)
-        save(plan=plan, calendar_gap=gap)
-    plan = state['plan']
-    if not plan:
-        return decision([], rule, state['calendar_gap'])
-    completed = list(state['windows'])
-    for fold in plan[len(completed):]:
-        number = fold['number']
-        save(current=number)
-        if settings.model != 'LinearModel' and fold['train_capacity'] < 4:
-            return decision(completed, rule, f'第 {number} 个窗口训练期无法留出内部早停区间。')
-        inp = original.model_copy(deep=True)
+async def run_windows(frozen, context, events, session_id, lineage):
+    settings = frozen.experiment.preparation.settings
+    rule = frozen.rule
+    path = calendar_path(settings)
+    if hashlib.sha256(path.read_bytes()).hexdigest() != frozen.calendar_sha256:
+        raise ResearchError('STALE_PROPOSAL', '滚动验证交易日历已变化，请重新预检和审批。')
+
+    completed, files = [], []
+    backend = QlibExperimentBackend(events)
+    for window in frozen.windows:
+        fold = window.model_dump(mode='json')
+        number = window.number
+        events.emit(context.run_id, 'WALK_FORWARD_PROGRESS', f'正在复核第 {number} 个滚动窗口',
+                    payload={'window': number, 'current': number - 1, 'total': 3})
+
+        # Every fold starts with a fresh pair of models and the same frozen configuration.
+        inp = frozen.experiment.model_copy(deep=True)
         inp.run_id = str(uuid4())
-        inp.rank_ic_source = RankICSource(session_id=evaluation['session_id'],
-            stage_lineage=evaluation['metadata']['stage_lineage'], evaluation_id=evaluation['id'], window_number=number)
-        inp.preparation.settings = PreparationSettings.model_validate({**settings.model_dump(),
-            'train_start':fold['train_start'], 'train_end':fold['train_end'],
-            'valid_start':fold['score_start'], 'valid_end':fold['score_end']})
-        ctx = ExecutionContext(run_id=inp.run_id, iteration_id=inp.iteration_id, correlation_id=evaluation['id'])
+        inp.research_validation_only = True
+        inp.rank_ic_source = RankICSource(session_id=session_id, stage_lineage=lineage,
+                                         evaluation_id=frozen.evaluation_id, window_number=number)
+        inp.preparation.settings = PreparationSettings.model_validate({
+            **settings.model_dump(), 'train_start': window.train_start, 'train_end': window.train_end,
+            'valid_start': window.score_start, 'valid_end': window.score_end,
+        })
+        ctx = ExecutionContext(run_id=inp.run_id, iteration_id=inp.iteration_id, correlation_id=context.correlation_id)
+        if min(window.train_capacity, window.score_capacity) < rule.min_valid_days:
+            completed.append({**score(fold, [], rule), 'gap': '剔除标签边界后的日历容量低于批准门槛。'})
+            continue
         try:
             async with asyncio.timeout(2400):
-                out = await QlibExperimentBackend(QuietEvents()).execute(inp, ctx)
+                output = await backend.execute(inp, ctx)
         except RollingSampleShortage as exc:
-            return decision(completed, rule, f'第 {number} 窗口数据不足，{exc}。')
-        group = next(g for g in out.group_results if g['group'] == 'experiment')
-        path, = recorder_files([group], [FILENAME])
-        daily = json.loads(path.read_bytes())
-        if (daily['source']['evaluation_id'], daily['source']['window_number']) != (evaluation['id'], number):
-            raise ValueError('窗口逐日证据来源不匹配')
-        result = score(fold, daily['rows'], rule)
-        result.update(recorders=daily['source']['recorders'], segments=daily['segments'])
-        completed.append(result)
-        save(windows=list(completed))
-    return decision(completed, rule)
+            completed.append({**score(fold, [], rule), 'gap': str(exc)})
+            continue
+        except ExperimentError as exc:
+            raise ResearchError('WALK_FORWARD_TRAINING_FAILED', f'第 {number} 窗口训练失败：{exc}', retryable=True) from None
+
+        groups = {group['group']: group for group in output.group_results}
+        if output.execution_status != 'COMPLETED' or set(groups) != {'control', 'experiment'}:
+            raise ResearchError('OUTPUT_VALIDATION_FAILED', f'第 {number} 窗口缺少配对模型。')
+        daily_path, = recorder_files([groups['experiment']], [FILENAME])
+        daily = json.loads(daily_path.read_bytes())
+        recorders = {name: {key: group[key] for key in ('experiment_id', 'recorder_id')} for name, group in groups.items()}
+        expected = {**inp.rank_ic_source.model_dump(), 'experiment_run_id': inp.run_id,
+                    'iteration_id': inp.iteration_id, 'recorders': recorders}
+        segments = daily['segments']
+        if (daily['source'] != expected or daily['schema_version'] != 1
+                or daily['label_expression'] != label_expression(settings.label_horizon_days)
+                or segments != output.training_metadata['segments']
+                or segments['test'] != [fold['score_start'], fold['score_label_end']]
+                or segments['train'][0] != fold['train_start']
+                or not fold['train_start'] <= segments['train'][1] <= fold['train_label_end']):
+            raise ResearchError('OUTPUT_VALIDATION_FAILED', f'第 {number} 窗口的逐日证据来源、标签或范围不符。')
+
+        completed.append({**score(fold, daily['rows'], rule), 'recorders': recorders, 'segments': segments})
+        files.append(daily_path)
+    if hashlib.sha256(path.read_bytes()).hexdigest() != frozen.calendar_sha256:
+        raise ResearchError('INCOMPATIBLE_DATASET', '滚动执行期间交易日历已变化，结果未提交。', retryable=True)
+    return decision(completed, rule, frozen.calendar_gap), files

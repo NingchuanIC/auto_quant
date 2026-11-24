@@ -93,7 +93,9 @@ function ApprovalHistory({state, readOnly}: {state: ResearchState; readOnly: boo
       const record = state.approvals.find(item => item.proposal_id === proposal.id && item.version === proposal.version);
       const status = proposal.status === 'revised' ? '已修订' : statuses[proposal.status] ?? proposal.status;
       return <details className="v2-disclosure" key={`${proposal.id}:${proposal.version}`}>
-        <summary><strong>{proposal.title}</strong><span>{record?.source === 'demo' ? '演示批准' : record?.source === 'auto' ? '自动批准' : status} · 版本 {proposal.version}</span></summary>
+        <summary><strong>{proposal.title}</strong><span>{record?.source === 'demo' ? '演示批准' :
+          record?.source === 'walk_forward_closeout' ? '随滚动检测批准' :
+          record?.source === 'auto' ? '自动批准' : status} · 版本 {proposal.version}</span></summary>
         <div><p>{proposal.research_question}</p><p>{proposal.rationale}</p>
           {record?.feedback && <p>{record.feedback}</p>}
           {proposal.review_reason && <p>{proposal.review_reason}</p>}
@@ -240,10 +242,12 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
   }, [demo, demoSource, showDemo]);
   const playback = useDemoPlayback(id, demo, connectionError, refreshRef);
   const archived = session?.status === 'archived';
+  const stopped = session?.status === 'stopped';
+  const readOnly = archived || stopped;
   const automatic = session?.approval_mode === 'auto';
   const pendingQuestion = pendingMessage && !state?.messages.some(item => item.role === 'user' && item.turn_id === pendingMessage.id)
     ? pendingMessage : null;
-  const thinking = !demo && !archived && (!!pendingQuestion || !!session?.active_turn || state?.nodes.some(node =>
+  const thinking = !demo && !readOnly && (!!pendingQuestion || !!session?.active_turn || state?.nodes.some(node =>
     node.status === 'running' && stageUI[node.capability_id.slice(6)]?.requires_model));
   useEffect(() => {
     const panel = conversationPanel.current;
@@ -252,7 +256,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
   useEffect(() => {
     if (!state) return;
     const pending = state.proposals.filter(item => item.status === 'pending');
-    if (archived || !pending.length) {
+    if (readOnly || !pending.length) {
       setApprovalView(current => current === 'pending' ? null : current);
     } else if (!policyOpen && (!demo?.example_id || !playback.playing)) {
       const unseen = pending.map(item => JSON.stringify([id, item.id, item.version]))
@@ -263,7 +267,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
         setApprovalView(current => demo?.example_id && current === 'history' ? current : 'pending');
       }
     }
-  }, [state, id, archived, seenProposals, demo?.example_id, playback.playing, policyOpen]);
+  }, [state, id, readOnly, seenProposals, demo?.example_id, playback.playing, policyOpen]);
   useEffect(() => {
     if (session && (!session.workflow_demo || (session.workflow_demo.example_id && session.workflow_demo.finished))) refreshHistory();
   }, [session?.id, session?.title, session?.status, session?.updated_at, refreshHistory]);
@@ -272,7 +276,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
   const proposals = state.proposals.filter(item => item.status === 'pending');
   const title = sessionTitle(session);
   const dialogView = approvalView ?? lastApprovalView.current;
-  const hasPending = !archived && proposals.length > 0;
+  const hasPending = !readOnly && proposals.length > 0;
   const currentIteration = Math.max(0, ...state.nodes.map(node => node.iteration ?? 0),
     ...proposals.map(proposal => typeof proposal.preflight.iteration === 'number' ? proposal.preflight.iteration : 0));
   const archiveDisabled = busy || !!session.active_turn || state.executions.some(item => ['queued', 'running'].includes(item.status));
@@ -315,7 +319,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
     else { setError(''); setDraft(next); }
     openConversation();
   }
-  const offerRecovery = archived || demo ? undefined : draftRecovery;
+  const offerRecovery = readOnly || demo ? undefined : draftRecovery;
   async function replayDemo() {
     if (!demo || replaying.current) return;
     if (!demo.example_id) { onDemo(demo.session_id); return; }
@@ -330,13 +334,13 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
     <div className="v2-workspace-head">
       <div className="v2-workspace-title">
         <div className="lab-session-meta"><ExperimentOutlined aria-hidden="true" /><span>{marketName(session.market)}实验</span>
-          <span className="lab-meta-divider" /><span>{demo ? (demo.example_id ? '教学模拟数据' : '模拟研究') : archived ? '已归档' :
+          <span className="lab-meta-divider" /><span>{demo ? (demo.example_id ? '教学模拟数据' : '模拟研究') : stopped ? '已结束' : archived ? '已归档' :
             state.agent_error ? '需要处理' : hasPending ? '等待审批' :
             session.active_turn || state.executions.some(item => ['running', 'queued'].includes(item.status)) ? '运行中' :
               session.conclusion ? '已收尾' : latestExecution?.status === 'failed' ? '需要处理' : '等待下一步'}</span></div>
         <h1 title={title}>{demo?.example_id ? title.replace(/^模拟示例\s*·\s*/, '') : title}</h1></div>
       <div className="v2-workspace-controls">
-        {!demo && !archived && <Button size="small" icon={<SlidersOutlined aria-hidden="true" />} aria-label="实验审批策略"
+        {!demo && !readOnly && <Button size="small" icon={<SlidersOutlined aria-hidden="true" />} aria-label="实验审批策略"
           onClick={() => setPolicyOpen(true)}>{automatic ? '自主执行' : '逐项审批'}</Button>}
         {demo ? <Button size="small" onClick={() => exitDemo(demo.source_id)}>退出演示</Button> :
           <Button size="small" className="demo-entry" icon={<PlayCircleOutlined aria-hidden="true" />} onClick={() => onDemo()}>运行演示</Button>}
@@ -355,13 +359,13 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
               <span className="v2-options-meta">{sessionInfo}</span>
             </>, children: [
               {key: 'history', label: '审批历史', icon: <AuditOutlined aria-hidden="true" />},
-              ...(demo ? [] : [{key: 'archive', label: archived ? '恢复研究' : '归档研究', disabled: archiveDisabled,
+              ...(demo || stopped ? [] : [{key: 'archive', label: archived ? '恢复研究' : '归档研究', disabled: archiveDisabled,
                 icon: archived ? <FolderOpenOutlined aria-hidden="true" /> : <InboxOutlined aria-hidden="true" />}]),
             ]}],
             onClick: ({key}) => {
               setOptionsOpen(false);
               if (key === 'history') { if (demo) playback.pause(true); setApprovalView('history'); }
-              if (key === 'archive' && !archiveDisabled) void mutate(() => researchApi.status(id, archived ? 'active' : 'archived'));
+              if (key === 'archive' && !archiveDisabled && !stopped) void mutate(() => researchApi.status(id, archived ? 'active' : 'archived'));
             },
           }}>
           <Button ref={optionsTrigger} type="text" shape="circle" className="v2-workspace-more" icon={<EllipsisOutlined aria-hidden="true" />}
@@ -372,7 +376,8 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
     </div>
     {demo && <DemoControls demo={demo} playback={playback} onReplay={() => void replayDemo()} />}
     {!approvalView && (error || connectionError) && <p className="v2-error" role="alert">{error || connectionError}</p>}
-    {state.agent_error && <div className="v2-error" role="alert">研究规划已暂停 · {state.agent_error.message}</div>}
+    {stopped && <p role="status">研究已按过拟合停止规则结束。{session.stop_reason}</p>}
+    {!stopped && state.agent_error && <div className="v2-error" role="alert">研究规划已暂停 · {state.agent_error.message}</div>}
     <dl className="lab-session-facts" aria-label="实验概况">
       <div><dt><HistoryOutlined aria-hidden="true" />研究轮次</dt><dd>{currentIteration || '—'}{automatic && <small>{session.maximum_iterations ? ` / ${session.maximum_iterations}` : ' · 无固定上限'}</small>}</dd></div>
       <div><dt><ApartmentOutlined aria-hidden="true" />已执行节点</dt><dd>{state.nodes.length}</dd></div>
@@ -384,7 +389,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
       <Button type="text" aria-pressed={mobilePane === 'agent'} onClick={() => setMobilePane('agent')}>研究助手</Button>
     </div>
     <div className="v2-workspace-grid" data-mobile-pane={mobilePane}>
-      <ResearchCanvas state={state} onAnalyze={archived || demo ? undefined : analyze} mutate={mutate} busy={busy}
+      <ResearchCanvas state={state} onAnalyze={readOnly || demo ? undefined : analyze} mutate={mutate} busy={busy}
         onDraftRecovery={offerRecovery} onReview={() => { if (demo) playback.pause(true); setApprovalView('pending'); }}
         onSelectStep={() => { setMobilePane('workflow'); if (demo && !demo.finished) playback.pause(true); }} />
       <section className="v2-agent" aria-label="Deep Agent">
@@ -417,18 +422,19 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
           </div>
           {historicalFailure && <RecoveryNotice compact guidance={recoveryFor(state, historicalFailure)}
             error={historicalFailure.error} onDraft={offerRecovery} />}
-          {state.agent_error && <div className="lab-agent-recovery">
-            {!archived && canResearch && state.agent_error.code === 'MODEL_AUTH_FAILED' &&
+          {stopped && <p role="status">研究已按过拟合停止规则结束。{session.stop_reason}</p>}
+    {!stopped && state.agent_error && <div className="lab-agent-recovery">
+            {!readOnly && canResearch && state.agent_error.code === 'MODEL_AUTH_FAILED' &&
               <p>请在侧边栏检查或更新 API Key。</p>}
-            {!archived && canResearch && !session.active_turn && retryableTurn && <Button disabled={busy}
+            {!readOnly && canResearch && !session.active_turn && retryableTurn && <Button disabled={busy}
               onClick={() => void mutate(() => researchApi.retryTurn(id, retryableTurn, apiKey))}>从断点继续</Button>}
-            {!retryableTurn && !archived && canResearch && !session.active_turn && !draft && state.agent_error.retryable && lastUserMessage &&
+            {!retryableTurn && !readOnly && canResearch && !session.active_turn && !draft && state.agent_error.retryable && lastUserMessage &&
               <Button onClick={() => { setDraft(lastUserMessage.content); textarea.current?.focus(); }}>填入上次消息</Button>}</div>}
         </div>
-        {!demo && !archived && !canResearch && !session.active_turn && <div className="v2-compose">
+        {!demo && !readOnly && !canResearch && !session.active_turn && <div className="v2-compose">
           <p className="v2-muted">请先在侧边栏设置 API Key，再发送研究消息。</p>
         </div>}
-        {!demo && !archived && (canResearch || !!session.active_turn || !!draft) && <form className="v2-compose" onSubmit={send}>
+        {!demo && !readOnly && (canResearch || !!session.active_turn || !!draft) && <form className="v2-compose" onSubmit={send}>
           <div className="v2-compose-bar">
             <label className="v2-message-author" htmlFor="research-message">你</label>
             <Input.TextArea aria-label="研究消息" aria-describedby="research-message-help" id="research-message"
@@ -467,7 +473,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
       }}>
       <div className="v2-approval-content" style={dialogView === 'history' ? {display: 'none'} : undefined}>
         {approvalView === 'pending' && (error || connectionError) && <p className="v2-error" role="alert">{error || connectionError}</p>}
-        {!archived && proposals.map(proposal => <ApprovalCard key={proposal.id + ':' + proposal.version} sessionId={id}
+        {!readOnly && proposals.map(proposal => <ApprovalCard key={proposal.id + ':' + proposal.version} sessionId={id}
           proposal={proposal} apiKey={apiKey} busy={busy} mutate={mutate} onDiscuss={openConversation}
           demoActions={demo && <>
             <p className="v2-demo-approval-note">{playback.playing ? '演示会自动批准这一步，你也可以现在批准或暂停。' : '演示已暂停。批准这一步后，将显示模拟执行过程。'}</p>
@@ -480,7 +486,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
       </div>
       {dialogView === 'history' && <div className="v2-approval-content">
         {approvalView === 'history' && connectionError && <p className="v2-error" role="alert">{connectionError}</p>}
-        <ApprovalHistory state={state} readOnly={archived} />
+        <ApprovalHistory state={state} readOnly={readOnly} />
       </div>}
     </Modal>
   </main>;

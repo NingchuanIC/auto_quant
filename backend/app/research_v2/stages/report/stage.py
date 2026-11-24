@@ -67,14 +67,18 @@ def report_preflight(action, params):
 
 async def run_report(action, params):
     if 'sections' in action.metadata['stage_input']:
-        bundle = AnalysisBundle.model_validate(action.metadata['stage_input'])
-        return Result(bundle, evidence={'analysis_ids': [section.artifact_id for section in bundle.sections]})
+        return aggregate_result(action.metadata['stage_input'])
     inp = ReportInput.model_validate(action.metadata['stage_input'])
     try:
         output = await generate_report(gateway(action), inp, action.context)
     except DeepSeekError as exc:
         raise ResearchError('MODEL_STAGE_FAILED', str(exc), retryable=True) from None
     return Result(output, evidence={'evaluation_id': inp.evaluation_id, 'metrics': [item.metric for item in output.findings]})
+
+
+def aggregate_result(payload):
+    bundle = AnalysisBundle.model_validate(payload)
+    return Result(bundle, evidence={'analysis_ids': [section.artifact_id for section in bundle.sections]})
 
 
 stage = define_stage(

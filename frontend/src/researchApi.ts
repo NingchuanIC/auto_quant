@@ -37,7 +37,8 @@ export type ResearchConclusion = {
 };
 export type ResearchSession = {
   activity_status?: ActivityStatus; latest_stage_title?: string | null;
-  id: string; title: string | null; market: AssetType; status: 'active' | 'archived';
+  id: string; title: string | null; market: AssetType; status: 'active' | 'archived' | 'stopped';
+  stop_reason?: string; stop_report_id?: string;
   brief: string | null; active_turn: string | null; updated_at: string; holdout_start: string | null;
   approval_mode?: ApprovalMode; maximum_iterations?: number | null; research_preferences?: string;
   workflow_demo?: WorkflowDemo | null;
@@ -79,7 +80,7 @@ export type ResearchState = {
   evidence: {id: string; artifact_id: string; kind: string; observations: Data}[];
   activity: {name: string; skill?: string; status: string; turn_id: string}[];
   messages: {id: string; turn_id?: string; role: 'user' | 'assistant'; content: string; created_at: string}[];
-  approvals: {id: string; proposal_id: string; version: number; decision: string; created_at: string; feedback: string; source?: ApprovalMode | 'demo'}[];
+  approvals: {id: string; proposal_id: string; version: number; decision: string; created_at: string; feedback: string; source?: ApprovalMode | 'demo' | 'walk_forward_closeout'}[];
 };
 
 type ResearchSnapshotResponse = Omit<ResearchState, 'evidence'> & {
@@ -137,7 +138,7 @@ export const researchApi = {
   },
   updatePolicy: (id: string, approval_mode: ApprovalMode, maximum_iterations?: number) =>
     request<ResearchSession>(`${sessionUrl(id)}/policy`, 'PATCH', {approval_mode, maximum_iterations}),
-  status: (id: string, status: ResearchSession['status']) => request(`${sessionUrl(id)}/status/${status}`, 'POST'),
+  status: (id: string, status: 'active' | 'archived') => request(`${sessionUrl(id)}/status/${status}`, 'POST'),
   message: (id: string, message: string, deepseek_api_key: string, request_id: string) =>
     request(`${sessionUrl(id)}/messages`, 'POST', {request_id,
       message, deepseek_api_key: deepseek_api_key || undefined}),

@@ -1,0 +1,10 @@
+{
+  "name": "Walk-forward 过拟合检测",
+  "when": "模型回测显示实验组异常优异，需要复核因子增益是否在滚动样本外消失时使用。常规表现、缺少可比较指标或无法追溯实验配置时跳过。",
+  "inputs": ["StageEvaluation", "StageExperiment"],
+  "skill": "backtest-and-robustness",
+  "requires_model": false,
+  "order": 6.5,
+  "review": "确认同源回测与实验、已冻结开发期、覆盖门槛和自动收尾规则。三窗均有效且至少两窗命中时，自动提交聚合报告并结束研究。",
+  "category": "独立分析"
+}

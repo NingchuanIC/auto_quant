@@ -4,6 +4,7 @@ from ...report import AnalysisBundle, ReportOutput
 from ..common import settings_from_hypothesis
 from ..common import gateway, has_both_groups, inherited, record_input
 from ..definition import define_stage
+from ..walk_forward.stage import WalkForwardReport
 from app.contracts.base import Contract
 from app.llm.providers.deepseek import DeepSeekError
 from app.modules.evaluation.contracts import EvaluationInput, EvaluationOutput
@@ -48,19 +49,28 @@ def reflection_preflight(action, params):
     if lineage.get('hypothesis') != source['id']:
         raise ResearchError('INCOMPATIBLE_ARTIFACT', '证据与假设来自不同研究分支。')
     observations = []
+    validation_diagnostics = []
     if bundle:
         if (bundle.hypothesis_id != source['id'] or report['metadata']['stage_lineage'].get('hypothesis') != source['id']
                 or report['metadata']['iteration'] != iteration or iteration != source['metadata']['iteration']):
             raise ResearchError('INCOMPATIBLE_ARTIFACT', '汇总报告须与本轮假设配对使用')
         lineage['report'] = report['id']
         observations = [section.model_dump(mode='json') for section in bundle.sections]
+        for section in bundle.sections:
+            if section.stage == 'StageReport' and section.observations.get('method_id') == 'walk_forward':
+                walk = WalkForwardReport.model_validate(section.observations)
+                # Keep the observed test metrics and their interpretation out of the next-factor prompt.
+                validation_diagnostics.append({
+                    'report_id': section.artifact_id,
+                    **walk.model_dump(mode='json', include={'development_window', 'windows', 'valid_windows', 'rule'}),
+                })
     elif report:
         if not evaluated or ReportOutput.model_validate(report['content']).evaluation_id != evaluated['id']:
             raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告与评估来自不同研究分支')
         lineage['report'] = report['id']
     hypothesis = HypothesisOutput.model_validate(source['content'])
     inputs = dict(evaluation=evaluation, factors=hypothesis.factor_specifications,
-                  hypothesis=hypothesis, experiment_settings=settings)
+                  hypothesis=hypothesis, experiment_settings=settings, experiment_history=validation_diagnostics)
     if action.frozen is None or 'review_request' in action.frozen['stage_input']:
         inp = RegisteredReflectionInput(**inputs, aggregate_sections=observations, review_request=action.research_question, mode=params.mode)
     else:

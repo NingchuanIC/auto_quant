@@ -20,7 +20,8 @@ const filterLabels = {all: '全部状态', active: '进行中', concluded: '已�
 type Status = keyof typeof filterLabels;
 
 function sessionState(session: ResearchSession) {
-  return session.status === 'active' && session.activity_status === 'concluded' ? 'concluded' : session.status;
+  return session.status === 'stopped' || (session.status === 'active' && session.activity_status === 'concluded')
+    ? 'concluded' : session.status;
 }
 
 type Props = {

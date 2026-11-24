@@ -74,7 +74,6 @@ def main():
     group_results = []
     sample_fingerprint = None
     rolling = bool(inp.rank_ic_source and inp.rank_ic_source.window_number)
-    train_score_segment = 'train'
     if rolling and settings.model != 'LinearModel':
         dates = D.calendar(start_time=str(settings.train_start), end_time=str(settings.train_end), freq='day')
         purge = settings.label_horizon_days + 1
@@ -173,18 +172,6 @@ def main():
                 emit("log", group=group, message=f"MLP 训练完成，最佳步数 {best}")
             else:
                 raise ValueError(f"不支持的模型：{settings.model}")
-            SignalRecord(model, dataset, recorder).generate()
-            if inp.rank_ic_source:
-                # SignalRecord has already predicted validation for this exact fitted model.
-                validation_pred = recorder.load_object('pred.pkl').iloc[:, 0]
-                train_pred = model.predict(dataset, segment=train_score_segment)
-                predictions['train'][group] = train_pred
-                predictions['validation'][group] = validation_pred
-                if group == 'control':
-                    shared_labels = {
-                        'train': dataset.prepare(train_score_segment, col_set='label', data_key=DataHandlerLP.DK_R).iloc[:, 0],
-                        'validation': recorder.load_object('label.pkl').iloc[:, 0],
-                    }
             best_metrics = {}
             for split, history in evals.items():
                 if isinstance(history, dict):
@@ -202,7 +189,19 @@ def main():
                 validation_scores = model.predict(dataset, segment='valid').to_frame('score')
                 validation_labels = dataset.prepare('valid', col_set='label', data_key=DataHandlerLP.DK_R)
                 recorder.save_objects(**{'validation_pred.pkl': validation_scores, 'validation_label.pkl': validation_labels})
+            SignalRecord(model, dataset, recorder).generate()
             label_data = recorder.load_object('label.pkl').iloc[:, 0]
+            if inp.rank_ic_source:
+                # SignalRecord has already predicted validation for this exact fitted model.
+                validation_pred = recorder.load_object('pred.pkl').iloc[:, 0]
+                train_pred = model.predict(dataset, segment='train')
+                predictions['train'][group] = train_pred
+                predictions['validation'][group] = validation_pred
+                if group == 'control':
+                    shared_labels = {
+                        'train': dataset.prepare('train', col_set='label', data_key=DataHandlerLP.DK_R).iloc[:, 0],
+                        'validation': label_data,
+                    }
             fingerprint = label_fingerprint(label_data, settings.label_horizon_days)
             if sample_fingerprint is not None and sample_fingerprint != fingerprint:
                 raise ValueError('两组的标签、日期或标的不同，不能比较')
@@ -211,7 +210,7 @@ def main():
             emit("group", group=group, message="训练完成" if settings.model == 'LinearModel' else f"训练完成，最佳{'步数' if settings.model == 'MLP' else '轮次'} {best}")
     if inp.rank_ic_source:
         rows = []
-        for split, start, end, cutoff in [('train', settings.train_start, settings.train_end, train_end),
+        for split, start, end, cutoff in [('train', settings.train_start, settings.train_end, segments['train'][1]),
                                           ('validation', settings.valid_start, settings.valid_end, valid_end)]:
             calendar = D.calendar(start_time=str(start), end_time=str(end), freq='day')
             rows.extend(daily_rank_ic(split, calendar, cutoff, **predictions[split], label=shared_labels[split]))

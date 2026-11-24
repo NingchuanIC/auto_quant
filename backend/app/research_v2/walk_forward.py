@@ -12,9 +12,6 @@ class RollingRule(BaseModel):
     min_shared_instruments: int = Field(default=5, ge=2)
 
 
-DEFAULT_RULE = RollingRule()
-
-
 def windows(calendar, settings):
     """Split the approved validation sessions into thirds, allocating remainder in order."""
     days = [str(day) for day in calendar if str(settings.train_start) <= str(day) <= str(settings.valid_end)]
@@ -24,8 +21,10 @@ def windows(calendar, settings):
     valid = [d for d in days if d >= str(settings.valid_start)]
     if len(days) != len(train) + len(valid):
         return [], '训练期与验证期之间含未获批交易日，无法连续扩展训练窗口。'
-    if len(train) < 3 or len(valid) < 9:
-        return [], f'训练期有 {len(train)} 个交易日、评分期共 {len(valid)} 个交易日，无法为三个窗口保留两日标签边界。'
+    purge = getattr(settings, 'label_horizon_days', 1) + 1
+    if len(train) <= purge or len(valid) < 3 * (purge + 1):
+        return [], (f'训练期有 {len(train)} 个交易日，评分期共 {len(valid)} 个交易日，'
+                    f'每窗需保留 {purge} 个交易日以覆盖收益标签。')
     folds = []
     size, extra = divmod(len(valid), 3)
     for i in range(3):
@@ -33,8 +32,8 @@ def windows(calendar, settings):
         scoring, valid = valid[:n], valid[n:]
         folds.append(dict(number=i + 1, train_start=train[0], train_end=train[-1],
                           score_start=scoring[0], score_end=scoring[-1],
-                          train_label_end=train[-3], score_label_end=scoring[-3],
-                          train_capacity=len(train)-2, score_capacity=n-2))
+                          train_label_end=train[-purge-1], score_label_end=scoring[-purge-1],
+                          train_capacity=len(train)-purge, score_capacity=n-purge))
         train += scoring
     return folds, ''
 
@@ -54,7 +53,8 @@ def decision(folds, rule, missing=''):
     hits = [w for w in eligible if w['hit']]
     if len(eligible) != 3 or len(folds) != 3:
         status = 'insufficient'
-        details = [f"第 {w['number']} 窗口训练/评分有效日 {w['train']['valid_days']}/{w['validation']['valid_days']}，每期至少 {rule.min_valid_days} 日" for w in folds if w.get('hit') is None]
+        details = [(f"第 {w['number']} 窗口训练/评分有效日 {w['train']['valid_days']}/{w['validation']['valid_days']}，"
+                    f"每期至少 {rule.min_valid_days} 日。{w.get('gap', '')}") for w in folds if w.get('hit') is None]
         reason = missing or '；'.join(details) or f'仅有 {len(eligible)} 个有效窗口，需要 3 个。'
     else:
         status = 'stopped' if len(hits) >= 2 else 'passed'
