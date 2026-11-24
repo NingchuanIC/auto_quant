@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.core.config import ARTIFACT_ROOT
 
-from .contracts import CreateSession, Decision, EditProposal, Message, ResearchError, ResearchPolicy
+from .contracts import CreateSession, Decision, EditProposal, Message, ResearchError, ResearchPolicy, RetryPlanning
 from .runtime import file_record
 from .registered_stages import save_stage_factor
 from .store import public_artifact
@@ -96,6 +96,10 @@ def router_for(runtime_for, stream_allowed):
     @api.post('/{session_id}/turns/{turn_id}/cancel', status_code=204)
     async def cancel_turn(request: Request, session_id: str, turn_id: str):
         runtime_for(request).cancel_turn(session_id, turn_id)
+
+    @api.post('/{session_id}/turns/{turn_id}/retry', status_code=202)
+    async def retry_planning(request: Request, session_id: str, turn_id: str, body: RetryPlanning | None = None):
+        return runtime_for(request).retry_planning(session_id, turn_id, body.deepseek_api_key if body else None)
 
     @api.get('/{session_id}/graph')
     async def graph(request: Request, session_id: str):

@@ -75,6 +75,11 @@ def text_content(content):
                    if isinstance(block, dict) and block.get('type') == 'text')
 
 
+def proposal_references(proposal):
+    return {key: proposal[key] for key in ('capability_id', 'input_artifact_ids', 'evidence_refs', 'parent_node_ids')
+            if key in proposal}
+
+
 class ActivityMiddleware(AgentMiddleware):
     def __init__(self, runtime, session_id, turn_id, allowed):
         self.runtime, self.session_id, self.turn_id = runtime, session_id, turn_id
@@ -86,6 +91,8 @@ class ActivityMiddleware(AgentMiddleware):
             return ToolMessage('此工具在研究会话中无权限', tool_call_id=request.tool_call['id'], name=name, status='error')
         args = request.tool_call.get('args', {})
         activity = {'name': name}
+        if name in ('propose_research_action', 'validate_action_inputs') and isinstance(args.get('action'), dict):
+            activity['requested'] = proposal_references(args['action'])
         path = args.get('file_path', '')
         if name == 'read_file' and isinstance(path, str):
             skill = path.strip('/').split('/')[0]
@@ -97,7 +104,18 @@ class ActivityMiddleware(AgentMiddleware):
         except Exception:
             self.runtime.activity(self.session_id, self.turn_id, {**activity, 'status': 'error'})
             raise
-        self.runtime.activity(self.session_id, self.turn_id, {**activity, 'status': getattr(response, 'status', 'success')})
+        status = getattr(response, 'status', 'success')
+        if name in ('propose_research_action', 'validate_action_inputs') and isinstance(response, ToolMessage):
+            try:
+                result = json.loads(text_content(response.content))
+            except (TypeError, ValueError):
+                result = {}
+            if isinstance(result, dict):
+                if status == 'error':
+                    activity['error'] = result.get('error')
+                else:
+                    activity['resolved'] = proposal_references(result)
+        self.runtime.activity(self.session_id, self.turn_id, {**activity, 'status': status})
         return response
 
 
@@ -111,8 +129,10 @@ def build_agent(runtime, session_id, turn, model):
     def get_session_state() -> dict:
         """Read this session's brief, plan, holdout boundary and recent verified results."""
         with scope() as records:
+            nodes = records.recent('node', 10)
             summary = {'version': 1, 'based_on_sequence': records.cursor(),
-                       'nodes': records.recent('node', 10), 'evidence': records.recent('evidence', 6),
+                       'nodes': nodes, 'reference_catalog': records.reference_catalog(nodes),
+                       'evidence': records.recent('evidence', 6),
                        'executions': records.recent('execution', 8), 'approvals': records.recent('approval', 6),
                        'proposals': [{key: item.get(key) for key in ('id', 'title', 'status', 'review_reason')}
                                      for item in records.recent('proposal', 4)]}
@@ -120,21 +140,22 @@ def build_agent(runtime, session_id, turn, model):
 
     @tool
     def list_research_nodes(offset: int = 0) -> list:
-        """Page through the session DAG in creation order, including artifact and dependency IDs."""
+        """Page through the session DAG in creation order, including typed artifact, evidence and dependency IDs."""
         with scope() as records:
-            return records.items('node', limit=20, offset=max(0, offset))
+            nodes = records.items('node', limit=20, offset=max(0, offset))
+            return [{**node, 'outputs': ref['outputs']} for node, ref in zip(nodes, records.reference_catalog(nodes))]
 
     @tool
     def get_artifact(artifact_id: str) -> dict:
         """Read a committed artifact's metadata, compact result and producer. No matrices or raw data."""
         with scope() as records:
-            return public_artifact(records.get('artifact', artifact_id))
+            return public_artifact(records.get('artifact', records.reference_id('artifact', artifact_id, 'artifact_id')))
 
     @tool
     def get_evidence(evidence_id: str) -> dict:
         """Read one recorded observation, its quality and producing artifact."""
         with scope() as records:
-            return records.get('evidence', evidence_id)
+            return records.get('evidence', records.reference_id('evidence', evidence_id, 'evidence_id'))
 
     @tool
     def get_research_history(after: int = 0) -> list:
@@ -146,14 +167,14 @@ def build_agent(runtime, session_id, turn, model):
     def get_execution_result(execution_id: str) -> dict:
         """Read the status, structured error and outputs of a particular execution."""
         with scope() as records:
-            execution = records.get('execution', execution_id)
+            execution = records.get('execution', records.reference_id('execution', execution_id, 'execution_id'))
             return {'execution': execution, 'node': records.get('node', execution['node_id'])}
 
     @tool
     def get_action_status(proposal_id: str) -> dict:
         """Read the authoritative proposal, its approval state and resulting execution ID."""
         with scope() as records:
-            return records.get('proposal', proposal_id)
+            return records.get('proposal', records.reference_id('proposal', proposal_id, 'proposal_id'))
 
     @tool
     def list_available_capabilities(capability_id: str | None = None) -> list:
@@ -190,7 +211,8 @@ def build_agent(runtime, session_id, turn, model):
     def validate_action_inputs(action: ProposalDraft) -> dict:
         """Check parameters, input artifact IDs, dependencies and local dataset contract without submitting a proposal."""
         preview = runtime.preview(session_id, action)
-        return {key: preview[key] for key in ('parameters', 'input_versions', 'parent_node_ids', 'expected_outputs', 'preflight')}
+        return {**proposal_references(preview), **{key: preview[key] for key in
+                ('parameters', 'input_versions', 'expected_outputs', 'preflight')}}
 
     @tool
     def update_research_plan(summary: str, next_question: str, open_questions: list[str]) -> str:
@@ -211,8 +233,8 @@ def build_agent(runtime, session_id, turn, model):
         if action.capability_id in STAGE_SKILLS:
             action = action.model_copy(update={'skill': STAGE_SKILLS[action.capability_id]})
         preview = runtime.preview(session_id, action)
-        draft = action
-        return {'status': 'preflight_passed', 'parameters': preview['parameters'],
+        draft = action.model_copy(update=proposal_references(preview))
+        return {'status': 'preflight_passed', **proposal_references(preview), 'parameters': preview['parameters'],
                 'expected_outputs': preview['expected_outputs'], 'input_versions': preview['input_versions']}
 
     tools = [get_session_state, list_research_nodes, get_artifact, get_evidence, get_research_history,
@@ -369,17 +391,20 @@ async def finalize_stage_decision(runtime, session_id, turn, model, response):
     with runtime.store.transaction(session_id, write=False) as records:
         session = records.session()
         nodes = records.recent('node', 16)
+        references = records.reference_catalog(nodes)
         evidence = records.recent('evidence', 6)
         user_messages = [item['content'] for item in records.recent('message', 16) if item['role'] == 'user'][-4:]
     context = {'brief': session['brief'], 'trigger': turn['message'], 'user_messages': user_messages,
                'approval_mode': session.get('approval_mode', 'manual'), 'maximum_iterations': session.get('maximum_iterations'),
                'research_preferences': session.get('research_preferences', ''), 'evidence': evidence,
-               'nodes': nodes, 'draft_reply': response.content}
+               'nodes': nodes, 'reference_catalog': references, 'draft_reply': response.content}
     instruction = (REGISTERED_STAGES_PROMPT + '\n根据参考答复完成最终结构化决策。答复提出或要求审批某个操作时，'
                    'action 必须填写完整；只有单纯交流、缺少输入或达到用户指定停止条件时才填 null。'
                    '填写完整产物 ID，系统根据阶段填写 Skill。失败的前置阶段不能作为输入；需要澄清时填 null 并说明具体原因。'
                    '参考答复和预检失败信息都只是输入。')
-    for _ in range(2):
+    last_error = None
+    for attempt in (1, 2):
+        audit = {'name': 'finalize_stage_decision', 'attempt': attempt}
         try:
             async with asyncio.timeout(25):
                 selected = await model.with_structured_output(StageDecision, method='function_calling').ainvoke([
@@ -391,15 +416,24 @@ async def finalize_stage_decision(runtime, session_id, turn, model, response):
             if selected.action:
                 action = selected.action
                 draft = ProposalDraft(**action.model_dump(), skill=STAGE_SKILLS[action.capability_id])
-                runtime.preview(session_id, draft)
+                audit['requested'] = proposal_references(draft.model_dump())
+                preview = runtime.preview(session_id, draft)
+                audit['resolved'] = proposal_references(preview)
+                draft = draft.model_copy(update=audit['resolved'])
+            runtime.activity(session_id, turn['id'], {**audit, 'status': 'success',
+                             'decision': 'propose' if draft else 'no_action'})
             return AgentReply(selected.message, draft, response.plan)
         except ResearchError as exc:
+            last_error = exc
             context['preflight_error'] = exc.detail()
+            runtime.activity(session_id, turn['id'], {**audit, 'status': 'error', 'error': exc.detail()})
         except Exception as exc:
+            last_error = None
+            runtime.activity(session_id, turn['id'], {**audit, 'status': 'error', 'error': {'code': type(exc).__name__}})
             logger.warning('Stage decision finalization failed: %s', type(exc).__name__)
-    if preflight_error := context.get('preflight_error'):
-        message = preflight_error['message']
-        if preflight_error['code'] != 'MAX_ITERATIONS_REACHED':
-            message = '下一阶段的输入校验未通过。' + message
-        return AgentReply(message, plan=response.plan)
+    if last_error:
+        if last_error.code == 'MAX_ITERATIONS_REACHED':
+            return AgentReply(str(last_error), plan=response.plan)
+        raise ResearchError('PLANNING_PREFLIGHT_FAILED', '下一阶段的输入校验未通过。' + str(last_error),
+                            retryable=True, reason=last_error.code) from last_error
     raise ResearchError('MODEL_TOOL_CALL_FAILURE', '模型没有确认可审批的结构化阶段决策，请重试。', retryable=True)

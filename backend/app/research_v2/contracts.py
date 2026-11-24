@@ -64,13 +64,17 @@ class Message(Contract):
     deepseek_api_key: SecretStr | None = Field(default=None, max_length=512)
 
 
+class RetryPlanning(Contract):
+    deepseek_api_key: SecretStr | None = Field(default=None, max_length=512)
+
+
 class ProposalDetails(Contract):
     title: ShortText
     research_question: ShortText
     rationale: ShortText
-    evidence_refs: list[Reference] = Field(default_factory=list, max_length=20)
-    input_artifact_ids: list[Reference] = Field(default_factory=list, max_length=20)
-    parent_node_ids: list[Reference] = Field(default_factory=list, max_length=20)
+    evidence_refs: list[Reference] = Field(default_factory=list, max_length=20, description='Evidence IDs from reference_catalog.outputs[].evidence_ids.')
+    input_artifact_ids: list[Reference] = Field(default_factory=list, max_length=20, description='Artifact IDs from reference_catalog.outputs[].artifact_id.')
+    parent_node_ids: list[Reference] = Field(default_factory=list, max_length=20, description='Node IDs from reference_catalog[].node_id.')
     parameters: dict
     preserved_settings: list[ShortText] = Field(default_factory=list, max_length=15)
     changed_conditions: list[ShortText] = Field(default_factory=list, max_length=15)

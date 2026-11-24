@@ -245,6 +245,11 @@ class ResearchRuntime:
 
     def _proposal(self, records, draft, previous=None):
         key = previous['id'] if previous else identifier()
+        draft = draft.model_copy(update={
+            field: [records.reference_id(kind, ref, field) for ref in getattr(draft, field)]
+            for field, kind in (('input_artifact_ids', 'artifact'), ('evidence_refs', 'evidence'),
+                                ('parent_node_ids', 'node'))
+        })
         capability, params, action = self._validate(records, draft, proposal_id=key)
         # A policy change governs new proposals. Already issued proposals keep their approval scope.
         maximum = action.session.get('maximum_iterations')
@@ -620,8 +625,37 @@ class ResearchRuntime:
         self._launch_turn(session_id, turn)
         return turn
 
-    def _start_turn(self, records, turn_id, message, source):
+    def retry_planning(self, session_id, turn_id, supplied_key=None):
+        with self.store.transaction(session_id) as records:
+            session = self._active(records)
+            previous = records.get('turn', turn_id)
+            successor = records.conn.execute(
+                "SELECT id FROM records WHERE session_id=? AND kind='turn' AND json_extract(body,'$.retry_of')=?",
+                (session_id, turn_id),
+            ).fetchone()
+            if successor:
+                return records.get('turn', successor[0])
+            if (records.recent('turn', 1)[0]['id'] != turn_id or not records.planning_checkpoint_error(previous)
+                    or session['active_turn'] or any(p['status'] == 'pending' for p in records.items('proposal'))
+                    or any(e['status'] in ('running', 'queued') for e in records.items('execution'))):
+                raise ResearchError('NO_PLANNING_CHECKPOINT', '此决策没有可恢复的规划断点', 409)
+            batch = [item for item in records.items('observation') if item.get('turn_id') == turn_id]
+            if not batch or '\n'.join(item['message'] for item in batch) != previous['message']:
+                raise ResearchError('NO_PLANNING_CHECKPOINT', '无法核对原决策的触发事件', 409)
+            if supplied_key or not self.keys.get(session_id):
+                self.remember_key(session_id, self.require_model_key(supplied_key))
+            turn = self._start_turn(records, identifier(), previous['message'], 'event', retry_of=turn_id)
+            for item in batch:
+                records.put('observation', {**item, 'consumed': True, 'turn_id': turn['id']}, update=True)
+            records.event('agent.checkpoint_resumed', {'turn_id': turn['id'], 'retry_of': turn_id,
+                                                       'observation_ids': [item['id'] for item in batch]})
+        self._launch_turn(session_id, turn)
+        return turn
+
+    def _start_turn(self, records, turn_id, message, source, *, retry_of=None):
         turn = {'id': turn_id, 'message': message, 'source': source, 'status': 'running', 'created_at': now()}
+        if retry_of:
+            turn['retry_of'] = retry_of
         records.put('turn', turn)
         records.update_session(active_turn=turn_id)
         if source == 'user':
@@ -724,7 +758,7 @@ class ResearchRuntime:
         turn.update(status='failed' if error else 'completed', error=error.detail() if error else None, finished_at=now())
         records.put('turn', turn, update=True)
         records.update_session(active_turn=None)
-        if error and turn['source'] == 'event':
+        if error and turn['source'] == 'event' and error.code != 'PLANNING_PREFLIGHT_FAILED':
             for item in records.items('observation'):
                 if item.get('turn_id') == turn_id:
                     records.put('observation', {**item, 'consumed': False}, update=True)

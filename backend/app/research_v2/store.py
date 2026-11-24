@@ -1,5 +1,6 @@
 """Account-local SQLite state and an append-only session event stream."""
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -31,6 +32,55 @@ class Records:
             raise ResearchError('NOT_FOUND', '当前研究中没有此记录', 404)
         return json.loads(row[0])
 
+    def reference_id(self, kind, identifier, field):
+        """Resolve a typed reference inside this session only, preferring an exact ID."""
+        rows = self.conn.execute(
+            'SELECT kind FROM records WHERE session_id=? AND id=?',
+            (self.session_id, identifier),
+        )
+        exact_kinds = [row[0] for row in rows]
+        if kind in exact_kinds:
+            return identifier
+        reason = '当前会话没有匹配记录'
+        if exact_kinds:
+            reason = '该 ID 指向 ' + ', '.join(exact_kinds)
+        elif re.fullmatch(r'[0-9a-fA-F]{8}[0-9a-fA-F-]{0,27}', identifier):
+            # Older studies also have named records. Only match prefixes of canonical UUIDs.
+            rows = self.conn.execute(
+                'SELECT id FROM records WHERE session_id=? AND kind=? AND id LIKE ?',
+                (self.session_id, kind, identifier + '%'),
+            )
+            matches = [row[0] for row in rows if re.fullmatch(
+                r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', row[0])]
+            if len(matches) == 1:
+                return matches[0]
+            if matches:
+                reason = '前缀匹配多条同类记录，请提供完整 ID'
+        raise ResearchError('NOT_FOUND', f'{field} 中的 {identifier!r} 需要 {kind} ID。{reason}。', 404)
+
+    def reference_catalog(self, nodes):
+        """Give the model the committed IDs behind each node, without loading artifact content."""
+        catalog = {node['id']: {'node_id': node['id'], 'iteration': node.get('iteration'),
+                                'capability_id': node.get('capability_id'), 'outputs': []} for node in nodes}
+        rows = self.conn.execute("""
+            SELECT n.id, a.id, json_extract(a.body,'$.type'), e.id
+            FROM json_each(?) selected
+            JOIN records n ON n.session_id=? AND n.kind='node' AND n.id=selected.value
+            JOIN json_each(n.body,'$.output_artifact_ids') output
+            JOIN records a ON a.session_id=n.session_id AND a.kind='artifact' AND a.id=output.value
+            LEFT JOIN json_each(a.body,'$.evidence_ids') cited
+            LEFT JOIN records e ON e.session_id=a.session_id AND e.kind='evidence' AND e.id=cited.value
+        """, (encode(list(catalog)), self.session_id))
+        by_artifact = {}
+        for node_id, artifact_id, kind, evidence_id in rows:
+            if artifact_id not in by_artifact:
+                entry = {'artifact_id': artifact_id, 'type': kind, 'evidence_ids': []}
+                by_artifact[artifact_id] = entry
+                catalog[node_id]['outputs'].append(entry)
+            if evidence_id:
+                by_artifact[artifact_id]['evidence_ids'].append(evidence_id)
+        return list(catalog.values())
+
     def items(self, kind, limit=None, offset=0):
         query = 'SELECT body FROM records WHERE session_id=? AND kind=? ORDER BY rowid'
         args = (self.session_id, kind)
@@ -55,6 +105,20 @@ class Records:
 
     def session(self):
         return self.get('session', self.session_id)
+
+    def planning_checkpoint_error(self, turn):
+        if turn.get('source') != 'event':
+            return None
+        error = turn.get('error') or {}
+        if turn['status'] == 'failed' and error.get('retryable') and error['code'] != 'CANCELED':
+            return error
+        if turn['status'] == 'completed':
+            # Older versions turned a failed typed-ID lookup into this exact assistant reply.
+            last = self.recent('message', 1)
+            if (last and last[0].get('turn_id') == turn['id'] and last[0]['role'] == 'assistant'
+                    and last[0]['content'] == '下一阶段的输入校验未通过。当前研究中没有此记录'):
+                return ResearchError('PLANNING_PREFLIGHT_FAILED', last[0]['content'], retryable=True).detail()
+        return None
 
     def was_deleted(self):
         return self.conn.execute('SELECT 1 FROM deleted_sessions WHERE id=?', (self.session_id,)).fetchone() is not None
@@ -189,6 +253,7 @@ class SessionStore:
             session = records.session()
             fields = ('node', 'execution', 'proposal', 'message', 'approval')
             latest_turns = records.recent('turn', 1)
+            checkpoint_error = records.planning_checkpoint_error(latest_turns[0]) if latest_turns else None
             revised = [json.loads(row[0])['previous'] for row in records.conn.execute(
                 "SELECT payload FROM events WHERE session_id=? AND type='proposal.updated' ORDER BY seq", (session_id,),
             )]
@@ -196,7 +261,8 @@ class SessionStore:
                     **{kind + 's': records.items(kind) for kind in fields},
                     'proposal_history': [{**item, 'status': 'revised'} for item in revised],
                     'evidence': records.items('evidence'),
-                    'agent_error': latest_turns[0].get('error') if latest_turns else None,
+                    'agent_error': checkpoint_error or (latest_turns[0].get('error') if latest_turns else None),
+                    'retryable_event_turn_id': latest_turns[0]['id'] if checkpoint_error else None,
                     'artifacts': [public_artifact(item) for item in records.items('artifact')],
                     'activity': [json.loads(row[0]) for row in reversed(records.conn.execute(
                         "SELECT payload FROM events WHERE session_id=? AND type='agent.activity' ORDER BY seq DESC LIMIT 25",
