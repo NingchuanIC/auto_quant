@@ -6,6 +6,7 @@ import {researchApi, type CriterionCheck, type CriterionObservation, type Criter
   type ResearchState} from './researchApi';
 import RegisteredStageView, {stageTitles, type RegisteredStage} from './RegisteredStageView';
 import {stageUI} from './stages/registry';
+import {ResearchComparison} from './ResearchEvidence';
 import WorkflowDemoArtifact from './WorkflowDemoArtifact';
 import {MeasurementEstimates} from './Measurement';
 import {canRetryExecution, recoveryFor, RecoveryNotice} from './ResearchRecovery';
@@ -499,6 +500,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
         }}>{rounds.map(value => <option key={value ?? 'unknown'} value={value ?? ''}>{roundName(value)}</option>)}</select></label> :
         round !== null && <span>{roundName(round)}</span>}
     </FlowNavigation>
+    <ResearchComparison key={session.id} state={state} onInspect={selectNode} />
     <section className="v2-canvas" aria-label="流程内容" ref={contentPane}><div className="v2-reading-column">
     {selectedKey === 'conclusion' && displayedConclusion ? <Conclusion conclusion={displayedConclusion} state={state}
       selectNode={selectNode} selectVersion={setSelectedVersion} /> :
