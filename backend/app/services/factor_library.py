@@ -11,6 +11,22 @@ FIELD = re.compile(r'\$[A-Za-z_][A-Za-z0-9_]*')
 DB_PATH = FACTOR_DB
 
 
+ALPHA158_DESCRIPTIONS = {
+    'KMID': 'K线实体涨跌幅：收盘相对开盘的涨跌幅度，反映日内多空力量对比',
+    'KLEN': '日内高低振幅：最高价与最低价之差占开盘价比例，衡量日内波动率',
+    'KMID2': '实体占振幅比：K线实体长度占全天振幅的比例，衡量日内趋势纯粹度',
+    'KUP': '上影线幅度：上影线长度占开盘价比例，反映日内上方抛压强度',
+    'KUP2': '上影线占振幅比：上影线占全天振幅比例，衡量冲高回落程度',
+    'KLOW': '下影线幅度：下影线长度占开盘价比例，反映日内下方承接支撑',
+    'KLOW2': '下影线占振幅比：下影线占全天振幅比例，衡量探底回升强度',
+    'KSFT': '收盘重心偏移：收盘价相对日内高低点中枢的偏移幅度',
+    'KSFT2': '收盘日内位置：收盘价在全天高低区间中的相对强弱位置',
+    'OPEN0': '开收比：当日开盘价与收盘价之比',
+    'HIGH0': '高收比：当日最高价与收盘价之比',
+    'LOW0': '低收比：当日最低价与收盘价之比',
+}
+
+
 def builtins():
     names = ['KMID','KLEN','KMID2','KUP','KUP2','KLOW','KLOW2','KSFT','KSFT2','OPEN0','HIGH0','LOW0']
     exprs = ['($close-$open)/$open','($high-$low)/$open','($close-$open)/($high-$low+1e-12)',
@@ -22,9 +38,16 @@ def builtins():
         for n in (5, 10, 20, 60):
             names.append(f'{op}{n}')
             exprs.append(f'Ref($close, {n})/$close' if op == 'ROC' else f'Mean($close, {n})/$close')
+            ALPHA158_DESCRIPTIONS[f'{op}{n}'] = (
+                f'{n}日价格变动率：{n}日前收盘价与当前收盘价之比，刻画{n}日动量与反转特征'
+                if op == 'ROC' else
+                f'{n}日均线偏离比：过去{n}日收盘均价与当前收盘价之比，衡量均线乖离程度'
+            )
     return [{'id':'base:' + name, 'name':name, 'expression':expr,
              'required_fields':sorted({m.lower() for m in FIELD.findall(expr)}),
-             'category':'base', 'asset_type':'shared', 'description':'Alpha158 基础因子', 'source':'Qlib Alpha158'}
+             'category':'base', 'asset_type':'shared',
+             'description':ALPHA158_DESCRIPTIONS.get(name, 'Alpha158 基础量价因子'),
+             'source':'Qlib Alpha158'}
             for name, expr in zip(names, exprs)]
 
 
