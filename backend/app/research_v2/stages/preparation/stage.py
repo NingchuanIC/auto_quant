@@ -4,6 +4,7 @@ from ..common import settings_from_hypothesis
 from ..common import checked_hypothesis, inherited, record_input
 from ..definition import define_stage
 from app.contracts.base import Contract
+from pydantic import Field
 from app.core.config import FUTURE_DATA_ROOT, STOCK_DATA_ROOT
 from app.integrations.qlib.experiment import ExperimentError
 from app.modules.hypothesis.contracts import HypothesisOutput
@@ -13,7 +14,10 @@ import os
 
 
 class PreparationOptions(Contract):
-    settings: PreparationSettings | None = None
+    settings: PreparationSettings | None = Field(
+        default=None,
+        description='可选配置覆盖项；仅填写需要覆盖的字段（如 market、model），未指定日期区间时请省略日期字段以自动采用当前数据集默认切分，或先调用 inspect_dataset 查询真实覆盖区间。',
+    )
 
 
 def preparation_preflight(action, params):
@@ -47,8 +51,19 @@ def preparation_preflight(action, params):
         raise ResearchError('INVALID_FACTOR_POOL', str(exc)) from None
     settings = settings.model_copy(update={'baseline_factors': baseline, 'baseline_factor_ids': [item['id'] for item in baseline]})
     root = FUTURE_DATA_ROOT if market == 'future' else STOCK_DATA_ROOT
-    if not (root / 'qlib_cn' / 'calendars' / 'day.txt').is_file():
+    cal_file = root / 'qlib_cn' / 'calendars' / 'day.txt'
+    if not cal_file.is_file():
         raise ResearchError('INSUFFICIENT_COVERAGE', '当前市场缺少本地行情与交易日历')
+    cal_days = [line.strip() for line in cal_file.read_text(encoding='utf-8-sig').splitlines() if line.strip()]
+    if cal_days:
+        from datetime import date as _date, timedelta as _td
+        c_first, c_last = _date.fromisoformat(cal_days[0]), _date.fromisoformat(cal_days[-1])
+        if settings.train_start < c_first - _td(days=7) or settings.test_end > c_last + _td(days=7):
+            raise ResearchError(
+                'INSUFFICIENT_COVERAGE',
+                f'所设日期区间（{settings.train_start} 至 {settings.test_end}）不在本地数据日历（{c_first} 至 {c_last}）覆盖范围内；'
+                f'请省略日期字段以采用当前数据集默认切分，或调用 inspect_dataset 查看有效区间。',
+            )
     lineage, iteration = inherited(artifact)
     record_input(action, PreparationInput(hypothesis=hypothesis, settings=settings), lineage, iteration)
 

@@ -2,6 +2,7 @@ import asyncio
 import json
 import re
 import httpx
+from app.llm.deepseek_network import configure_deepseek_httpx_client
 from app.llm.gateway import LLMRequest, LLMResponse
 
 TRANSIENT_STATUSES = {408, 409, 429, 500, 502, 503, 504}
@@ -43,6 +44,8 @@ class DeepSeekProvider:
         }
         try:
             async with httpx.AsyncClient(timeout=360, transport=self._transport, trust_env=True) as client:
+                if self._transport is None:
+                    configure_deepseek_httpx_client(client)
                 response: httpx.Response | None = None
                 for attempt in range(3):
                     try:

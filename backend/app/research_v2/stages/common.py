@@ -1,5 +1,5 @@
 from app.modules.preparation.contracts import PreparationSettings
-from app.modules.preparation.settings import merge_experiment_settings
+from app.modules.preparation.settings import default_preparation_settings, merge_experiment_settings
 from ..contracts import ResearchError
 from app.contracts.base import Contract
 from app.integrations.qlib.contracts import FactorSpecification
@@ -68,6 +68,6 @@ def has_both_groups(groups):
 
 
 def settings_from_hypothesis(artifact, hypothesis, market):
-    defaults = PreparationSettings(asset_type=market, market='main_dev' if market == 'future' else 'test250')
+    defaults = default_preparation_settings(market, 'main_dev' if market == 'future' else 'test250')
     prior = artifact['metadata']['stage_input'].get('context', {}).get('previous_settings')
     return merge_experiment_settings(prior or defaults.model_dump(mode='json'), hypothesis.experiment_settings)

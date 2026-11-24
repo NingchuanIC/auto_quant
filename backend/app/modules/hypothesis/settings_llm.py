@@ -27,7 +27,10 @@ async def parse_experiment_settings(gateway: LLMGateway, text: str, context: Exe
         system += '\n本次为期货研究，可用期货池仅 main_dev（普通合约动态主力开发池），不支持股票池或固定合约数量上限；对于不支持的设置填入 unsupported_requirements。其他模型和时间设置规则不变。'
     system += ('\n账户已选择资产类型。stock、future、股票、A 股和期货如果只是在说明或重复当前资产类型，'
                '不填入 market，也不算不支持的要求。market 记录用户指定的具体标的池。'
-               '用户确认沿用系统默认标签时无需填入标签设置。标签表达式如果与默认表达式等价，以表达式为准。')
+               '用户确认沿用系统默认标签时无需填入标签设置。标签表达式如果与默认表达式等价，以表达式为准。'
+               '文本中若提及候选因子说明或实验完成后的后续工作流阶段计划（例如模型回测 stage.evaluation、'
+               '因子相关性 stage.factor_correlation、正交化 stage.orthogonalization、中性化诊断 stage.neutralization、'
+               '滚动复核 stage.walk_forward、保留测试集暂不读取等），属于外层流程安排而非本模块配置项，直接忽略，不填入 unsupported_requirements。')
     guide = Path(__file__).resolve().parents[4] / 'models' / 'README.md'
     if guide.is_file():
         system += "\n模型参考资料：\n" + guide.read_text(encoding='utf-8')

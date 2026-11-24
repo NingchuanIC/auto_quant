@@ -384,8 +384,10 @@ async def health(): return {"status": "ok", "mode": "QLIB_BACKTEST_AND_DEEPSEEK"
 @app.get('/api/diagnostics/deepseek')
 async def deepseek_connectivity():
     """Probe connectivity without credentials, prompts, or model execution."""
+    from app.llm.deepseek_network import configure_deepseek_httpx_client
     try:
         async with httpx.AsyncClient(timeout=12, trust_env=True) as client:
+            configure_deepseek_httpx_client(client)
             response = await client.post('https://api.deepseek.com/chat/completions', json={})
         return {'http_status': response.status_code, 'reachable': True}
     except httpx.HTTPError as exc:

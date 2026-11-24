@@ -186,7 +186,15 @@ def check_sources(action, split):
                 or evaluation_lineage != {**lineage, 'evaluation': evaluated['id']}):
             raise ResearchError('INCOMPATIBLE_ARTIFACT', '实验与回测须同轮、同假设，且回测须直接引用该实验。')
         lineage = evaluation_lineage
-    if any(set(parent.get('output_artifact_ids', [])).isdisjoint(lineage.values()) for parent in action.parents):
+    lineage_ids = set(lineage.values())
+    if any(
+        set(parent.get('output_artifact_ids', [])).isdisjoint(lineage_ids)
+        and (
+            trained['id'] not in (parent.get('input_artifact_ids') or [])
+            or parent.get('iteration') not in (None, iteration)
+        )
+        for parent in action.parents
+    ):
         raise ResearchError('INCOMPATIBLE_ARTIFACT', '父节点须属于所引用实验的来源链。')
     return trained, evaluated, lineage, iteration
 

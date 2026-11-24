@@ -97,8 +97,13 @@ def main():
                 recorder.save_objects(**{'pred.pkl': pred, 'label.pkl': label})
                 isolated.append({**group, 'experiment_id': recorder.experiment_id, 'recorder_id': recorder.id})
         payload['groups'] = isolated
+    from qlib.data import D
+    cal = D.calendar(freq='day')
+    backtest_end = str(settings['test_end'])
+    if len(cal) >= 2 and backtest_end >= str(cal[-1].date()):
+        backtest_end = str(cal[-2].date())
     benchmark='SH000905' if settings['market']=='csi500' else 'SH000300'
-    config={'strategy':{'class':'TopkDropoutStrategy','module_path':'qlib.contrib.strategy.signal_strategy','kwargs':{'signal':'<PRED>','topk':50,'n_drop':5}},'executor':{'class':'SimulatorExecutor','module_path':'qlib.backtest.executor','kwargs':{'time_per_step':'day','generate_portfolio_metrics':True}},'backtest':{'start_time':settings['test_start'],'end_time':settings['test_end'],'account':100000000,'benchmark':benchmark,'exchange_kwargs':{'freq':'day','limit_threshold':0.095,'deal_price':'close','open_cost':0.0005,'close_cost':0.0015,'min_cost':5}}}
+    config={'strategy':{'class':'TopkDropoutStrategy','module_path':'qlib.contrib.strategy.signal_strategy','kwargs':{'signal':'<PRED>','topk':50,'n_drop':5}},'executor':{'class':'SimulatorExecutor','module_path':'qlib.backtest.executor','kwargs':{'time_per_step':'day','generate_portfolio_metrics':True}},'backtest':{'start_time':settings['test_start'],'end_time':backtest_end,'account':100000000,'benchmark':benchmark,'exchange_kwargs':{'freq':'day','limit_threshold':0.095,'deal_price':'close','open_cost':0.0005,'close_cost':0.0015,'min_cost':5}}}
     groups=[]; series={}; common_codes=None; common_index=None
     for group in payload['groups']:
         group_name=group['group']

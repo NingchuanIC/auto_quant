@@ -22,6 +22,7 @@ from app.modules.evaluation.contracts import EvaluationInput
 from app.modules.experiment.contracts import ExperimentInput
 from app.modules.hypothesis.contracts import HypothesisOutput
 from app.modules.preparation.contracts import PreparationInput, PreparationOutput, PreparationSettings
+from app.modules.preparation.settings import default_preparation_settings
 from app.services.factor_library import FIELD
 from app.services.worker_job import protect
 
@@ -91,7 +92,7 @@ def inspect_dataset(market):
         except ResearchError:
             continue
         available.append(metadata)
-    defaults = PreparationSettings(asset_type=market, market=pools[0])
+    defaults = default_preparation_settings(market, pools[0])
     return {'pools': available, 'fields': list_available_features(market), 'frequency': 'day',
             'label': LABEL_EXPRESSION,
             'label_options': [{'label_horizon_days': value, 'expression': label_expression(value), 'description': label_description(value)}

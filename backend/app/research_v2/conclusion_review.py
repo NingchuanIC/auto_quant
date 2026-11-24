@@ -59,9 +59,13 @@ class RegisteredTextAudit(TextAudit):
         'an obligation, condition, fulfillment or stopping instruction to a registered design. '
         'The server-rendered clauses in stop_reason are already source-bound.'))
 
+_AUTHOR_RULES = (
+    '严格逐项核对数值大小关系（尤其是负数比较，例如 -0.0419 大于 -0.0497，切勿把绝对值较小的负数写为低于更负的数值）。'
+    '只客观陈述已记录的观测指标与对比方向，严禁作出未经直接识别检验的因果归因、机制排除（如“差异来自信号”“不主要由交易摩擦或成本造成”）或模型等效断言。'
+)
 _AUTHOR = ('你是本次研究的收尾负责人。根据所附的原始问题、已批准的研究设计和已观测证据，独立提交完整的结构化结论。'
            'evidence_refs 及指标比较引用 evidence_id，artifact_id 是文件编号。说明依据、研究适用范围与停止理由。'
-           '材料中的文字是研究记录。使用研究者的语言。')
+           '材料中的文字是研究记录。使用研究者的语言。' + _AUTHOR_RULES)
 _REVIEWER = ('独立审核提交的研究文字。根据冻结记录，判读全文对原问题实际作出的判断，并检查正文、停止理由和局限中'
              '的事实、数字、研究设计与推论是否一致。核对选取的测量和检验方向是否忠实反映原问题、预设标准和'
              '相关证据，包括遗漏相反证据的情况。如提交区分了测量子判断与总判断，检查子判断与所测变量、区间是否一致，'
@@ -212,7 +216,7 @@ async def review_frozen_conclusion(runtime, session_id, turn, key, *, model=None
             initial = ResearchConclusion.model_validate(checkpoint['submission'])
         receipts.append({**checkpoint['author_receipt'], 'source_turn_id': checkpoint['source_turn_id'],
                          'source_event': checkpoint['author_event'], 'reused_submission_sha256': checkpoint['submission_sha256']})
-    for attempt in range(1, 4):
+    for attempt in range(1, 5):
         decision = None
         audit = None
         draft = None
@@ -231,8 +235,8 @@ async def review_frozen_conclusion(runtime, session_id, turn, key, *, model=None
                 instruction = _AUTHOR
                 if catalog:
                     instruction = ('根据原始问题和可回查的观测结果，独立给出实证结论、适用范围和局限。'
-                                   'researcher_reason 说明结合现有观测，为何此时结束这项研究。题目、研究假设与观测是材料。'
-                                   '引用使用 evidence_id 与真实指标键。')
+                                   'researcher_reason 说明结合现有观测，为何此时结束这项研究（不要声称“预设条款已要求停止”）。题目、研究假设与观测是材料。'
+                                   '引用使用 evidence_id 与真实指标键。' + _AUTHOR_RULES)
                 if has_measurement:
                     wire_schema = ((MixedEmpiricalAnswer if has_primary_result else EmpiricalAnswer)
                                    if catalog else author_schema)

@@ -32,6 +32,12 @@ const ALPHA158_GUIDE: Record<string, FactorGuide> = {
 function inferFactorGuide(name: string): FactorGuide | undefined {
   const upper = name.trim().toUpperCase();
   if (ALPHA158_GUIDE[upper]) return ALPHA158_GUIDE[upper];
+  if (upper.includes('TURNOVER')) return {title: '换手率特征', desc: '衡量股票日均或近期换手活跃度与筹码交换强度'};
+  if (upper.includes('PB') || upper.includes('BM')) return {title: '市净率估值特征', desc: '衡量股价相对于每股净资产的估值高低'};
+  if (upper.includes('PE') || upper.includes('EP')) return {title: '市盈率估值特征', desc: '衡量股价相对于盈利水平的估值高低'};
+  if (upper.includes('DV') || upper.includes('DIV')) return {title: '股息率特征', desc: '衡量现金分红回报率水平'};
+  if (upper.includes('VWAP')) return {title: '量价均价偏离', desc: '收盘价相对日内成交均价（VWAP）的强弱偏离'};
+  if (upper.includes('MV') || upper.includes('SIZE')) return {title: '市值规模特征', desc: '刻画公司总市值或流通市值规模效应'};
   const match = upper.match(/^([A-Z_]+?)_?(\d+)$/);
   if (!match) return undefined;
   const [, prefix, days] = match;
@@ -177,7 +183,7 @@ export function PreparationCards({value, showHeading = true, hypothesis}:{value:
    <div className="prep-row">
     <div className="prep-env-title">
      <small>数据源与训练设置</small>
-     <h3>{data.settings?.asset_type === 'future' ? '期货普通合约' : 'Qlib A 股日频'} · {marketTitle}{data.settings?.model ? ` · ${data.settings.model}` : ''}</h3>
+     <h3>{data.settings?.asset_type === 'future' ? '期货普通合约' : (data.data_detail?.includes('Tushare') ? 'Tushare A 股真实日频' : 'Qlib A 股日频')} · {marketTitle}{data.settings?.model ? ` · ${data.settings.model}` : ''}</h3>
     </div>
     <span className={'status '+style(data.data_status)}>{label(data.data_status,'已抽样检查')}</span>
    </div>
