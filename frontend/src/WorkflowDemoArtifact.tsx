@@ -44,7 +44,7 @@ export default function WorkflowDemoArtifact({artifact}: {artifact: ResearchArti
     </dl>
     {rows && <div className="workbench-demo-table" role="region" aria-label="模拟结果明细" tabIndex={0}>
       <table><caption>{rows.caption ?? ({
-        StageExperiment: '前三期的模拟交易', StageDiagnostic: '剔除极端窗口前后的收益差', StageEvaluation: '各时段的五日平均收益',
+        StageExperiment: '前三期的模拟交易', StageEvaluation: '各时段的五日平均收益',
       } as Record<string, string>)[artifact.type] ?? '模拟结果明细'}</caption>
         <thead><tr>{rows.columns.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
         <tbody>{rows.values.map(([label, ...values]) => <tr key={label}>

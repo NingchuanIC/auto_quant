@@ -220,4 +220,4 @@ async def test_registered_reflection_can_assess_without_generating_any_proposal(
     for preflight, options in ((iteration_preflight, EmptyInput()), (hypothesis_preflight, HypothesisOptions())):
         with pytest.raises(ResearchError) as error:
             preflight(action, options)
-        assert error.value.code == 'MISSING_NEXT_HYPOTHESIS'
+        assert error.value.code == ('MISSING_NEXT_HYPOTHESIS' if preflight == iteration_preflight else 'INCOMPATIBLE_ARTIFACT')

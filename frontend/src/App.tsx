@@ -18,7 +18,7 @@ const stages = [
   { id: 'hypothesis', name: '研究假设', description: '将研究想法整理为结构化假设。' },
   { id: 'preparation', name: '实验准备', description: '整理实验所需的因子和数据。' },
   { id: 'experiment', name: '实验执行', description: '准备实验配置和结果引用。' },
-  { id: 'evaluation', name: '结果评估', description: '使用 Qlib 对两组结果进行信号分析和回测。' },
+  { id: 'evaluation', name: '模型回测', description: '使用 Qlib 对两组结果进行信号分析和回测。' },
   { id: 'reflection', name: '研究反思', description: '基于本轮结果分析假设、现象和后续方向。' },
 ] as const;
 type HistoryItem = { id: string; request: string; createdAt: string; asset_type?: AssetType };

@@ -154,6 +154,8 @@ class LLMReflection(ReflectionModule):
         if registered:
             evidence['review_request'] = input_data.review_request
             evidence['mode'] = input_data.mode
+            if input_data.aggregate_sections:
+                evidence['aggregate_sections'] = input_data.aggregate_sections
             evidence['test_measurements'] = input_data.test_measurements
             if input_data.evaluation is None:
                 evidence.pop('group_definitions')

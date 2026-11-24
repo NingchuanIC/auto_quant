@@ -21,7 +21,6 @@ STAGES = (
     ('iteration', '保存本轮结论与下一轮问题', '整理已确认的规则和下一次可检验的问题。'),
 )
 TOTAL = len(STAGES) * 3
-SENSITIVITY = ('diagnostic', '检验单期极端收益的影响', '前后段收益差方向相反，逐段剔除绝对收益差最大的一期，再检查方向。')
 
 
 def _prices():
@@ -303,10 +302,8 @@ def advance_demo(runtime, demo_id, expected_step: int):
             stage, title, reason = EXAMPLES[example_id]['stages'][index]
         else:
             stage, title, reason = STAGES[index]
-            if demo.get('adaptive') and stage == 'report':
-                stats = records.get('artifact', 'evaluation-result')['content']['statistics']
-                if stats['early']['gap'] * stats['later']['gap'] < 0:
-                    stage, title, reason = SENSITIVITY
+            if phase_index and demo['stage'] != stage:
+                stage = demo['stage']  # Finish an already persisted demo step.
         if phase_index == 0:
             _propose(records, stage, title, reason, demo['example_brief'])
         elif phase_index == 1:

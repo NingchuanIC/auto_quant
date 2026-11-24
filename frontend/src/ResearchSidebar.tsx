@@ -13,6 +13,7 @@ const mobileQuery = '(max-width: 940px)';
 const pages = [
   {href: '#', label: '新建研究', Icon: FormOutlined},
   {href: '#factors', label: '因子库', Icon: SlidersOutlined},
+  {href: '#stages', label: '阶段表', Icon: FileTextOutlined},
   {href: '#features', label: '可用字段', Icon: DatabaseOutlined},
 ] as const;
 const filterLabels = {all: '全部状态', active: '进行中', concluded: '已收尾', archived: '已归档'} as const;

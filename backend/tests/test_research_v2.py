@@ -188,19 +188,35 @@ def test_registered_runtime_requires_stage_inputs_and_rejects_undeclared_actions
     store = SessionStore(tmp_path / 'sessions.sqlite3')
     runtime = ResearchRuntime(store, FactorLibrary(tmp_path / 'factors.sqlite3'))
     assert set(runtime.registry.entries) == {'stage.hypothesis', 'stage.preparation', 'stage.experiment',
-                                            'stage.evaluation', 'stage.diagnostic', 'stage.report', 'stage.reflection',
-                                            'stage.measurement', 'stage.iteration'}
+                                            'stage.evaluation', 'stage.report', 'stage.reflection',
+                                            'stage.iteration'}
     session_id = store.create('校验权限', 'stock')['id']
-    for unknown in ('factor.construct', 'python.execute'):
+    for unknown in ('factor.construct', 'python.execute', 'stage.measurement', 'stage.diagnostic'):
         with pytest.raises(ResearchError) as rejected:
             runtime.preview(session_id, action(capability_id=unknown))
         assert rejected.value.code == 'UNSUPPORTED_CAPABILITY'
-    for stage in ('preparation', 'experiment', 'evaluation', 'diagnostic', 'report', 'reflection', 'iteration'):
+    for stage in ('preparation', 'experiment', 'evaluation', 'report', 'reflection', 'iteration'):
         with pytest.raises(ResearchError) as rejected:
-            runtime.preview(session_id, action(capability_id=f'stage.{stage}', parameters={'method': 'fit_gap'} if stage == 'diagnostic' else {}))
+            runtime.preview(session_id, action(capability_id=f'stage.{stage}', parameters={}))
         assert rejected.value.code == 'INCOMPATIBLE_ARTIFACT'
     snapshot = store.snapshot(session_id)
     assert snapshot['proposals'] == snapshot['nodes'] == snapshot['executions'] == []
+
+
+def test_initial_hypothesis_cannot_restart_a_completed_first_round(tmp_path):
+    store = SessionStore(tmp_path / 'studies.sqlite3')
+    runtime = ResearchRuntime(store, FactorLibrary(tmp_path / 'factors.sqlite3'))
+    session = store.create('首轮模型特征', 'stock', brief='研究动量作为特征的增量价值')['id']
+    first = action(capability_id='stage.hypothesis', parameters={})
+    assert runtime.preview(session, first)['preflight']['iteration'] == 1
+    with store.transaction(session) as records:
+        records.put('node', {'id': 'first', 'status': 'completed'})
+        records.put('artifact', {'id': 'h', 'node_id': 'first', 'type': 'StageHypothesis',
+                                 'quality': 'verified', 'market': 'stock', 'version': 1})
+    for ids in ([], ['h']):
+        with pytest.raises(ResearchError) as rejected:
+            runtime.preview(session, first.model_copy(update={'input_artifact_ids': ids}))
+        assert rejected.value.code == 'INCOMPATIBLE_ARTIFACT'
 
 
 def test_auto_approval_uses_audited_execution_after_natural_language_confirmation(monkeypatch):
@@ -269,12 +285,13 @@ async def test_iteration_handoff_is_optional_and_passes_through_the_qlib_express
                                  'node_id': 'handoff-node', 'node_stage': 'iteration', 'version': 1,
                                  'metadata': {'iteration': 1, 'stage_lineage': {'reflection': 'reflection'}},
                                  'content': payload.model_dump(mode='json')})
-    for input_id in ('reflection', 'handoff'):
-        begin = action(capability_id='stage.hypothesis', parameters={}, input_artifact_ids=[input_id])
-        proposal = runtime.preview(session_id, begin)
-        checked = proposal['preflight']
-        assert checked['iteration'] == 2
-        assert checked['stage_input']['context']['factor_constraints'][0]['qlib_expression'] == factor.qlib_expression
+    with pytest.raises(ResearchError, match='StageIteration'):
+        runtime.preview(session_id, action(capability_id='stage.hypothesis', parameters={}, input_artifact_ids=['reflection']))
+    begin = action(capability_id='stage.hypothesis', parameters={}, input_artifact_ids=['handoff'])
+    proposal = runtime.preview(session_id, begin)
+    checked = proposal['preflight']
+    assert checked['iteration'] == 2
+    assert checked['stage_input']['context']['factor_constraints'][0]['qlib_expression'] == factor.qlib_expression
     with store.transaction(session_id) as records:
         records.put('proposal', proposal)
         records.update_session(maximum_iterations=1)
@@ -538,33 +555,3 @@ async def test_report_schema_retry_identifies_the_invalid_field_and_keeps_raw_va
         await generate_report(Gateway(), inp, ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
     assert exc.value.code == 'REPORT_VALIDATION_FAILED'
     assert len(seen) == 2 and 'summary' in seen[1] and 'x' * 501 not in seen[1]
-
-
-@pytest.mark.asyncio
-async def test_existing_training_keeps_loss_diagnostics_and_requires_validation_files_for_stability():
-    from app.research_v2.capabilities import Action
-    from app.research_v2.diagnostics import DiagnosticOptions, diagnostic_preflight, run_diagnostic
-
-    ref = {'uri': 'qlib://local/recorder', 'kind': 'training', 'availability': 'existing'}
-    content = {key: ref for key in ('experiment_ref', 'recorder_ref', 'model_artifact', 'dataset_config_artifact',
-                                    'prediction_artifact', 'label_artifact')}
-    content.update(execution_status='COMPLETED', training_metadata={
-        'segments': {'valid': ['2018-05-02', '2018-06-27']},
-        'settings': {'valid_start': '2018-05-02', 'valid_end': '2018-06-29'},
-    }, group_results=[{'group': group, 'recorder_id': group, 'best_metrics': {'train_mse': 0.1, 'valid_mse': loss}}
-                      for group, loss in [('control', 0.2), ('experiment', 0.25)]])
-    artifact = {'id': 'trained', 'type': 'StageExperiment', 'files': [], 'content': content,
-                'metadata': {'stage_lineage': {'hypothesis': 'hypothesis'}, 'iteration': 1}}
-    request = Action({}, [artifact], [], None)
-    options = DiagnosticOptions(method='fit_gap')
-    diagnostic_preflight(request, options)
-    result = await run_diagnostic(request, options)
-    gaps = {m.group: m.value for m in result.content.metrics if m.name == '验证损失 − 训练损失'}
-    assert gaps == pytest.approx({'control': 0.1, 'experiment': 0.15})
-    assert result.evidence['experiment_id'] == 'trained'
-    with pytest.raises(ResearchError, match='未保存可核验的验证预测'):
-        diagnostic_preflight(request, DiagnosticOptions(method='validation_stability'))
-    request.artifacts.append({'id': 'other-evaluation', 'type': 'StageEvaluation',
-                              'metadata': {'stage_lineage': {'experiment': 'different-training'}}})
-    with pytest.raises(ResearchError, match='不同研究分支'):
-        diagnostic_preflight(request, options)

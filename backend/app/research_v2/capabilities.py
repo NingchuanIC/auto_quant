@@ -151,8 +151,17 @@ class Capability:
     module_input: type[Contract] | None = None
     requires_model: bool = False
 
+    prepare_parameters: Callable | None = None
+    approval_check: Callable | None = None
+    stage: dict | None = None
+
     def describe(self):
-        return {'id': self.capability_id, 'version': self.version, 'description': self.description,
+        return {**(self.stage or {}),
+                **({'executor': f'{self.executor.__module__}.{self.executor.__name__}',
+                    'preflight': f'{self.preconditions.__module__}.{self.preconditions.__name__}',
+                    'result_card': f"stages/{self.capability_id.split('.')[-1]}/Result.tsx",
+                    'approval_card': f"stages/{self.capability_id.split('.')[-1]}/Approval.tsx"} if self.stage else {}),
+                'id': self.capability_id, 'version': self.version, 'description': self.description,
                 'markets': self.compatible_markets, 'approval': self.approval_policy,
                 'input_schema': self.input_schema.model_json_schema(), 'output_schema': self.output_schema.model_json_schema(),
                 'artifact_type': self.artifact_type, 'resources': {'worker': self.worker, 'timeout_seconds': self.timeout_seconds},
@@ -174,7 +183,7 @@ class Registry:
         return self.entries[identifier]
 
     def catalog(self, market):
-        return [{'id': item.capability_id, 'description': item.description, 'output': item.artifact_type,
+        return [{**(item.stage or {}), 'id': item.capability_id, 'description': item.description, 'output': item.artifact_type,
                  'parameters': list(item.input_schema.model_fields)}
                 for item in self.entries.values() if market in item.compatible_markets]
 
@@ -220,7 +229,6 @@ async def run_worker(operation, action, payload):
         'verify_predictions': '正在校验 Recorder 预测、日期与标签',
         'signal': '正在计算共同样本的 IC 与 Rank IC', 'robustness': '正在计算各时间窗的信号指标',
         'regime': '正在计算滞后波动率分层的信号指标',
-        'factor_outcomes': '正在对齐原始信号与未来收益，并计算已选指标',
     }
     action.events.emit(action.context.run_id, 'ANALYSIS_PROGRESS', descriptions[operation])
     process = await asyncio.create_subprocess_exec(

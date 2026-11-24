@@ -89,12 +89,8 @@ def main():
                                      f'{current["messages"][-1]["content"]}')
             action, = pending
             stage = action['capability_id']
-            if stage != 'stage.diagnostic' and (stage not in requested or stage in visited):
+            if stage not in requested or stage in visited:
                 raise AssertionError(f'Unexpected stage proposed by agent: {stage}')
-            if stage == 'stage.diagnostic' and any(p['status'] == 'approved' and p['capability_id'] == stage
-                    and p['input_versions'] == action['input_versions'] and p['parameters'] == action['parameters']
-                    for p in current['proposals']):
-                raise AssertionError('Agent repeated an identical diagnostic')
             spec = registry[stage]
             spec.module_input.model_validate(action['preflight']['stage_input'])
             print(f'APPROVE {stage}', flush=True)

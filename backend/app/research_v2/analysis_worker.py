@@ -163,10 +163,6 @@ def main():
     version = init_qlib(payload['market'])
     if payload['operation'] == 'factor':
         return {'qlib_version': version, **check_factor(payload)}
-    if payload['operation'] == 'factor_outcomes':
-        from app.research_v2.measurement_worker import factor_outcomes
-
-        return factor_outcomes(payload)
     if payload['operation'] == 'prepare':
         from app.contracts.base import ExecutionContext
         from app.modules.preparation.contracts import PreparationInput

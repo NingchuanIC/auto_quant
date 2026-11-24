@@ -26,8 +26,6 @@ def test_source_is_untouched_during_persistent_demo_and_actual_stage_snapshots(t
     assert demo['example_brief'] == BRIEF and '固定' in state['messages'][1]['content']
     assert not state['nodes'] and not state['proposals']
     for index, (stage, _, _) in enumerate(STAGES):
-        if stage == 'report':
-            stage = 'diagnostic'  # The seeded data reverses direction in the later window.
         pending = advance_demo(runtime, demo_id, index * 3)
         state = runtime.store.snapshot(demo_id)
         assert pending['phase'] == 'pending' and pending['completed_stages'] == index
@@ -72,9 +70,7 @@ def test_source_is_untouched_during_persistent_demo_and_actual_stage_snapshots(t
         assert stats['positive_windows'] == sum(w['gap'] > 0 for w in periods)
         assert stats['gap'] == pytest.approx(sum(w['gap'] for w in periods) / len(periods))
     assert statistics['overall']['gap'] == pytest.approx(-0.00037943750807565)
-    diagnostic = artifacts['diagnostic-result']['rows']['values']
-    assert len(diagnostic) == 2 and [row[0] for row in diagnostic] == ['前段', '预留后段']
-    assert not any(item['type'] == 'StageReport' for item in state['artifacts'])
+    assert artifacts['report-result']['statistics'] == statistics
     assert artifacts['iteration-result']['next_question'] == artifacts['reflection-result']['next_question']
     assert start_demo(owner(tmp_path / 'owner.db'), source['id']) == done
 

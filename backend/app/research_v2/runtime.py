@@ -23,18 +23,14 @@ from .store import encode, now
 
 logger = logging.getLogger(__name__)
 
-STAGE_NAMES = {
-    'stage.hypothesis': '研究假设', 'stage.preparation': '实验准备', 'stage.experiment': '实验执行',
-    'stage.evaluation': '结果评估', 'stage.report': '分析报告', 'stage.reflection': '研究反思',
-    'stage.iteration': '迭代交接', 'stage.diagnostic': '验证集诊断',
-    'stage.measurement': '因子与后续收益',
-}
+STAGE_NAMES = {stage.capability_id: stage.stage['name'] for stage in registered_stage_registry().entries.values()}
 
 CODE_FILES = (
+    *sorted(Path(__file__).with_name('stages').rglob('*.py')),
+    *sorted(Path(__file__).with_name('stages').rglob('stage.json')),
     Path(__file__), Path(__file__).with_name('capabilities.py'), Path(__file__).with_name('analysis_worker.py'),
     Path(__file__).with_name('registered_stages.py'), Path(__file__).with_name('report.py'),
-    Path(__file__).with_name('diagnostics.py'), Path(__file__).with_name('measurement.py'),
-    Path(__file__).with_name('measurement_worker.py'), Path(__file__).with_name('measurement_statistics.py'),
+    Path(__file__).with_name('measurement_statistics.py'),
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'train_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'evaluation_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'preparation.py',
@@ -220,30 +216,10 @@ class ResearchRuntime:
                         research_question=draft.research_question)
         try:
             params = capability.input_schema.model_validate(draft.parameters)
-            if (draft.capability_id == 'stage.hypothesis' and not params.research_request
-                    and any(item['type'] == 'StageMeasurement' for item in artifacts)):
-                params = params.model_copy(update={'research_request': draft.research_question})
+            params = capability.prepare_parameters(action, params) if capability.prepare_parameters else params
             capability.preconditions(action, params)
-            if (draft.capability_id == 'stage.measurement' and params.sample == 'validation'
-                    and records.overlapping_tests(action.metadata['stage_input']['window'])):
-                raise ResearchError('DATA_LEAKAGE_RISK', '该验证期与本会话已观察的测试窗口重叠')
-            if draft.capability_id == 'stage.hypothesis' and not artifacts and session.get('brief'):
-                # Bind the user's words to the approval, even when another tab sends a later message.
-                if frozen is not None:
-                    question = frozen['stage_input']['context'].get('user_input')
-                else:
-                    question = {'original_question': session['brief']}
-                    if session.get('research_preferences'):
-                        question['research_preferences'] = session['research_preferences']
-                    row = records.conn.execute(
-                        "SELECT json_extract(body,'$.content') FROM records WHERE session_id=? "
-                        "AND kind='message' AND json_extract(body,'$.role')='user' ORDER BY rowid DESC LIMIT 1",
-                        (records.session_id,),
-                    ).fetchone()
-                    if row and row[0] != session['brief']:
-                        question['latest_clarification'] = row[0]
-                if question:
-                    action.metadata['stage_input']['context']['user_input'] = question
+            if capability.approval_check:
+                capability.approval_check(action, params, records)
         except ValidationError as exc:
             issues = ['.'.join(map(str, detail['loc'])) + ' ' + detail['msg'] for detail in exc.errors()]
             raise ResearchError('INVALID_PARAMETERS', '；'.join(issues)[:1200]) from None
@@ -429,8 +405,6 @@ class ResearchRuntime:
             if artifact['type'] == 'StageEvaluation':
                 settings = artifact['metadata']['stage_input']['experiment']['training_metadata']['settings']
                 test_window = {'start': settings['test_start'], 'end': settings['test_end']}
-            if artifact['type'] == 'StageMeasurement' and artifact['content']['sample'] == 'test':
-                test_window = artifact['content']['window']
             if test_window and status == 'completed':
                 prior = records.overlapping_tests(test_window)
                 exposure = {'window': test_window, 'prior_artifact_ids': prior,
@@ -505,8 +479,7 @@ class ResearchRuntime:
                 files = await asyncio.to_thread(lambda: [file_record(path) for path in result.files]) if result.files else []
                 if check_files:
                     await asyncio.to_thread(verify_files, action.artifacts)
-            if capability.capability_id in ('factor.validate', 'model.train', 'portfolio.backtest', 'signal.regime_analysis',
-                                            'stage.measurement'):
+            if capability.capability_id in ('factor.validate', 'model.train', 'portfolio.backtest', 'signal.regime_analysis'):
                 for key in ('dataset', 'portfolio_dataset'):
                     meta = action.metadata.get(key)
                     if not meta:

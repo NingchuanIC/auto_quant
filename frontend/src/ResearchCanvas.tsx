@@ -1,9 +1,11 @@
+import {DataView} from './DataView';
 import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
 import {Button} from 'antd';
 import {FileTextOutlined} from '@ant-design/icons';
 import {researchApi, type CriterionCheck, type CriterionObservation, type CriterionReceipt, type Execution, type Proposal, type ResearchArtifact, type ResearchConclusion, type ResearchEvent, type ResearchNode,
   type ResearchState} from './researchApi';
 import RegisteredStageView, {stageTitles, type RegisteredStage} from './RegisteredStageView';
+import {stageUI} from './stages/registry';
 import WorkflowDemoArtifact from './WorkflowDemoArtifact';
 import {MeasurementEstimates} from './Measurement';
 import {canRetryExecution, recoveryFor, RecoveryNotice} from './ResearchRecovery';
@@ -26,9 +28,7 @@ const labels: Record<string, string> = {FactorSpec: '因子定义', ValidatedFac
   FitDiagnostics: '拟合诊断', RobustnessResult: '分窗稳健性', RegimeResult: '滞后波动率分层', ResearchReport: '研究报告',
   BranchRecord: '分支终止记录', SavedFactor: '因子入库记录'};
 
-export function DataView({value}: {value: unknown}) {
-  return <pre className="v2-data">{JSON.stringify(value, null, 2)}</pre>;
-}
+
 
 type SignalStats = {window: {start: string; end: string}; shared_rows: number; days: number;
   scores: Record<string, {ic: number; rank_ic: number; icir: number | null; rank_icir: number | null}>;
@@ -464,7 +464,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
     label: ['原始假设', statusName(originStatus), session.brief ? '研究起点' : '待输入'].join(' · ')},
     ...roundRecords.map(record => {
       const isCurrent = record.key === current?.key;
-      const name = record.stage && record.stage !== 'diagnostic' ? stageTitles[record.stage] : record.title;
+      const name = record.stage && !stageUI[record.stage].use_proposal_title ? stageTitles[record.stage] : record.title;
       const label = [name, roundName(record.round), statusName(record.status),
         isCurrent && '当前阶段', record.title !== name && record.title].filter(Boolean).join(' · ');
       return {key: record.key, name, status: record.status, current: isCurrent, label};
@@ -502,10 +502,10 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
       selectNode={selectNode} selectVersion={setSelectedVersion} /> :
     node && execution ? <section key={selectedKey} className="v2-node-detail">
       <div className="v2-node-heading">
-        <div><h2>{stage && stage !== 'diagnostic' ? stageTitles[stage] : node.title}</h2><p className="v2-muted">{stage && stage !== 'diagnostic' && stageTitles[stage] !== node.title ? node.title : node.capability_id}</p></div>
+        <div><h2>{stage && !stageUI[stage].use_proposal_title ? stageTitles[stage] : node.title}</h2><p className="v2-muted">{stage && !stageUI[stage].use_proposal_title && stageTitles[stage] !== node.title ? node.title : node.capability_id}</p></div>
         <div className="v2-node-controls">
           <span className="v2-status" data-status={node.status}>{statuses[node.status] ?? node.status}</span>
-          {!demo && session.status === 'active' && ((executing && (stage !== 'experiment' || node.status === 'queued')) || retryable) && <Button size="small" disabled={busy}
+          {!demo && session.status === 'active' && ((executing && (!stageUI[stage ?? '']?.owns_execution_logs || node.status === 'queued')) || retryable) && <Button size="small" disabled={busy}
             onClick={() => mutate(() => executing ? researchApi.cancel(session.id, execution.id) : researchApi.retry(session.id, execution.id))}>
             {executing ? '取消执行' : '创建重试提案'}
           </Button>}
@@ -534,7 +534,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
         {!!proposal.input_artifact_ids.length && <DataView value={proposal.input_artifact_ids} />}
         <DataView value={state.approvals.filter(item => item.proposal_id === proposal.id)} /></div></details>}
       {outputs.map(output => <StageReceipt key={output.id} artifact={output} evidence={state.evidence} onAnalyze={onAnalyze} />)}
-      {stage !== 'experiment' && <ExecutionLogs key={execution.id} sessionId={session.id} execution={execution} cursor={state.cursor} />}
+      {!stageUI[stage ?? '']?.owns_execution_logs && <ExecutionLogs key={execution.id} sessionId={session.id} execution={execution} cursor={state.cursor} />}
     </section> : chosen ? <section key={selectedKey} className="v2-node-detail">
       <div className="v2-node-heading"><h2>{chosen.stage ? stageTitles[chosen.stage] : chosen.title}</h2>
         <span className="v2-status" data-status={chosen.status}>{statusName(chosen.status)}</span></div>

@@ -267,24 +267,6 @@ async def test_unsupported_experiment_settings_are_reported():
 
 
 @pytest.mark.asyncio
-async def test_registered_measurement_settings_survive_the_independent_settings_parser():
-    from app.modules.hypothesis.settings_llm import parse_experiment_settings
-    from app.llm.gateway import LLMResponse
-    measurement = {'metrics': ['rank_ic', 'low_minus_rest'], 'quantiles': 4, 'return_basis': 'gross'}
-
-    class Provider:
-        async def generate(self, request):
-            assert 'measurement_request' in request.system_prompt
-            return LLMResponse(request_id=request.request_id, model='test', response={
-                'experiment_settings': {'market': 'csi300', 'label_horizon_days': 5},
-                'measurement_request': measurement})
-
-    result = await parse_experiment_settings(LLMGateway(Provider(), InMemoryEventBus()), '按四组核对观察性收益',
-        ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'), registered_measurement=True)
-    assert result['measurement_request'] == measurement and result['experiment_settings']['label_horizon_days'] == 5
-
-
-@pytest.mark.asyncio
 async def test_settings_parser_rechecks_an_asset_type_mistaken_for_an_unsupported_pool():
     from app.llm.gateway import LLMResponse
     from app.modules.hypothesis.settings_llm import parse_experiment_settings

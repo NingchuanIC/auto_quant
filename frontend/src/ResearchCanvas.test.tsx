@@ -60,7 +60,7 @@ test('a pending proposal marks just its own stage and an archived study has no l
   expect(within(nav).getByRole('button', {name: /^研究假设/}).getAttribute('data-status')).toBe('failed');
 });
 
-test('an optional diagnostic is selectable and its metrics retain the linked evidence and validation window', () => {
+test('an archived stage opens its original raw data and only its linked evidence', () => {
   const diagnostic = {...node('validation-gap', 'diagnostic', 1, 'completed'), title: '检查两组的拟合差距', output_artifact_ids: ['d1']};
   const output = {method: 'fit_gap', experiment_id: 'train1', window: {start: '2024-01-01', end: '2024-03-31'},
     metrics: [{name: '验证损失 − 训练损失', group: 'experiment', value: 0.00123}], limitations: ['只覆盖验证区间']};
@@ -72,8 +72,7 @@ test('an optional diagnostic is selectable and its metrics retain the linked evi
   const path = screen.getByRole('navigation', {name: '流程节点'});
   expect(within(path).getByRole('button', {name: /检查两组的拟合差距/})).toBeTruthy();
   expect(within(path).queryByRole('button', {name: /分析报告/})).toBeNull();
-  expect(screen.getByRole('cell', {name: '0.00123'})).toBeTruthy();
-  expect(screen.getByText('验证区间 2024-01-01 至 2024-03-31')).toBeTruthy();
+  expect(screen.getByRole('region', {name: '阶段审计'}).textContent).toContain('0.00123');
   const receipt = screen.getByRole('region', {name: '阶段审计'});
   expect(receipt.textContent).toContain('e-local');
   expect(receipt.textContent).not.toContain('e-other');
@@ -100,13 +99,9 @@ test('a recorded conclusion opens its cited measurement and keeps missing uncert
   const view = render(canvas(snapshot));
   expect(screen.getByRole('article', {name: '研究结论'}).textContent).toContain('样本范围已经覆盖。');
   fireEvent.click(screen.getByRole('button', {name: /比较价格动量与后续收益.*ev-1/}));
-  const table = within(screen.getByRole('region', {name: '测量结果'}));
-  expect(table.getByRole('cell', {name: '0.2%'})).toBeTruthy();
-  expect(table.getByRole('cell', {name: '—'})).toBeTruthy();
-  const groups = within(screen.getByRole('table', {name: '分组后续收益'}));
-  expect(groups.getByRole('cell', {name: '0%'})).toBeTruthy();
-  expect(groups.getByRole('rowheader', {name: '第 2 组 · 最高'})).toBeTruthy();
-  expect(screen.getByText('因子与收益配对行')).toBeTruthy();
+  const archived = screen.getByRole('region', {name: '阶段审计'}).textContent;
+  expect(archived).toContain('"ci95_low": null');
+  expect(archived).toContain('"mean_return": 0,');
   expect(screen.getByRole('region', {name: '阶段审计'}).textContent).toContain('ev-1');
   fireEvent.click(screen.getByRole('button', {name: '研究结论 · 已收尾'}));
   expect(screen.getByRole('article', {name: '研究结论'})).toBeTruthy();

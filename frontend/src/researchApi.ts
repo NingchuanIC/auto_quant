@@ -111,7 +111,13 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
   return response.status === 204 ? undefined as T : response.json();
 }
 
+export type StageDefinition = {
+  id: string; name: string; category: string; when: string; review: string; inputs: string[]; description: string; skill: string; artifact_type: string;
+  input_schema: Data; module_input_schema: Data; output_schema: Data; executor: string; preflight: string;
+  result_card: string; approval_card: string;
+};
 export const researchApi = {
+  stageCatalog: () => request<StageDefinition[]>(root + '/stage-catalog'),
   openExample: (example: ResearchExampleId, restartOf?: string) =>
     request<ResearchSession>(`${root}/examples/${example}`, 'POST', restartOf ? {restart_of: restartOf} : undefined),
   startWorkflowDemo: (sourceId: string | null, restartOf?: string) =>

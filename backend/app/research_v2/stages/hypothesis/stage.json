@@ -1,0 +1,13 @@
+{
+  "name": "研究假设",
+  "when": "定义待验证的模型输入特征，或承接上一轮交接方案。",
+  "inputs": [
+    "首轮研究问题",
+    "后续轮次：StageIteration"
+  ],
+  "skill": "factor-research",
+  "requires_model": true,
+  "order": 1,
+  "review": "核对研究问题和设置偏好，首轮可编辑假设。",
+  "category": "研究设计"
+}

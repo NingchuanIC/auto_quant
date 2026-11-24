@@ -1,0 +1,13 @@
+{
+  "name": "研究反思",
+  "when": "需要根据本轮证据评议假设、决定结束或提出下一轮方案时。",
+  "inputs": [
+    "StageHypothesis + StageEvaluation（可附同源 StageReport）",
+    "StageHypothesis + 同源聚合报告"
+  ],
+  "skill": "evidence-based-reflection",
+  "requires_model": true,
+  "order": 8,
+  "review": "检查证据范围，决定仅评议或提出后续方案。",
+  "category": "报告与迭代"
+}

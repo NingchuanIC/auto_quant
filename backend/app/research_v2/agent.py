@@ -20,6 +20,7 @@ from langgraph.errors import GraphRecursionError
 
 from .capabilities import SKILLS, check_expression, inspect_dataset
 from .contracts import FactorInput, ProposalDraft, ResearchConclusion, ResearchError, ResearchTitle, StageDecision
+from .stages import registered_stage_registry
 from .store import public_artifact
 
 PROMPT_VERSION = 'v2'
@@ -30,16 +31,9 @@ MODEL_CALL_LIMIT = 10
 # The model and tool middleware enforce the lower business limits.
 GRAPH_STEP_LIMIT = 128
 logger = logging.getLogger(__name__)
-STAGE_SKILLS = {
-    'stage.hypothesis': 'factor-research', 'stage.preparation': 'experiment-design',
-    'stage.experiment': 'experiment-design', 'stage.evaluation': 'backtest-and-robustness',
-    'stage.diagnostic': 'model-and-signal-analysis',
-    'stage.measurement': 'model-and-signal-analysis',
-    'stage.report': 'backtest-report', 'stage.reflection': 'evidence-based-reflection',
-    'stage.iteration': 'research-methodology',
-}
+STAGE_SKILLS = {stage.capability_id: stage.stage['skill'] for stage in registered_stage_registry().entries.values()}
 REGISTERED_STAGES_PROMPT = """
-本会话只能使用已注册的研究阶段。先查看 get_session_state，按需查看具体产物和能力说明。
+本会话研究因子作为模型特征的增量价值。以相同样本和配置训练对照组与实验组，通过模型回测比较表现。首轮假设来自研究问题，后续假设只接收迭代交接。聚合报告只接收模型回测或报告。只能使用已注册的研究阶段。先查看 get_session_state，按需查看具体产物和能力说明。
 你是这位研究者的专属量化实验负责人。读取会话的 research_preferences，遵守本次明确要求，继而考虑该研究者的常用设置；所有选择均须通过市场数据与能力契约校验。
 用户给出一句可研究的想法时就建立实验。对未规定的回看长度、默认标的池、模型、对照和切分，在合规可执行的方案中自行选择，并把操作性定义和选择理由写入提案。保留用户原始假设；由你提出的具体解释写为假设或前提。每次只在当前证据基础上提出一项行动。
 一次搜索没有匹配项，只说明该检索词无结果。需要判断有没有对照因子时，先查不带关键词的清单，并遵守准备阶段对所选因子数量的约束。用户已明确说要比较一周时，应说明一天与五个交易日的区别，保留他指定的期限。讲清设计方案和实际运行各自需要的条件，多个独立缺口不能靠确认一个选项全部解决。

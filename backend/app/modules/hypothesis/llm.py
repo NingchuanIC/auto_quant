@@ -75,9 +75,8 @@ def check_return_direction(expression: str, source_text: str) -> None:
 
 
 class LLMHypothesis(HypothesisModule):
-    def __init__(self, gateway: LLMGateway, *, registered_measurement=False):
+    def __init__(self, gateway: LLMGateway):
         self.gateway = gateway
-        self.registered_measurement = registered_measurement
 
     async def execute(self, input_data: HypothesisInput, context: ExecutionContext) -> HypothesisOutput:
         asset_type = input_data.context.get('asset_type', 'stock')
@@ -203,7 +202,7 @@ class LLMHypothesis(HypothesisModule):
                     raise HypothesisBlockedError(summary + detail[:500]) from None
                 request.system_prompt += f'\n上次校验失败：{detail[:500]}。请重新生成方案，保留原始计算口径。'
         settings = await parse_experiment_settings(self.gateway, input_data.experiment_settings_request, context,
-                                                   asset_type=asset_type, registered_measurement=self.registered_measurement)
+                                                   asset_type=asset_type)
         configured = settings['experiment_settings'].get('label_horizon_days')
         if parsed.label_horizon_days and configured and configured != parsed.label_horizon_days:
             raise HypothesisBlockedError('研究问题和实验设置选择了不同的收益期限。请确认本轮比较一个还是五个交易日。', 'unclear_hypothesis')

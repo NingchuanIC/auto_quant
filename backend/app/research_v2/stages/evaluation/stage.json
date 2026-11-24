@@ -1,0 +1,12 @@
+{
+  "name": "模型回测",
+  "when": "两组训练完成，需要比较测试窗指标与组合表现时。",
+  "inputs": [
+    "StageExperiment"
+  ],
+  "skill": "backtest-and-robustness",
+  "requires_model": false,
+  "order": 6,
+  "review": "核对同一次训练的对照组和实验组，再批准评估。",
+  "category": "模型实验"
+}

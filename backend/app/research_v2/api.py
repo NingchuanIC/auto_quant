@@ -67,6 +67,11 @@ def router_for(runtime_for, stream_allowed):
     async def example(request: Request, example_id: str, body: StartExample | None = None):
         return start_example(runtime_for(request), example_id, body.restart_of if body else None)
 
+    @api.get('/stage-catalog')
+    async def stage_catalog(request: Request):
+        stages = (stage for stage in runtime_for(request).registry.entries.values() if stage.stage)
+        return [stage.describe() for stage in sorted(stages, key=lambda item: item.stage.get('order', 100))]
+
     @api.get('/model-access')
     async def model_access(request: Request):
         runtime = runtime_for(request)
@@ -152,7 +157,7 @@ def router_for(runtime_for, stream_allowed):
     async def series(request: Request, session_id: str, artifact_id: str):
         with runtime_for(request).store.transaction(session_id, write=False) as records:
             artifact = records.get('artifact', artifact_id)
-        if artifact['type'] not in ('BacktestResult', 'StageEvaluation', 'StageMeasurement') or len(artifact['files']) != 1:
+        if artifact['type'] not in ('BacktestResult', 'StageEvaluation') or len(artifact['files']) != 1:
             raise ResearchError('NOT_FOUND', '此产物没有逐日数据', 404)
         stored = artifact['files'][0]
         path = ARTIFACT_ROOT / stored['path']
