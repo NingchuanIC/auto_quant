@@ -78,3 +78,51 @@ test('an optional diagnostic is selectable and its metrics retain the linked evi
   expect(receipt.textContent).toContain('e-local');
   expect(receipt.textContent).not.toContain('e-other');
 });
+
+test('a recorded conclusion opens its cited measurement and keeps missing uncertainty distinct from a zero estimate', () => {
+  const measured = {...node('measure-returns', 'measurement', 1, 'completed'), title: '比较价格动量与后续收益', output_artifact_ids: ['raw']};
+  const content = {
+    factor_id: 'momentum', expression: '$close/Ref($close,5)-1', pool: 'csi300', sample: 'validation',
+    window: {start: '2024-01-02', end: '2024-03-29'}, label_horizon_days: 1, label_expression: 'Ref($close,-2)/Ref($close,-1)-1',
+    instrument_limit: null, metrics: ['quantile_returns'], quantiles: 2,
+    statistics: {signal_window: {start: '2024-01-02', end: '2024-03-27'}, signal_days: 40, universe_rows: 100,
+      signal_rows: 95, paired_rows: 90, instruments: 8, sample_fingerprint: 'sample-id',
+      estimates: [{metric: 'high_minus_low', mean: 0.002, ci95_low: null, ci95_high: null, days: 30, rows: 90, hac_lag: null}],
+      groups: [{group: 1, mean_return: 0, days: 30, rows: 40, assigned_rows: 45},
+        {group: 2, mean_return: 0.002, days: 30, rows: 50, assigned_rows: 50}], limitations: ['仅验证区间']},
+  };
+  const snapshot: ResearchState = {...base, nodes: [measured, node('latest', 'reflection', 2, 'completed')], artifacts: [{id: 'raw', type: 'StageMeasurement', metadata: {iteration: 1},
+    content, node_id: measured.id, version: 1, schema_version: 1, evidence_ids: ['ev-1']}],
+    executions: [{id: measured.execution_id, node_id: measured.id, status: 'completed', error: null, progress: null}],
+    evidence: [{id: 'ev-1', artifact_id: 'raw', kind: 'StageMeasurement', observations: content}],
+    session: {...base.session, conclusion: {outcome: 'inconclusive', answer: '现有样本不足以判定价格动量方向。', stop_reason: '样本范围已经覆盖。',
+      limitations: ['置信区间不可用'], evidence_refs: ['ev-1'], turn_id: 'closing', created_at: '2026-01-01'}}};
+  const view = render(canvas(snapshot));
+  expect(screen.getByRole('article', {name: '研究结论'}).textContent).toContain('样本范围已经覆盖。');
+  fireEvent.click(screen.getByRole('button', {name: /比较价格动量与后续收益.*ev-1/}));
+  const table = within(screen.getByRole('region', {name: '测量结果'}));
+  expect(table.getByRole('cell', {name: '0.2%'})).toBeTruthy();
+  expect(table.getByRole('cell', {name: '—'})).toBeTruthy();
+  const groups = within(screen.getByRole('table', {name: '分组后续收益'}));
+  expect(groups.getByRole('cell', {name: '0%'})).toBeTruthy();
+  expect(groups.getByRole('rowheader', {name: '第 2 组 · 最高'})).toBeTruthy();
+  expect(screen.getByText('因子与收益配对行')).toBeTruthy();
+  expect(screen.getByRole('region', {name: '阶段审计'}).textContent).toContain('ev-1');
+  fireEvent.click(screen.getByRole('button', {name: '研究结论 · 已收尾'}));
+  expect(screen.getByRole('article', {name: '研究结论'})).toBeTruthy();
+  view.rerender(canvas({...snapshot, session: base.session}));
+  expect(screen.queryByRole('button', {name: /研究结论 · 已收尾/})).toBeNull();
+});
+
+test('a reflection can assess the current evidence without adding a follow-up hypothesis or closing the study', () => {
+  const reflection = {...node('review-only', 'reflection', 1, 'completed'), output_artifact_ids: ['review']};
+  render(canvas({...base, nodes: [reflection], executions: [{id: reflection.execution_id, node_id: reflection.id,
+    error: null, progress: null, status: 'completed'}], artifacts: [{id: 'review', node_id: reflection.id,
+    schema_version: 1, version: 1, type: 'StageReflection', metadata: {iteration: 1}, evidence_ids: [], content: {
+      decision: 'ASSESSMENT_ONLY', evidence_summary: '已有两组观测。', hypothesis_assessment: '区间跨零。',
+      rationale: '先评议现有样本。', proposed_next_hypothesis: '', limitations: [], proposed_improvements: [],
+    }}]}));
+  expect(screen.getByText('本次反思仅评议现有证据。')).toBeTruthy();
+  expect(screen.queryByRole('heading', {name: '后续假设'})).toBeNull();
+  expect(screen.queryByRole('article', {name: '研究结论'})).toBeNull();
+});

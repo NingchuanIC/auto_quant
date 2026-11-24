@@ -136,7 +136,9 @@ def main():
         assert len([item for item in ended['approvals'] if item['decision'] == 'approved']) == len(ended['nodes'])
         reflection, = [item for item in ended['artifacts'] if item['type'] == 'StageReflection' and item['quality'] == 'verified']
         output = registry['stage.reflection'].output_schema.model_validate(reflection['content'])
-        assert output.hypothesis_assessment and output.decision and output.rationale and output.next_factor_specifications
+        assert output.hypothesis_assessment and output.rationale
+        assert output.decision in ('ASSESSMENT_ONLY', 'PROPOSE_FOLLOWUP')
+        assert bool(output.next_factor_specifications) == (output.decision == 'PROPOSE_FOLLOWUP')
         print(f'PASS one iteration, {len(visited)} agent-selected stages, all approvals recorded', flush=True)
 
 

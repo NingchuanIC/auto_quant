@@ -148,8 +148,8 @@ def router_for(runtime_for, stream_allowed):
     async def series(request: Request, session_id: str, artifact_id: str):
         with runtime_for(request).store.transaction(session_id, write=False) as records:
             artifact = records.get('artifact', artifact_id)
-        if artifact['type'] not in ('BacktestResult', 'StageEvaluation') or len(artifact['files']) != 1:
-            raise ResearchError('NOT_FOUND', '此产物没有回测曲线', 404)
+        if artifact['type'] not in ('BacktestResult', 'StageEvaluation', 'StageMeasurement') or len(artifact['files']) != 1:
+            raise ResearchError('NOT_FOUND', '此产物没有逐日数据', 404)
         stored = artifact['files'][0]
         path = ARTIFACT_ROOT / stored['path']
         try:
@@ -157,7 +157,7 @@ def router_for(runtime_for, stream_allowed):
                 return json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             pass
-        raise ResearchError('INCOMPATIBLE_ARTIFACT', '曲线文件已丢失或发生变化', 409)
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '逐日数据文件已丢失或发生变化', 409)
 
     def get_record(request, session_id, kind, identifier):
         with runtime_for(request).store.transaction(session_id, write=False) as records:

@@ -8,13 +8,18 @@ export type WorkflowDemo = {
   completed_stages: number; stage: string; phase: 'origin' | 'pending' | 'running' | 'completed'; finished: boolean;
   source_brief?: string | null; example_brief?: string; example_id?: ResearchExampleId;
 };
-export type ActivityStatus = 'planning' | 'pending_review' | 'queued' | 'running' | 'blocked' | 'idle' | 'archived';
+export type ActivityStatus = 'planning' | 'pending_review' | 'queued' | 'running' | 'blocked' | 'idle' | 'archived' | 'concluded';
+export type ResearchConclusion = {
+  outcome: 'supported' | 'contradicted' | 'mixed' | 'inconclusive'; answer: string; stop_reason: string;
+  evidence_refs: string[]; limitations: string[]; turn_id: string; created_at: string;
+};
 export type ResearchSession = {
   activity_status?: ActivityStatus; latest_stage_title?: string | null;
   id: string; title: string | null; market: AssetType; status: 'active' | 'archived';
   brief: string | null; active_turn: string | null; updated_at: string; holdout_start: string | null;
   approval_mode?: ApprovalMode; maximum_iterations?: number | null; research_preferences?: string;
   workflow_demo?: WorkflowDemo | null;
+  conclusion?: ResearchConclusion | null;
   plan: {summary: string; next_question: string; open_questions: string[]} | null;
 };
 export type Proposal = {
@@ -60,6 +65,7 @@ type ResearchSnapshotResponse = Omit<ResearchState, 'evidence'> & {
 
 const root = '/api/research/sessions';
 const sessionUrl = (id: string) => `${root}/${encodeURIComponent(id)}`;
+export const artifactSeriesUrl = (id: string, artifactId: string) => `${sessionUrl(id)}/artifacts/${encodeURIComponent(artifactId)}/series`;
 
 export class ResearchHttpError extends Error {
   readonly status: number;
@@ -117,7 +123,7 @@ export const researchApi = {
   cancel: (id: string, executionId: string) => request(`${sessionUrl(id)}/executions/${executionId}/cancel`, 'POST'),
   retry: (id: string, executionId: string) => request(`${sessionUrl(id)}/executions/${executionId}/retry`, 'POST'),
   logs: (id: string, executionId: string) => request<ResearchEvent[]>(`${sessionUrl(id)}/executions/${executionId}/events`),
-  series: (id: string, artifactId: string) => request<Record<string, CurvePoint[]>>(`${sessionUrl(id)}/artifacts/${artifactId}/series`),
+  series: (id: string, artifactId: string) => request<Record<string, CurvePoint[]>>(artifactSeriesUrl(id, artifactId)),
   saveStageFactor: (id: string, artifactId: string, factorId: string) =>
     request<{id: string}>(`${sessionUrl(id)}/artifacts/${artifactId}/factors/${encodeURIComponent(factorId)}`, 'POST'),
   stream: (id: string, after: number) => new EventSource(`${sessionUrl(id)}/stream?after=${after}`),

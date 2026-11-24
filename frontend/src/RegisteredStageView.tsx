@@ -3,8 +3,9 @@ import type {Detail, Event, PreparationSettings, Run} from './api';
 import {Experiment} from './Experiment';
 import {PreparationCards, pendingPreparation} from './Preparation';
 import {Reflection} from './Reflection';
+import {MeasurementResult, type Measurement} from './Measurement';
 import {SaveIterationFactors} from './SaveIterationFactors';
-import {researchApi, type Execution, type Proposal, type ResearchArtifact, type ResearchNode, type ResearchState} from './researchApi';
+import {artifactSeriesUrl, researchApi, type Execution, type Proposal, type ResearchArtifact, type ResearchNode, type ResearchState} from './researchApi';
 
 import type {Report} from './AnalysisReport';
 
@@ -14,7 +15,8 @@ const Evaluation = lazy(() => import('./Evaluation').then(module => ({default: m
 
 export const stageTitles = {
   hypothesis: '研究假设', preparation: '实验准备', experiment: '实验执行',
-  evaluation: '结果评估', diagnostic: '补充诊断', report: '分析报告', reflection: '研究反思', iteration: '迭代交接',
+  evaluation: '结果评估', diagnostic: '补充诊断', measurement: '因子与后续收益',
+  report: '分析报告', reflection: '研究反思', iteration: '迭代交接',
 } as const;
 export type RegisteredStage = keyof typeof stageTitles;
 
@@ -24,6 +26,19 @@ function moduleDetail(artifact: ResearchArtifact): Detail {
 
 type Handoff = {completed_iteration: number; next_hypothesis: string;
   factors: {factor_id: string; factor_name: string; qlib_expression: string}[]};
+
+type TestExposure = {window: {start: string; end: string}; status: 'first_observation' | 'overlapping_window'; prior_artifact_ids: string[]};
+function TestExposureNote({artifact}: {artifact?: ResearchArtifact}) {
+  const exposure = artifact?.metadata.test_exposure as TestExposure | undefined;
+  if (!exposure) return null;
+  return <section className="lab-test-exposure" aria-label="测试样本使用记录">
+    <strong>{exposure.status === 'overlapping_window' ? '测试窗口与既有结果重叠' : '本研究首次观察该测试窗口'}</strong>
+    <p>{exposure.window.start} 至 {exposure.window.end}</p>
+    {exposure.status === 'overlapping_window' && <details><summary>查看重叠的既有产物（{exposure.prior_artifact_ids.length}）</summary>
+      <p>本次结果再次使用已观察的测试区间，不能作为独立样本验证。</p>
+      {exposure.prior_artifact_ids.map(id => <code key={id}>{id}</code>)}</details>}
+  </section>;
+}
 
 export default function RegisteredStageView({stage, state, node, execution, proposal, result, onStop}: {
   stage: RegisteredStage; state: ResearchState; node: ResearchNode; execution: Execution;
@@ -83,8 +98,13 @@ export default function RegisteredStageView({stage, state, node, execution, prop
       return <>{logError && <p role="alert">{logError}</p>}<Experiment run={run} events={events} onStop={onStop} /></>;
     case 'evaluation':
       return <Suspense fallback={<p>正在加载评估页面…</p>}>
+        <TestExposureNote artifact={result} />
         <Evaluation run={run} running={node.status === 'running'} loadSeries={loadSeries} />
       </Suspense>;
+    case 'measurement':
+      return result ? <><TestExposureNote artifact={result} /><MeasurementResult result={result.content as Measurement} />
+        {result.integrity?.some(item => item.name === 'daily.json') && <a className="lab-daily-file"
+          href={artifactSeriesUrl(session.id, result.id)} download="daily.json">下载逐日测量记录（JSON）</a>}</> : null;
     case 'diagnostic': {
       if (!result) return null;
       const diagnostic = result.content as {method: string; experiment_id: string; window: {start: string; end: string};
@@ -106,7 +126,8 @@ export default function RegisteredStageView({stage, state, node, execution, prop
         <AnalysisReport report={result.content as Report} />
       </Suspense> : null;
     case 'reflection':
-      return <><Reflection run={run} />{result && <SaveIterationFactors run={run}
+      return <><Reflection run={run} />{result && result.content.decision !== 'ASSESSMENT_ONLY'
+        && !!result.content.proposed_next_hypothesis && <SaveIterationFactors run={run}
         saveFactor={(_runId, _iteration, factorId) => researchApi.saveStageFactor(session.id, result.id, factorId)} />}</>;
     case 'iteration': {
       if (!result) return null;

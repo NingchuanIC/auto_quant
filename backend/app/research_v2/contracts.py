@@ -90,13 +90,33 @@ class ProposalDraft(ProposalDetails):
 
 
 class StageProposalDraft(ProposalDetails):
-    capability_id: Literal['stage.hypothesis', 'stage.preparation', 'stage.experiment', 'stage.evaluation',
-                           'stage.diagnostic', 'stage.report', 'stage.reflection', 'stage.iteration']
+    capability_id: Reference = Field(description='ID from the current market capability catalog.')
+
+
+class ResearchConclusion(Contract):
+    outcome: Literal['supported', 'contradicted', 'mixed', 'inconclusive']
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2400)]
+    stop_reason: ShortText
+    evidence_refs: list[Reference] = Field(max_length=20)
+    limitations: list[ShortText] = Field(max_length=12)
+
+    @model_validator(mode='after')
+    def needs_evidence(self):
+        if self.outcome != 'inconclusive' and not self.evidence_refs:
+            raise ValueError('经验结论须引用已记录的证据')
+        return self
 
 
 class StageDecision(Contract):
     action: StageProposalDraft | None
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2400)]
+    conclusion: ResearchConclusion | None = None
+
+    @model_validator(mode='after')
+    def single_decision(self):
+        if self.action and self.conclusion:
+            raise ValueError('同一回合只能提交下一步或收尾')
+        return self
 
 
 class Decision(Contract):

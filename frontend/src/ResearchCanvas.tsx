@@ -1,7 +1,7 @@
 import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
 import {Button} from 'antd';
 import {FileTextOutlined} from '@ant-design/icons';
-import {researchApi, type Execution, type Proposal, type ResearchArtifact, type ResearchEvent, type ResearchNode,
+import {researchApi, type Execution, type Proposal, type ResearchArtifact, type ResearchConclusion, type ResearchEvent, type ResearchNode,
   type ResearchState} from './researchApi';
 import RegisteredStageView, {stageTitles, type RegisteredStage} from './RegisteredStageView';
 import WorkflowDemoArtifact from './WorkflowDemoArtifact';
@@ -262,6 +262,31 @@ function SessionRecords({activity, evidence}: Pick<ResearchState, 'activity' | '
   </details>;
 }
 
+const outcomeLabels: Record<ResearchConclusion['outcome'], string> = {
+  supported: '支持假设', contradicted: '与假设相反', mixed: '证据不一致', inconclusive: '证据不足',
+};
+
+function Conclusion({conclusion, state, selectNode}: {
+  conclusion: ResearchConclusion; state: ResearchState; selectNode: (id: string) => void;
+}) {
+  return <article className="research-note lab-conclusion" aria-label="研究结论">
+    <div className="v2-node-heading"><h2>研究结论</h2><span className="v2-status">{outcomeLabels[conclusion.outcome]}</span></div>
+    {state.session.brief && <blockquote>{state.session.brief}</blockquote>}
+    <p className="v2-message-text">{conclusion.answer}</p>
+    <section><h3>停止依据</h3><p className="v2-message-text">{conclusion.stop_reason}</p></section>
+    {!!conclusion.limitations.length && <section><h3>结论的适用范围</h3><ul>{conclusion.limitations.map((item, i) => <li key={i}>{item}</li>)}</ul></section>}
+    {!!conclusion.evidence_refs.length && <section><h3>引用证据</h3><ul className="lab-evidence-links">
+      {conclusion.evidence_refs.map(id => {
+        const evidence = state.evidence.find(item => item.id === id);
+        const artifact = state.artifacts.find(item => item.id === evidence?.artifact_id);
+        const node = state.nodes.find(item => item.id === artifact?.node_id);
+        return <li key={id}>{node ? <button type="button" onClick={() => selectNode(node.id)}>
+          {node.title}<code>{id}</code></button> : <code>{id}</code>}</li>;
+      })}
+    </ul></section>}
+  </article>;
+}
+
 type NavigationStep = {key: string; name: string; status: string; current: boolean; label: string};
 
 function FlowNavigation({steps, selectedStep, round, choose, children}: {
@@ -332,7 +357,8 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
   const records = flowRecords(state);
   const archived = session.status === 'archived';
   const reached = preferredRecord(records);
-  const current = archived || demo?.finished ? undefined : reached;
+  const {conclusion} = session;
+  const current = archived || demo?.finished || conclusion ? undefined : reached;
   const rounds = [...new Set(records.map(record => record.round))].sort((a, b) => (a ?? 0) - (b ?? 0));
   const round = selection && rounds.includes(selection.round) ? selection.round : reached?.round ?? null;
   const roundRecords = records.filter(record => record.round === round).sort((a, b) => {
@@ -342,10 +368,10 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
   });
   const chosen = selection?.key === 'origin' ? undefined :
     roundRecords.find(record => record.key === selection?.key) ?? preferredRecord(roundRecords);
-  const selectedKey = chosen?.key ?? 'origin';
+  const selectedKey = conclusion && (!selection || selection.key === 'conclusion') ? 'conclusion' : chosen?.key ?? 'origin';
   const node = chosen?.node;
   const selectedId = node?.id ?? null;
-  const originCurrent = !archived && !records.length;
+  const originCurrent = !archived && !records.length && !conclusion;
   const originStatus = originCurrent ? 'current' : session.brief ? 'completed' : 'archived';
   const steps: NavigationStep[] = [{key: 'origin', name: '原始假设', status: originStatus, current: originCurrent,
     label: ['原始假设', statusName(originStatus), session.brief ? '研究起点' : '待输入'].join(' · ')},
@@ -355,7 +381,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
       const label = [name, roundName(record.round), statusName(record.status),
         isCurrent && '当前阶段', record.title !== name && record.title].filter(Boolean).join(' · ');
       return {key: record.key, name, status: record.status, current: isCurrent, label};
-    })];
+    }), ...(conclusion ? [{key: 'conclusion', name: '研究结论', status: 'completed', current: !archived, label: '研究结论 · 已收尾'}] : [])];
   function inspect(key: string, nextRound = round) {
     setSelection({key, round: nextRound});
     onSelectStep?.();
@@ -385,7 +411,8 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
         round !== null && <span>{roundName(round)}</span>}
     </FlowNavigation>
     <section className="v2-canvas" aria-label="流程内容" ref={contentPane}><div className="v2-reading-column">
-    {node && execution ? <section key={selectedKey} className="v2-node-detail">
+    {selectedKey === 'conclusion' && conclusion ? <Conclusion conclusion={conclusion} state={state} selectNode={selectNode} /> :
+    node && execution ? <section key={selectedKey} className="v2-node-detail">
       <div className="v2-node-heading">
         <div><h2>{stage && stage !== 'diagnostic' ? stageTitles[stage] : node.title}</h2><p className="v2-muted">{stage && stage !== 'diagnostic' && stageTitles[stage] !== node.title ? node.title : node.capability_id}</p></div>
         <div className="v2-node-controls">

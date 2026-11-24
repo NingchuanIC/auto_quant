@@ -188,7 +188,8 @@ def test_registered_runtime_requires_stage_inputs_and_rejects_undeclared_actions
     store = SessionStore(tmp_path / 'sessions.sqlite3')
     runtime = ResearchRuntime(store, FactorLibrary(tmp_path / 'factors.sqlite3'))
     assert set(runtime.registry.entries) == {'stage.hypothesis', 'stage.preparation', 'stage.experiment',
-                                            'stage.evaluation', 'stage.diagnostic', 'stage.report', 'stage.reflection', 'stage.iteration'}
+                                            'stage.evaluation', 'stage.diagnostic', 'stage.report', 'stage.reflection',
+                                            'stage.measurement', 'stage.iteration'}
     session_id = store.create('校验权限', 'stock')['id']
     for unknown in ('factor.construct', 'python.execute'):
         with pytest.raises(ResearchError) as rejected:

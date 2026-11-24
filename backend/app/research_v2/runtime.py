@@ -25,17 +25,20 @@ STAGE_NAMES = {
     'stage.hypothesis': '研究假设', 'stage.preparation': '实验准备', 'stage.experiment': '实验执行',
     'stage.evaluation': '结果评估', 'stage.report': '分析报告', 'stage.reflection': '研究反思',
     'stage.iteration': '迭代交接', 'stage.diagnostic': '验证集诊断',
+    'stage.measurement': '因子与后续收益',
 }
 
 CODE_FILES = (
     Path(__file__), Path(__file__).with_name('capabilities.py'), Path(__file__).with_name('analysis_worker.py'),
     Path(__file__).with_name('registered_stages.py'), Path(__file__).with_name('report.py'),
-    Path(__file__).with_name('diagnostics.py'),
+    Path(__file__).with_name('diagnostics.py'), Path(__file__).with_name('measurement.py'),
+    Path(__file__).with_name('measurement_worker.py'), Path(__file__).with_name('measurement_statistics.py'),
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'train_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'evaluation_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'preparation.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'expressions.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'labels.py',
+    Path(__file__).parents[1] / 'modules' / 'reflection' / 'llm.py',
 )
 CODE_VERSION = hashlib.sha256(b''.join(path.read_bytes() for path in CODE_FILES)).hexdigest()
 
@@ -211,10 +214,17 @@ class ResearchRuntime:
             raise ResearchError('BRANCH_ENDED', '所选分支已终止')
         if any(a['market'] != session['market'] or a['quality'] != 'verified' for a in artifacts):
             raise ResearchError('INCOMPATIBLE_ARTIFACT', '产物市场或质量状态不兼容')
-        action = Action(session, artifacts, parents, self.library, frozen, proposal_id=proposal_id)
+        action = Action(session, artifacts, parents, self.library, frozen, proposal_id=proposal_id,
+                        research_question=draft.research_question)
         try:
             params = capability.input_schema.model_validate(draft.parameters)
+            if (draft.capability_id == 'stage.hypothesis' and not params.research_request
+                    and any(item['type'] == 'StageMeasurement' for item in artifacts)):
+                params = params.model_copy(update={'research_request': draft.research_question})
             capability.preconditions(action, params)
+            if (draft.capability_id == 'stage.measurement' and params.sample == 'validation'
+                    and records.overlapping_tests(action.metadata['stage_input']['window'])):
+                raise ResearchError('DATA_LEAKAGE_RISK', '该验证期与本会话已观察的测试窗口重叠')
             if draft.capability_id == 'stage.hypothesis' and not artifacts and session.get('brief'):
                 # Bind the user's words to the approval, even when another tab sends a later message.
                 if frozen is not None:
@@ -344,10 +354,15 @@ class ResearchRuntime:
             if action.session.get('holdout') and action.session['holdout'] != holdout:
                 raise ResearchError('DATA_LEAKAGE_RISK', '当前会话的保留测试集已冻结')
             records.update_session(holdout_start=holdout['start'], holdout=holdout)
-            data_end = proposal['parameters']['settings']['valid_end']
+            data_end = (action.metadata['research_end'] if 'research_end' in action.metadata
+                        else proposal['parameters']['settings']['valid_end'])
         if data_end and data_end > action.session.get('latest_research_date', ''):
             records.update_session(latest_research_date=data_end)
         timestamp = now()
+        if action.session.get('conclusion'):
+            records.update_session(conclusion=None)
+            records.event('research.reopened', {'previous_turn_id': action.session['conclusion']['turn_id']},
+                          proposal_id=proposal['id'])
         execution = {'id': identifier(), 'node_id': identifier(), 'proposal_id': proposal['id'],
                      'status': 'queued', 'progress': None, 'error': None, 'created_at': timestamp}
         node = {'id': execution['node_id'], 'session_id': session_id, 'capability_id': proposal['capability_id'],
@@ -408,6 +423,20 @@ class ResearchRuntime:
             return
         node = records.get('node', execution['node_id'])
         if artifact:
+            test_window = None
+            if artifact['type'] == 'StageEvaluation':
+                settings = artifact['metadata']['stage_input']['experiment']['training_metadata']['settings']
+                test_window = {'start': settings['test_start'], 'end': settings['test_end']}
+            if artifact['type'] == 'StageMeasurement' and artifact['content']['sample'] == 'test':
+                test_window = artifact['content']['window']
+            if test_window and status == 'completed':
+                prior = records.overlapping_tests(test_window)
+                exposure = {'window': test_window, 'prior_artifact_ids': prior,
+                            'status': 'overlapping_window' if prior else 'first_observation'}
+                artifact['metadata']['test_exposure'] = exposure
+                if evidence:
+                    evidence['observations']['test_exposure'] = exposure
+                records.update_session(holdout_used=True)
             records.put('artifact', artifact)
             node['output_artifact_ids'] = [artifact['id']]
             if evidence:
@@ -474,7 +503,8 @@ class ResearchRuntime:
                 files = await asyncio.to_thread(lambda: [file_record(path) for path in result.files]) if result.files else []
                 if check_files:
                     await asyncio.to_thread(verify_files, action.artifacts)
-            if capability.capability_id in ('factor.validate', 'model.train', 'portfolio.backtest', 'signal.regime_analysis'):
+            if capability.capability_id in ('factor.validate', 'model.train', 'portfolio.backtest', 'signal.regime_analysis',
+                                            'stage.measurement'):
                 for key in ('dataset', 'portfolio_dataset'):
                     meta = action.metadata.get(key)
                     if not meta:
@@ -697,6 +727,17 @@ class ResearchRuntime:
         self.turns[turn['id']] = task
         task.add_done_callback(lambda done: self._done(self.turns, turn['id'], done))
 
+    @staticmethod
+    def validate_conclusion(records, decision):
+        if (any(p['status'] == 'pending' for p in records.items('proposal'))
+                or any(e['status'] in ('queued', 'running') for e in records.items('execution'))
+                or any(not o['consumed'] for o in records.items('observation'))):
+            raise ResearchError('RESEARCH_BUSY', '还有待处理的审批、执行或观察', 409)
+        refs = [records.reference_id('evidence', ref, 'evidence_refs') for ref in decision.evidence_refs]
+        if any(records.get('evidence', ref)['quality'] != 'verified' for ref in refs):
+            raise ResearchError('UNVERIFIED_EVIDENCE', '研究结论只能引用已核实的证据')
+        return decision.model_copy(update={'evidence_refs': list(dict.fromkeys(refs))})
+
     async def _run_turn(self, session_id, turn):
         key = self.keys.get(session_id) or self.server_key
         execution = None
@@ -731,6 +772,11 @@ class ResearchRuntime:
                 if reply.plan:
                     records.update_session(plan=reply.plan)
                     records.event('session.updated', {'plan': reply.plan})
+                if reply.conclusion:
+                    concluded = {**self.validate_conclusion(records, reply.conclusion).model_dump(),
+                                 'turn_id': turn['id'], 'created_at': now()}
+                    records.update_session(conclusion=concluded)
+                    records.event('research.concluded', concluded)
                 self._finish_turn(records, turn['id'], content=message)
         except asyncio.CancelledError:
             return

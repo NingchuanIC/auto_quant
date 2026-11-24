@@ -18,15 +18,20 @@ flowchart LR
 | 注册项 | 原模块契约 | 前置产物 |
 |---|---|---|
 | `stage.hypothesis` | `HypothesisInput` → `HypothesisOutput` | 首轮使用首条假设。下一轮引用交接或反思，并直接沿用其 Qlib 表达式。 |
+| `stage.measurement` | `MeasurementInput` → `MeasurementOutput` | 一份已核准的假设或准备产物。按批准的原始因子、收益标签和样本直接计算所选统计量，保存每日记录、样本覆盖和区间估计。 |
 | `stage.preparation` | `PreparationInput` → `PreparationOutput` | 一份研究假设。审批时可以调整原实验设置和基准因子。 |
 | `stage.experiment` | `ExperimentInput` → `ExperimentOutput` | 一份就绪的实验准备。两组使用同一获批设置。 |
 | `stage.evaluation` | `EvaluationInput` → `EvaluationOutput` | 一份完成的实验。使用该次实验的测试预测和原评估指标。 |
 | `stage.diagnostic` | `DiagnosticInput` → `DiagnosticOutput` | 完成的双组训练，可附同源评估。按证据选择训练与验证损失差或验证期分段 Rank IC。两种诊断可分别提出。 |
 | `stage.report` | `ReportInput` → `ReportOutput` | 已完成的评估。报告的指标数值来自原评估。 |
-| `stage.reflection` | `ReflectionInput` → `ReflectionOutput` | 同一分支上的评估和假设，可附报告和诊断。也可在测试前使用原假设、训练产物及同源验证诊断。 |
+| `stage.reflection` | `ReflectionInput` → `ReflectionOutput` | 同一分支上的评估和假设，可附报告和诊断。也可使用原假设与同源验证期测量，或使用原假设、训练产物及同源验证诊断。 |
 | `stage.iteration` | `IterationHandoff` → `IterationHandoff` | 已给出下一轮假设及有效 Qlib 表达式的反思。以独立节点标记收尾。 |
 
 用户提交首条假设后，DeepSeek 生成会话名称。Agent 可以查阅会话、技能、已注册能力、产物和证据，并提出一个阶段。若模型仅以文字描述待办操作，系统要求它给出结构化动作或明确回复无需执行。没有审批时，提案不会创建执行节点。
+
+模型可通过 `conclude_research` 或结构化决策提交结论、停止理由、证据引用和局限。结论存入会话和事件流。随后批准新的研究工作会重开研究并保留历史收尾事件。普通问答、等待审批和规划失败在台账中分别展示。
+
+原假设与同源验证测量可以作为派生假设的输入。反思可仅评议已有结果，也可提出后续研究。只有包含可执行新假设的反思才能进入迭代。测试期测量可用于评议，生成下一方案时使用验证证据。
 
 新实验默认自主审批，最多 3 轮。用户可调整上限，或在非试用环境选择按证据收敛。人工审批允许在执行前修改参数和基准因子。运行中通过 `PATCH /api/research/sessions/{id}/policy` 调整后续审批方式。已提交的审批继续绑定原版本，现有待审批项仍由用户处理。每次更改策略都会写入会话事件。
 

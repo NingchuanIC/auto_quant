@@ -9,6 +9,7 @@ import type {ApprovalMode, AssetType, PreparationSettings} from './api';
 import {ApiKeyDialog} from './ApiKeyDialog';
 import {BaselinePicker} from './BaselinePicker';
 import {PreparationSettingsForm} from './Preparation';
+import {MeasurementSettings} from './Measurement';
 import {DataView, ResearchCanvas, statuses} from './ResearchCanvas';
 import {recoveryFor, RecoveryNotice} from './ResearchRecovery';
 import {researchApi, ResearchHttpError, type Proposal, type ResearchExampleId, type ResearchSession, type ResearchState, type WorkflowDemo} from './researchApi';
@@ -97,6 +98,10 @@ function ApprovalCard({sessionId, proposal, apiKey, busy, mutate, onDiscuss, dem
   const [hypothesisRequest, setHypothesisRequest] = useState(hypothesisInput?.research_request ?? '');
   const [settingsRequest, setSettingsRequest] = useState(hypothesisInput?.experiment_settings_request ?? '');
   const [diagnosticMethod, setDiagnosticMethod] = useState(String(proposal.parameters.method ?? 'fit_gap'));
+  const reflection = proposal.capability_id === 'stage.reflection';
+  const [reflectionMode, setReflectionMode] = useState(String(proposal.parameters.mode ?? ''));
+  const measurement = proposal.capability_id === 'stage.measurement';
+  const [measurementParameters, setMeasurementParameters] = useState(proposal.parameters);
   const hypothesis = proposal.capability_id === 'stage.hypothesis' && !proposal.input_artifact_ids.length;
   const diagnostic = proposal.capability_id === 'stage.diagnostic';
   const [feedback, setFeedback] = useState('');
@@ -111,6 +116,19 @@ function ApprovalCard({sessionId, proposal, apiKey, busy, mutate, onDiscuss, dem
     }
     if (diagnostic) {
       mutate(() => researchApi.edit(sessionId, proposal, {...proposal.parameters, method: diagnosticMethod}, feedback));
+      return;
+    }
+    if (reflection) {
+      mutate(() => researchApi.edit(sessionId, proposal, {...proposal.parameters, mode: reflectionMode || undefined}, feedback));
+      return;
+    }
+    if (measurement) {
+      const {metrics, quantiles} = measurementParameters;
+      if (!Array.isArray(metrics) || !metrics.length) { setError('请选择至少一个测量指标。'); return; }
+      if (metrics.includes('quantile_returns') && !(typeof quantiles === 'number' && Number.isInteger(quantiles) && quantiles >= 2 && quantiles <= 10)) {
+        setError('分组数须为 2 至 10 之间的整数。'); return;
+      }
+      mutate(() => researchApi.edit(sessionId, proposal, measurementParameters, feedback));
       return;
     }
     if (preparation && settings) {
@@ -132,6 +150,8 @@ function ApprovalCard({sessionId, proposal, apiKey, busy, mutate, onDiscuss, dem
     setHypothesisRequest(hypothesisInput?.research_request ?? '');
     setSettingsRequest(hypothesisInput?.experiment_settings_request ?? '');
     setDiagnosticMethod(String(proposal.parameters.method ?? 'fit_gap'));
+    setReflectionMode(String(proposal.parameters.mode ?? ''));
+    setMeasurementParameters(proposal.parameters);
     setSettings(approvedInput?.settings);
     setParameters(JSON.stringify(proposal.parameters, null, 2));
     setError('');
@@ -187,12 +207,16 @@ function ApprovalCard({sessionId, proposal, apiKey, busy, mutate, onDiscuss, dem
           onChange={e => setSettingsRequest(e.target.value)} /></label></div> :
       diagnostic ? <label className="lab-policy-field">诊断方法<select value={diagnosticMethod} onChange={e => setDiagnosticMethod(e.target.value)}>
         <option value="fit_gap">训练与验证损失差距</option><option value="validation_stability">验证窗稳定性</option></select></label> :
+      reflection ? <label className="lab-policy-field">反思方式<select value={reflectionMode} onChange={e => setReflectionMode(e.target.value)}>
+        <option value="">由研究助手判断</option><option value="assessment_only">仅评议现有证据</option>
+        <option value="propose_followup">提出后续研究方案</option></select></label> :
+      measurement ? <MeasurementSettings value={measurementParameters} onChange={setMeasurementParameters} disabled={busy} /> :
       <label>编辑参数<Input.TextArea value={parameters} rows={10} onChange={e => setParameters(e.target.value)} /></label>)}
     <div className="v2-proposal-actions">
       {editor ? <><Button type="primary" disabled={busy} onClick={edit}>{editor === 'baseline' ? '保存对照因子' : '保存新版本'}</Button>
         <Button disabled={busy} onClick={() => {setEditor(null); setError('');}}>取消编辑</Button></> :
         <><Button type="primary" disabled={busy} onClick={() => mutate(() => researchApi.decide(sessionId, proposal, 'approve', feedback, apiKey))}>批准执行</Button>
-          {(!proposal.capability_id.startsWith('stage.') || ['stage.hypothesis', 'stage.preparation', 'stage.diagnostic'].includes(proposal.capability_id)) &&
+          {(!proposal.capability_id.startsWith('stage.') || ['stage.hypothesis', 'stage.preparation', 'stage.diagnostic', 'stage.measurement', 'stage.reflection'].includes(proposal.capability_id)) &&
             <Button disabled={busy} onClick={() => openEditor('settings')}>{preparation ? '编辑实验设置' : '编辑'}</Button>}
           <Button disabled={busy} onClick={() => mutate(() => researchApi.decide(sessionId, proposal, 'reject', feedback, apiKey))}>拒绝</Button></>}
     </div></>}
@@ -446,8 +470,9 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
       <div className="v2-workspace-title">
         <div className="lab-session-meta"><ExperimentOutlined aria-hidden="true" /><span>{marketName(session.market)}实验</span>
           <span className="lab-meta-divider" /><span>{demo ? (demo.example_id ? '教学模拟数据' : '模拟研究') : archived ? '已归档' :
-            latestExecution?.status === 'failed' || state.agent_error ? '需要处理' : hasPending ? '等待审批' :
-            session.active_turn || state.executions.some(item => ['running', 'queued'].includes(item.status)) ? '运行中' : '等待下一步'}</span></div>
+            state.agent_error ? '需要处理' : hasPending ? '等待审批' :
+            session.active_turn || state.executions.some(item => ['running', 'queued'].includes(item.status)) ? '运行中' :
+              session.conclusion ? '已收尾' : latestExecution?.status === 'failed' ? '需要处理' : '等待下一步'}</span></div>
         <h1 title={title}>{demo?.example_id ? title.replace(/^模拟示例\s*·\s*/, '') : title}</h1></div>
       <div className="v2-workspace-controls">
         {!demo && !archived && <Button size="small" icon={<SlidersOutlined aria-hidden="true" />} aria-label="实验审批策略"

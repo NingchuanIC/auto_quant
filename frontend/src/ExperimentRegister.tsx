@@ -23,7 +23,7 @@ export function ResearchTotals({sessions, loading, error, computeSlots}: Props &
 
 const stateLabels: Record<ActivityStatus | 'active', string> = {
   planning: '规划中', pending_review: '待审批', queued: '排队中', running: '执行中',
-  blocked: '受阻', idle: '空闲', archived: '已归档', active: '未归档',
+  blocked: '受阻', idle: '空闲', concluded: '已收尾', archived: '已归档', active: '未归档',
 };
 function activity(session: ResearchSession) {
   if (session.status === 'archived') return 'archived';

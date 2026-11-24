@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 from app.contracts.base import Contract, ExecutionContext
-from app.modules.reflection.contracts import ReflectionInput, ReflectionOutput
+from app.modules.reflection.contracts import RegisteredReflectionInput, ReflectionInput, ReflectionMode, ReflectionOutput
 from app.modules.reflection import ReflectionModule
 from app.llm.gateway import LLMGateway, LLMRequest
 from app.llm.providers.deepseek import DeepSeekError
@@ -92,6 +92,16 @@ class Observation(Contract):
     hypothesis_assessment: str = Field(min_length=1)
 
 
+class Assessment(Observation):
+    evidence_summary: str = Field(min_length=1)
+    limitations: list[str]
+    rationale: str = Field(min_length=1)
+
+
+class ReflectionChoice(Assessment):
+    disposition: ReflectionMode
+
+
 class Proposal(Contract):
     original_factor_id: str = Field(min_length=1)
     factor_prompt: FactorPrompt
@@ -140,7 +150,24 @@ class LLMReflection(ReflectionModule):
                 except (ValidationError, ValueError):
                     if attempt == 2: raise DeepSeekError('DeepSeek 多次返回的研究分析格式无效，请重试') from None
                     system += '\n上次输出格式错误或声称了没有提供证据的跨轮比较；仅使用本轮实验组与基础对照组数据。'
-        observation = await ask(observation_system, evidence, Observation)
+        registered = isinstance(input_data, RegisteredReflectionInput)
+        if registered:
+            evidence['review_request'] = input_data.review_request
+            evidence['mode'] = input_data.mode
+            evidence['test_measurements'] = input_data.test_measurements
+            if input_data.evaluation is None:
+                evidence.pop('group_definitions')
+                evidence.pop('control_factors')
+            schema = Assessment if input_data.mode else ReflectionChoice
+            observation_system = '依据本次任务与所提供的证据返回符合下列契约的 JSON。\n' + json.dumps(
+                schema.model_json_schema(), ensure_ascii=False)
+            observation = await ask(observation_system, evidence, schema)
+            disposition = input_data.mode or observation.disposition
+            if disposition == 'assessment_only':
+                return ReflectionOutput(**observation.model_dump(exclude={'disposition'}), proposed_improvements=[],
+                                        proposed_next_hypothesis='', next_factor_specifications=[], decision='ASSESSMENT_ONLY')
+        else:
+            observation = await ask(observation_system, evidence, Observation)
         factors = {f.factor_id: f for f in input_data.factors if f.qlib_expression}
         if not factors: raise DeepSeekError('缺少本轮可执行的新因子，无法提出局部改进')
         # Only the actual factor fields are included. No feature catalog or experiment settings.
@@ -200,9 +227,11 @@ class LLMReflection(ReflectionModule):
                                                'required_fields': candidate.required_fields,
                                                'lookback_window': candidate.lookback_window if candidate.lookback_window is not None else base.lookback_window})
         return ReflectionOutput(
-            evidence_summary='', hypothesis_assessment=observation.hypothesis_assessment,
-            limitations=[], proposed_improvements=[],
+            evidence_summary=observation.evidence_summary if registered else '',
+            hypothesis_assessment=observation.hypothesis_assessment,
+            limitations=observation.limitations if registered else [], proposed_improvements=[],
             proposed_next_hypothesis=f'新因子名称：{candidate.factor_name}\n新因子详细要求：{candidate.description}\nQlib表达式：{candidate.qlib_expression}\n所需注册Feature：{", ".join(candidate.required_fields)}',
             proposed_next_experiment_settings='', next_factor_specifications=[next_factor],
-            decision='REVIEW', rationale=proposal.rationale,
+            decision='PROPOSE_FOLLOWUP' if registered else 'REVIEW',
+            rationale=f'{observation.rationale}\n\n{proposal.rationale}' if registered else proposal.rationale,
         )

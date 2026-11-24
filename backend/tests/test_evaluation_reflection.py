@@ -152,7 +152,9 @@ def test_reflection_validates_future_fields_with_market_context():
 
 
 @pytest.mark.asyncio
-async def test_registered_next_hypothesis_uses_validation_evidence_and_excludes_holdout_values():
+@pytest.mark.parametrize('registered', [False, True])
+async def test_registered_next_hypothesis_uses_validation_evidence_and_excludes_holdout_values(registered):
+    from app.modules.reflection.contracts import RegisteredReflectionInput
     from app.integrations.qlib.contracts import FactorSpecification
     factor = FactorSpecification(factor_id='momentum', factor_name='十日动量', description='动量', hypothesis='趋势持续',
                                  qlib_expression='$close / Ref($close, 10) - 1', required_fields=['$close'],
@@ -166,6 +168,9 @@ async def test_registered_next_hypothesis_uses_validation_evidence_and_excludes_
             if len(inputs) == 1:
                 assert '0.234567' in request.user_prompt
                 result = {'hypothesis_assessment': '测试期观察 0.234567，验证诊断有待进一步检验。'}
+                if registered:
+                    result.update(disposition='propose_followup', evidence_summary='验证观察已提交',
+                                  limitations=[], rationale='值得复核')
             else:
                 assert '0.234567' not in request.user_prompt
                 result = {'original_factor_id': 'momentum', 'factor_prompt': {
@@ -177,9 +182,42 @@ async def test_registered_next_hypothesis_uses_validation_evidence_and_excludes_
     evaluation = EvaluationOutput(signal_analysis_results={}, portfolio_analysis_results={}, benchmark_comparison={},
                                   evaluation_artifacts=[], metadata={}, warnings=[], evaluation_status='COMPLETED',
                                   groups=[{'group': 'experiment', 'metrics': {'rank_ic': 0.234567}}])
+    input_type = RegisteredReflectionInput if registered else ReflectionInput
     result = await LLMReflection(LLMGateway(Provider(), InMemoryEventBus()), isolate_holdout=True).execute(
-        ReflectionInput(evaluation=evaluation, factors=[factor], experiment_history=[{'artifact_id': 'validated-fit-gap'}]),
+        input_type(evaluation=evaluation, factors=[factor], experiment_history=[{'artifact_id': 'validated-fit-gap'}]),
         ExecutionContext(run_id='research', iteration_id='iteration-1', correlation_id='test'))
     proposed, = result.next_factor_specifications
     assert proposed.qlib_expression == '$close / Mean($close, 5) - 1'
     assert proposed.lookback_window == 5
+    assert result.decision == ('PROPOSE_FOLLOWUP' if registered else 'REVIEW')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('mode', [None, 'assessment_only'])
+async def test_registered_reflection_can_assess_without_generating_any_proposal(mode):
+    from app.modules.reflection.contracts import RegisteredReflectionInput
+    from app.research_v2.capabilities import Action
+    from app.research_v2.contracts import EmptyInput, ResearchError
+    from app.research_v2.registered_stages import HypothesisOptions, hypothesis_preflight, iteration_preflight
+
+    calls = []
+    class Provider:
+        async def generate(self, request):
+            calls.append(request)
+            result = {'hypothesis_assessment': '方向不确定', 'evidence_summary': '验证期观察', 'limitations': ['样本有限'],
+                      'rationale': '当前只有一个观测窗口'}
+            if mode is None:
+                result['disposition'] = 'assessment_only'
+            return LLMResponse(request_id=request.request_id, model='test', response=result)
+
+    inp = RegisteredReflectionInput(factors=[], experiment_history=[{'metric': 'rank_ic'}],
+                                    review_request='当前证据如何', mode=mode)
+    output = await LLMReflection(LLMGateway(Provider(), InMemoryEventBus()), isolate_holdout=True).execute(
+        inp, ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+    assert len(calls) == 1 and output.decision == 'ASSESSMENT_ONLY' and output.rationale == '当前只有一个观测窗口'
+    assert output.next_factor_specifications == [] and not output.proposed_next_hypothesis
+    action = Action({}, [{'type': 'StageReflection', 'content': output.model_dump()}], [], None)
+    for preflight, options in ((iteration_preflight, EmptyInput()), (hypothesis_preflight, HypothesisOptions())):
+        with pytest.raises(ResearchError) as error:
+            preflight(action, options)
+        assert error.value.code == 'MISSING_NEXT_HYPOTHESIS'

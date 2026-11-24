@@ -15,8 +15,12 @@ const pages = [
   {href: '#factors', label: '因子库', Icon: SlidersOutlined},
   {href: '#features', label: '可用字段', Icon: DatabaseOutlined},
 ] as const;
-const filterLabels = {all: '全部状态', active: '进行中', archived: '已归档'} as const;
+const filterLabels = {all: '全部状态', active: '进行中', concluded: '已收尾', archived: '已归档'} as const;
 type Status = keyof typeof filterLabels;
+
+function sessionState(session: ResearchSession) {
+  return session.status === 'active' && session.activity_status === 'concluded' ? 'concluded' : session.status;
+}
 
 type Props = {
   hash: string;
@@ -153,7 +157,7 @@ export default function ResearchSidebar({hash, sessions, loading, error, onRetry
 
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const visible = sessions.filter(session =>
-    (status === 'all' || session.status === status) &&
+    (status === 'all' || sessionState(session) === status) &&
     words.every(word => [session.title, session.brief].some(text => text?.toLocaleLowerCase().includes(word))));
   const panel = <aside className="research-sidebar" data-collapsed={rail} aria-label="侧边栏" ref={sidebar}>
     <div className="rs-brand-row">
@@ -214,7 +218,7 @@ export default function ResearchSidebar({hash, sessions, loading, error, onRetry
               aria-current={hash === href ? 'page' : undefined} onClick={e => follow(e)}>
               <FileTextOutlined className="rs-record-icon" aria-hidden="true" />
               <span className="rs-record-info"><strong>{title}</strong>
-                <span className="rs-record-meta">{session.market === 'future' ? '期货' : 'A 股'} · {filterLabels[session.status]}
+                <span className="rs-record-meta">{session.market === 'future' ? '期货' : 'A 股'} · {filterLabels[sessionState(session)]}
                   <time dateTime={session.updated_at}>{dateLabel(session.updated_at)}</time></span>
               </span>
               </a>

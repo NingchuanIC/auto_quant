@@ -121,6 +121,7 @@ class Action:
     context: ExecutionContext | None = None
     events: object = None
     proposal_id: str = ''
+    research_question: str = ''
     model_key: str = field(default='', repr=False)
 
 
@@ -172,6 +173,11 @@ class Registry:
             raise ResearchError('UNSUPPORTED_CAPABILITY', f'未注册研究能力 {identifier}')
         return self.entries[identifier]
 
+    def catalog(self, market):
+        return [{'id': item.capability_id, 'description': item.description, 'output': item.artifact_type,
+                 'parameters': list(item.input_schema.model_fields)}
+                for item in self.entries.values() if market in item.compatible_markets]
+
 
 def no_inputs(action, params):
     if action.artifacts:
@@ -214,6 +220,7 @@ async def run_worker(operation, action, payload):
         'verify_predictions': '正在校验 Recorder 预测、日期与标签',
         'signal': '正在计算共同样本的 IC 与 Rank IC', 'robustness': '正在计算各时间窗的信号指标',
         'regime': '正在计算滞后波动率分层的信号指标',
+        'factor_outcomes': '正在对齐原始信号与未来收益，并计算已选指标',
     }
     action.events.emit(action.context.run_id, 'ANALYSIS_PROGRESS', descriptions[operation])
     process = await asyncio.create_subprocess_exec(

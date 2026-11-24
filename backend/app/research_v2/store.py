@@ -106,6 +106,23 @@ class Records:
     def session(self):
         return self.get('session', self.session_id)
 
+    def overlapping_tests(self, window):
+        # Older evaluations already contain their approved test config even without an exposure receipt.
+        rows = self.conn.execute("""
+            WITH exposures AS (
+                SELECT id,
+                  COALESCE(json_extract(body, '$.metadata.test_exposure.window.start'),
+                           json_extract(body, '$.metadata.stage_input.experiment.training_metadata.settings.test_start')) AS start,
+                  COALESCE(json_extract(body, '$.metadata.test_exposure.window.end'),
+                           json_extract(body, '$.metadata.stage_input.experiment.training_metadata.settings.test_end')) AS end
+                FROM records
+                WHERE session_id=? AND kind='artifact' AND json_extract(body, '$.quality')='verified'
+                  AND json_extract(body,'$.type') IN ('StageMeasurement','StageEvaluation')
+            )
+            SELECT id FROM exposures WHERE start <= ? AND end >= ? ORDER BY start,id
+        """, (self.session_id, window['end'], window['start']))
+        return [row[0] for row in rows]
+
     def planning_checkpoint_error(self, turn):
         if turn.get('source') != 'event':
             return None
@@ -241,6 +258,8 @@ class SessionStore:
                     status, title = 'pending_review', pending
                 elif session.get('active_turn'):
                     status = 'planning'
+                elif session.get('conclusion') and last_turn != 'failed':
+                    status = 'concluded'
                 elif status in ('failed', 'canceled') or last_turn == 'failed':
                     status = 'blocked'
                 else:

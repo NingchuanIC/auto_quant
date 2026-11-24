@@ -20,6 +20,39 @@ const proposal: Proposal = {
   preserved_settings: [], changed_conditions: [], limitations: [], success_criteria: ['有有限值'], failure_criteria: ['无有效数据'],
 };
 
+test('edits only the approved measurement settings and removes the group count when grouping is deselected', async () => {
+  vi.stubGlobal('EventSource', undefined);
+  window.location.hash = '#research/signal-audit';
+  const pending = {...proposal, capability_id: 'stage.measurement', title: '持仓比率测量',
+    parameters: {factor_id: 'open_interest', sample: 'validation', metrics: ['quantile_returns'], quantiles: 5}};
+  const state: ResearchState = {
+    session: {id: 'signal-audit', title: '持仓研究', brief: '检验持仓变化', market: 'future', status: 'active', approval_mode: 'manual',
+      active_turn: null, updated_at: '2026-01-01', holdout_start: null, plan: null},
+    proposals: [pending], nodes: [], executions: [], artifacts: [], messages: [], approvals: [], evidence: [],
+    cursor: 1, activity: [], agent_error: null,
+  };
+  const saved: unknown[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PUT') saved.push(JSON.parse(String(init.body)));
+    const data = url === '/api/research/sessions' ? [state.session] : url.endsWith('/signal-audit') ? state :
+      url.endsWith('/model-access') ? {server_key_configured: true} : {};
+    return {ok: true, status: 200, json: async () => data};
+  }));
+  render(<ResearchWorkbench />);
+  const review = within(await screen.findByRole('dialog', {name: '提案审批'}));
+  fireEvent.click(review.getByRole('button', {name: '编辑'}));
+  expect((review.getByRole('spinbutton', {name: '分组数'}) as HTMLInputElement).value).toBe('5');
+  fireEvent.click(review.getByRole('checkbox', {name: '分组后续收益'}));
+  fireEvent.click(review.getByRole('button', {name: '保存新版本'}));
+  expect(review.getByRole('alert').textContent).toContain('请选择至少一个测量指标');
+  fireEvent.click(review.getByRole('checkbox', {name: '秩相关（Rank IC）'}));
+  fireEvent.change(review.getByRole('combobox', {name: '样本区间'}), {target: {value: 'test'}});
+  fireEvent.click(review.getByRole('button', {name: '保存新版本'}));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]).toMatchObject({version: 1, parameters: {factor_id: 'open_interest', sample: 'test', metrics: ['rank_ic']}});
+  expect(saved[0]).not.toHaveProperty('parameters.quantiles');
+});
+
 async function dismissDialog(dialog: HTMLElement, via: 'keyboard' | 'button' = 'keyboard') {
   if (via === 'button') fireEvent.click(within(dialog).getByRole('button', {name: '关闭'}));
   else fireEvent.keyDown(dialog, {key: 'Escape', keyCode: 27});
