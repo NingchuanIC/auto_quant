@@ -1,7 +1,7 @@
 import {lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {Button, ConfigProvider, Dropdown, Input, Modal, Radio, type GetRef} from 'antd';
 import zhCN from 'antd/locale/zh_CN';
-import {ArrowUpOutlined, AuditOutlined, BorderOutlined, EllipsisOutlined, ExperimentOutlined, FolderOpenOutlined, FundProjectionScreenOutlined, SlidersOutlined, InboxOutlined, LoadingOutlined, PlayCircleOutlined} from '@ant-design/icons';
+import {ArrowUpOutlined, AuditOutlined, BorderOutlined, EllipsisOutlined, ApartmentOutlined, FileDoneOutlined, HistoryOutlined, ProfileOutlined, ExperimentOutlined, FolderOpenOutlined, FundProjectionScreenOutlined, SlidersOutlined, InboxOutlined, LoadingOutlined, PlayCircleOutlined} from '@ant-design/icons';
 import NewResearch from './NewResearch';
 import ResearchSidebar from './ResearchSidebar';
 import {workbenchTheme} from './theme';
@@ -398,6 +398,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
   const stageNotices = new Map(state.executions.filter(item => item.stage_notice && item.status === 'failed')
     .map(item => [item.id, item]));
   const messages = pendingQuestion ? [...state.messages, pendingQuestion] : state.messages;
+  const retryableTurn = state.retryable_event_turn_id;
   const lastUserMessage = state.messages.filter(item => item.role === 'user').at(-1);
   function send(event: FormEvent) {
     event.preventDefault();
@@ -487,10 +488,10 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
     {!approvalView && (error || connectionError) && <p className="v2-error" role="alert">{error || connectionError}</p>}
     {state.agent_error && <div className="v2-error" role="alert">研究规划已暂停 · {state.agent_error.message}</div>}
     <dl className="lab-session-facts" aria-label="实验概况">
-      <div><dt>研究轮次</dt><dd>{currentIteration || '—'}{automatic && <small>{session.maximum_iterations ? ` / ${session.maximum_iterations}` : ' · 无固定上限'}</small>}</dd></div>
-      <div><dt>已执行节点</dt><dd>{state.nodes.length}</dd></div>
-      <div><dt>已提交产物</dt><dd>{state.artifacts.length}</dd></div>
-      <div><dt>已记录证据</dt><dd>{state.evidence.length}</dd></div>
+      <div><dt><HistoryOutlined aria-hidden="true" />研究轮次</dt><dd>{currentIteration || '—'}{automatic && <small>{session.maximum_iterations ? ` / ${session.maximum_iterations}` : ' · 无固定上限'}</small>}</dd></div>
+      <div><dt><ApartmentOutlined aria-hidden="true" />已执行节点</dt><dd>{state.nodes.length}</dd></div>
+      <div><dt><ProfileOutlined aria-hidden="true" />已提交产物</dt><dd>{state.artifacts.length}</dd></div>
+      <div><dt><FileDoneOutlined aria-hidden="true" />已记录证据</dt><dd>{state.evidence.length}</dd></div>
     </dl>
     <div className="v2-mobile-switch" role="group" aria-label="工作区视图">
       <Button type="text" aria-pressed={mobilePane === 'workflow'} onClick={() => setMobilePane('workflow')}>研究详情</Button>
@@ -499,7 +500,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
     <div className="v2-workspace-grid" data-mobile-pane={mobilePane}>
       <ResearchCanvas state={state} onAnalyze={archived || demo ? undefined : analyze} mutate={mutate} busy={busy}
         onDraftRecovery={offerRecovery} onReview={() => { if (demo) playback.pause(true); setApprovalView('pending'); }}
-        onSelectStep={() => { setMobilePane('workflow'); if (demo && !demo.finished) playback.pause(true); }}>
+        onSelectStep={() => { setMobilePane('workflow'); if (demo && !demo.finished) playback.pause(true); }} />
       <section className="v2-agent" aria-label="Deep Agent">
         <div className="lab-assistant-heading"><span><FundProjectionScreenOutlined aria-hidden="true" /> 研究助手</span>
           <small>{demo ? '模拟记录' : automatic ? '自主执行' : '逐项审批'}</small></div>
@@ -533,7 +534,9 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
           {state.agent_error && <div className="lab-agent-recovery">
             {!archived && canResearch && state.agent_error.code === 'MODEL_AUTH_FAILED' &&
               <p>请在侧边栏检查或更新 API Key。</p>}
-            {!archived && canResearch && !session.active_turn && !draft && state.agent_error.retryable && lastUserMessage &&
+            {!archived && canResearch && !session.active_turn && retryableTurn && <Button disabled={busy}
+              onClick={() => void mutate(() => researchApi.retryTurn(id, retryableTurn, apiKey))}>从断点继续</Button>}
+            {!retryableTurn && !archived && canResearch && !session.active_turn && !draft && state.agent_error.retryable && lastUserMessage &&
               <Button onClick={() => { setDraft(lastUserMessage.content); textarea.current?.focus(); }}>填入上次消息</Button>}</div>}
         </div>
         {!demo && !archived && !canResearch && !session.active_turn && <div className="v2-compose">
@@ -563,7 +566,6 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
           <span className="v2-chat-sr-only" id="research-message-help">最多 4000 字。按 Enter 发送，Shift 加 Enter 换行。</span>
         </form>}
       </section>
-      </ResearchCanvas>
     </div>
     {policyOpen && <ResearchPolicyDialog session={session} trialMode={trialMode} close={() => setPolicyOpen(false)} saved={() => refreshRef.current()} />}
     <Modal open={approvalView !== null} title={dialogView === 'pending' ? '提案审批' : '审批历史'}

@@ -45,6 +45,7 @@ export type ResearchEvent = {sequence: number; type: string; timestamp: string; 
 export type ResearchState = {
   session: ResearchSession; cursor: number; nodes: ResearchNode[]; proposals: Proposal[];
   proposal_history?: Proposal[];
+  retryable_event_turn_id?: string | null;
   artifacts: ResearchArtifact[]; executions: Execution[]; agent_error: ResearchError | null;
   evidence: {id: string; artifact_id: string; kind: string; observations: Data}[];
   activity: {name: string; skill?: string; status: string; turn_id: string}[];
@@ -104,6 +105,8 @@ export const researchApi = {
   message: (id: string, message: string, deepseek_api_key: string, request_id: string) =>
     request(`${sessionUrl(id)}/messages`, 'POST', {request_id,
       message, deepseek_api_key: deepseek_api_key || undefined}),
+  retryTurn: (id: string, turnId: string, apiKey: string) =>
+    request(`${sessionUrl(id)}/turns/${encodeURIComponent(turnId)}/retry`, 'POST', {deepseek_api_key: apiKey || undefined}),
   cancelTurn: (id: string, turnId: string) => request(`${sessionUrl(id)}/turns/${turnId}/cancel`, 'POST'),
   decide: (id: string, proposal: Proposal, action: 'approve' | 'reject', feedback: string, key: string) =>
     request(`${sessionUrl(id)}/proposals/${proposal.id}/${action}`, 'POST',

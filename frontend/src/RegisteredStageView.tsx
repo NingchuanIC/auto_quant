@@ -72,13 +72,13 @@ export default function RegisteredStageView({stage, state, node, execution, prop
     case 'hypothesis': {
       const description = result?.content.hypothesis_description;
       return result ? <>
-        {typeof description === 'string' && <div className="hypothesis-summary"><span>研究假设</span><p>{description}</p></div>}
+        {typeof description === 'string' && <div className="hypothesis-summary"><p>{description}</p></div>}
         <Suspense fallback={<p>正在加载因子方案…</p>}><FactorCards value={result.content} /></Suspense>
       </> : null;
     }
     case 'preparation':
-      return result ? <PreparationCards value={result.content} /> :
-        settings && node.status === 'running' ? <PreparationCards value={pendingPreparation(values?.hypothesis, settings)} /> : null;
+      return result ? <PreparationCards showHeading={false} value={result.content} /> :
+        settings && node.status === 'running' ? <PreparationCards showHeading={false} value={pendingPreparation(values?.hypothesis, settings)} /> : null;
     case 'experiment':
       return <>{logError && <p role="alert">{logError}</p>}<Experiment run={run} events={events} onStop={onStop} /></>;
     case 'evaluation':

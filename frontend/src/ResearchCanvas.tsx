@@ -1,4 +1,4 @@
-import {lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
+import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
 import {Button} from 'antd';
 import {FileTextOutlined} from '@ant-design/icons';
 import {researchApi, type Execution, type Proposal, type ResearchArtifact, type ResearchEvent, type ResearchNode,
@@ -268,11 +268,13 @@ function FlowNavigation({steps, selectedStep, round, choose, children}: {
   steps: NavigationStep[]; selectedStep: string; round: number | null; choose: (key: string) => void; children: ReactNode;
 }) {
   const rail = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const nav = rail.current;
     const active = nav?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
     if (!nav || !active) return;
     const showSelected = () => {
+      nav.style.setProperty('--selected-x', active.offsetLeft + 'px');
+      nav.style.setProperty('--selected-width', active.offsetWidth + 'px');
       const bounds = nav.getBoundingClientRect();
       const button = active.getBoundingClientRect();
       if (button.left < bounds.left) nav.scrollLeft += button.left - bounds.left;
@@ -281,8 +283,9 @@ function FlowNavigation({steps, selectedStep, round, choose, children}: {
     showSelected();
     const observer = new ResizeObserver(showSelected);
     observer.observe(nav);
+    nav.querySelectorAll('button').forEach(step => observer.observe(step));
     return () => observer.disconnect();
-  }, [selectedStep]);
+  }, [selectedStep, steps.length]);
 
   function handleKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next: number;
@@ -314,10 +317,10 @@ function FlowNavigation({steps, selectedStep, round, choose, children}: {
   </nav>;
 }
 
-export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep, onReview, children, mutate, busy}: {
+export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep, onReview, mutate, busy}: {
   state: ResearchState; onAnalyze?: (id: string, type: string) => void;
   onDraftRecovery?: (draft: string) => void;
-  onSelectStep?: () => void; onReview?: () => void; children?: ReactNode;
+  onSelectStep?: () => void; onReview?: () => void;
   mutate: (action: () => Promise<unknown>) => void; busy: boolean;
 }) {
   const [selection, setSelection] = useState<FlowSelection | null>(null);
@@ -372,7 +375,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
   const stage = node ? registeredStage(node.capability_id) : undefined;
   const executing = node?.status === 'queued' || node?.status === 'running';
   const retryable = execution && canRetryExecution(execution);
-  return <>
+  return <div className="lab-research-pane">
     <FlowNavigation steps={steps} selectedStep={selectedKey} round={round} choose={key => inspect(key)}>
       {rounds.length > 1 ? <label className="lab-round">研究轮次<select aria-label="研究轮次" value={round ?? ''}
         onChange={event => {
@@ -381,9 +384,8 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
         }}>{rounds.map(value => <option key={value ?? 'unknown'} value={value ?? ''}>{roundName(value)}</option>)}</select></label> :
         round !== null && <span>{roundName(round)}</span>}
     </FlowNavigation>
-    {children}
     <section className="v2-canvas" aria-label="流程内容" ref={contentPane}><div className="v2-reading-column">
-    {node && execution ? <section className="v2-node-detail">
+    {node && execution ? <section key={selectedKey} className="v2-node-detail">
       <div className="v2-node-heading">
         <div><h2>{stage && stage !== 'diagnostic' ? stageTitles[stage] : node.title}</h2><p className="v2-muted">{stage && stage !== 'diagnostic' && stageTitles[stage] !== node.title ? node.title : node.capability_id}</p></div>
         <div className="v2-node-controls">
@@ -418,7 +420,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
         <DataView value={state.approvals.filter(item => item.proposal_id === proposal.id)} /></div></details>}
       {outputs.map(output => <StageReceipt key={output.id} artifact={output} evidence={state.evidence} onAnalyze={onAnalyze} />)}
       {stage !== 'experiment' && <ExecutionLogs key={execution.id} sessionId={session.id} execution={execution} cursor={state.cursor} />}
-    </section> : chosen ? <section className="v2-node-detail">
+    </section> : chosen ? <section key={selectedKey} className="v2-node-detail">
       <div className="v2-node-heading"><h2>{chosen.stage ? stageTitles[chosen.stage] : chosen.title}</h2>
         <span className="v2-status" data-status={chosen.status}>{statusName(chosen.status)}</span></div>
       {proposal && <>
@@ -443,5 +445,5 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
     </details>}
     <SessionRecords activity={state.activity} evidence={state.evidence} />
     </div></section>
-  </>;
+  </div>;
 }
