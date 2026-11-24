@@ -127,3 +127,32 @@ def test_closeout_checkpoint_rejects_changed_frozen_inputs_and_does_not_replan_o
         assert snapshot['session']['active_turn'] is None and not snapshot['conclusion_versions']
         with runtime.store.transaction(sid, write=False) as records:
             assert [turn['id'] for turn in records.items('turn')] == ['failed']
+
+
+def test_provider_http_failure_records_status_without_payload_and_waits_for_explicit_retry():
+    from anthropic import APIStatusError
+    from httpx import Request, Response
+
+    async def unavailable(runtime, sid, turn, key):
+        response = Response(402, request=Request('POST', 'https://provider.invalid', content='private-payload'),
+                            headers={'request-id': 'request-123'})
+        raise APIStatusError('private-payload', response=response, body={'error': {'message': 'private-payload'}})
+
+    with TestClient(app) as client:
+        runtime = research_runtimes[None]
+        runtime.agent = unavailable
+        sid = runtime.store.create('供应商断点', 'stock')['id']
+        base = '/api/research/sessions/' + sid
+        with runtime.store.transaction(sid) as records:
+            runtime._observe(records, '完成')
+        client.portal.call(runtime._maybe_observe, sid)
+        read = lambda: client.get(base).raise_for_status().json()
+        first = wait_until(read, lambda s: not s['session']['active_turn'], seconds=4)
+        previous = first['retryable_event_turn_id']
+        assert previous and first['agent_error']['reason'] == 'HTTP_402'
+        client.portal.call(runtime._maybe_observe, sid)
+        assert read()['retryable_event_turn_id'] == previous
+        events = client.get(base + '/events').raise_for_status()
+        assert 'private-payload' not in events.text
+        diagnostic, = [r['payload'] for r in events.json() if r['payload'].get('name') == 'model_provider_error']
+        assert diagnostic == {'name': 'model_provider_error', 'http_status': 402, 'turn_id': previous, 'request_id': 'request-123'}

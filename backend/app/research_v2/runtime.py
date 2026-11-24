@@ -3,7 +3,6 @@ import asyncio
 import hashlib
 import logging
 import os
-from http import HTTPStatus
 from importlib.metadata import version
 from pathlib import Path
 from uuid import uuid4
@@ -810,6 +809,10 @@ class ResearchRuntime:
             if previous and (any(item.get('turn_id') != previous['id'] for item in observations)
                              or '\n'.join(item['message'] for item in observations) != previous['message']):
                 previous = None
+            if previous:
+                reason = (previous.get('error') or {}).get('reason') or ''
+                if reason.startswith('HTTP_4') and reason not in ('HTTP_408', 'HTTP_409', 'HTTP_425', 'HTTP_429'):
+                    return  # An explicit retry can supply corrected credentials or follow a provider-side change.
             # A stale frozen closeout cannot be resumed. Leave its observation for inspection or a new decision.
             if previous and previous.get('closeout_checkpoint') and (
                     previous['closeout_checkpoint']['evidence_sha256'] != checksum(freeze_conclusion_inputs(records))):
@@ -927,8 +930,7 @@ class ResearchRuntime:
                         and all(c.isalnum() or c in '-_.' for c in request_id)):
                     diagnostic['request_id'] = request_id
                 self.activity(session_id, turn['id'], diagnostic)
-                description = HTTPStatus(status).phrase if status in HTTPStatus._value2member_map_ else 'Provider error'
-                error = ResearchError('MODEL_PROVIDER_HTTP_ERROR', f'DeepSeek 返回 HTTP {status}（{description}）',
+                error = ResearchError('MODEL_PROVIDER_HTTP_ERROR', f'DeepSeek 返回 HTTP {status}',
                                       retryable=True, reason=f'HTTP_{status}')
             elif isinstance(exc, TimeoutError):
                 error = ResearchError('AGENT_TIMEOUT', '本轮规划超时。可缩小请求范围后重试。', retryable=True)
