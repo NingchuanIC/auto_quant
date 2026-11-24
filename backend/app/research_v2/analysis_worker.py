@@ -173,6 +173,10 @@ def main():
         ).model_dump(mode='json')
     if payload['operation'] in {'verify_predictions', 'signal', 'robustness', 'regime'}:
         return analyze(payload)
+    if payload['operation'] == 'factor_diagnostic':
+        from app.research_v2.stages.factor_diagnostic_worker import analyze_diagnostic
+
+        return analyze_diagnostic(payload['method'], payload['input'])
     raise ValueError('工作进程操作无效')
 
 

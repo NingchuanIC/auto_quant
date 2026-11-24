@@ -1,0 +1,10 @@
+{
+  "name": "因子正交化",
+  "when": "已有配对实验，需要诊断新增因子的信号去除基准特征的线性暴露后保留多少。",
+  "inputs": ["验证期：1 份 StageExperiment", "测试期：1 份 StageExperiment + 其直接 StageEvaluation"],
+  "skill": "factor-research",
+  "requires_model": false,
+  "order": 6.7,
+  "review": "确认冻结基准因子、样本用途、前后共用样本及最少交易日和标的数。",
+  "category": "独立分析"
+}

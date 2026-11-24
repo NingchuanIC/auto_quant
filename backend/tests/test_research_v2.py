@@ -188,14 +188,16 @@ def test_registered_runtime_requires_stage_inputs_and_rejects_undeclared_actions
     store = SessionStore(tmp_path / 'sessions.sqlite3')
     runtime = ResearchRuntime(store, FactorLibrary(tmp_path / 'factors.sqlite3'))
     assert set(runtime.registry.entries) == {'stage.hypothesis', 'stage.preparation', 'stage.experiment',
-                                            'stage.evaluation', 'stage.walk_forward', 'stage.report', 'stage.reflection',
+                                            'stage.evaluation', 'stage.walk_forward', 'stage.factor_correlation',
+                                            'stage.orthogonalization', 'stage.neutralization', 'stage.report', 'stage.reflection',
                                             'stage.iteration'}
     session_id = store.create('校验权限', 'stock')['id']
     for unknown in ('factor.construct', 'python.execute', 'stage.measurement', 'stage.diagnostic'):
         with pytest.raises(ResearchError) as rejected:
             runtime.preview(session_id, action(capability_id=unknown))
         assert rejected.value.code == 'UNSUPPORTED_CAPABILITY'
-    for stage in ('preparation', 'experiment', 'evaluation', 'walk_forward', 'report', 'reflection', 'iteration'):
+    for stage in ('preparation', 'experiment', 'evaluation', 'walk_forward', 'factor_correlation',
+                  'orthogonalization', 'neutralization', 'report', 'reflection', 'iteration'):
         with pytest.raises(ResearchError) as rejected:
             runtime.preview(session_id, action(capability_id=f'stage.{stage}', parameters={}))
         assert rejected.value.code == 'INCOMPATIBLE_ARTIFACT'

@@ -1,0 +1,10 @@
+{
+  "name": "因子相关性",
+  "when": "已有配对实验，需要核查新增因子与各基准因子的因子值、逐日 IC 和理论分组收益是否相关。",
+  "inputs": ["验证期：1 份 StageExperiment", "测试期：1 份 StageExperiment + 其直接 StageEvaluation"],
+  "skill": "factor-research",
+  "requires_model": false,
+  "order": 6.6,
+  "review": "确认同源实验、基准与新增因子、标签期限、样本用途和覆盖门槛。收益比较使用因子排序的理论分组收益。",
+  "category": "独立分析"
+}

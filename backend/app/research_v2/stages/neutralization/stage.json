@@ -1,0 +1,10 @@
+{
+  "name": "因子中性化",
+  "when": "已有配对实验，需要核查新增因子的信号在控制滞后波动率或 A 股历史行业和总市值之后的变化。",
+  "inputs": ["验证期：1 份 StageExperiment", "测试期：1 份 StageExperiment + 其直接 StageEvaluation"],
+  "skill": "factor-research",
+  "requires_model": false,
+  "order": 6.8,
+  "review": "确认选择的风险暴露、字段时点、同一批标的和标签及样本用途。行业和规模模式需要历史行业与总市值数据。",
+  "category": "独立分析"
+}

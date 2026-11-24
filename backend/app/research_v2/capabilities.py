@@ -231,6 +231,7 @@ async def run_worker(operation, action, payload):
         'verify_predictions': '正在校验 Recorder 预测、日期与标签',
         'signal': '正在计算共同样本的 IC 与 Rank IC', 'robustness': '正在计算各时间窗的信号指标',
         'regime': '正在计算滞后波动率分层的信号指标',
+        'factor_diagnostic': '正在对齐冻结实验样本并计算独立因子诊断',
     }
     action.events.emit(action.context.run_id, 'ANALYSIS_PROGRESS', descriptions[operation])
     process = await asyncio.create_subprocess_exec(
