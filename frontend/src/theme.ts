@@ -2,7 +2,7 @@ import type {ThemeConfig} from 'antd';
 
 export const workbenchTheme: ThemeConfig = {
   token: {
-    fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif',
+    fontFamily: '"PingFang SC", "Hiragino Sans GB", "Heiti SC", "Microsoft YaHei", "Source Han Sans SC", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif',
     colorPrimary: '#08796e',
     colorPrimaryHover: '#09675f',
     colorPrimaryActive: '#075b54',

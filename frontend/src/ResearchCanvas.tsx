@@ -384,8 +384,6 @@ function FlowNavigation({steps, selectedStep, round, choose, children}: {
     const active = nav?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
     if (!nav || !active) return;
     const showSelected = () => {
-      nav.style.setProperty('--selected-x', active.offsetLeft + 'px');
-      nav.style.setProperty('--selected-width', active.offsetWidth + 'px');
       const bounds = nav.getBoundingClientRect();
       const button = active.getBoundingClientRect();
       if (button.left < bounds.left) nav.scrollLeft += button.left - bounds.left;
@@ -413,10 +411,13 @@ function FlowNavigation({steps, selectedStep, round, choose, children}: {
   }
 
   return <nav className="v2-flow" aria-label="流程节点" data-round={round ?? undefined}>
-    <div className="lab-flow-heading"><h2>实验路径</h2><div className="lab-flow-controls">{children}</div></div>
+    <div className="lab-flow-header">
+      <h2>实验路径</h2>
+      <div className="lab-flow-controls">{children}</div>
+    </div>
     <div className="v2-flow-track" ref={rail} role="toolbar" aria-label="切换研究步骤" aria-orientation="horizontal">
       {steps.map((step, index) =>
-        <button key={step.key} type="button" className="v2-flow-step" aria-label={step.label} data-stage={step.key}
+        <button key={step.key} type="button" className="v2-flow-step" aria-label={step.label} title={step.label} data-stage={step.key}
           aria-current={step.current ? 'step' : undefined} aria-pressed={selectedStep === step.key}
           data-status={step.status} tabIndex={selectedStep === step.key ? 0 : -1}
           onKeyDown={event => handleKey(event, index)} onClick={() => choose(step.key)}>

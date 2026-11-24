@@ -1,6 +1,22 @@
+import asyncio
 import json
+import re
 import httpx
 from app.llm.gateway import LLMRequest, LLMResponse
+
+TRANSIENT_STATUSES = {408, 409, 429, 500, 502, 503, 504}
+TRANSIENT_FINISH_REASONS = {"insufficient_system_resource", "aborted"}
+CODE_FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
+
+
+def _parse_json_object(raw: str) -> dict:
+    match = CODE_FENCE.match(raw)
+    cleaned = match.group(1) if match else raw
+    parsed = json.loads(cleaned)
+    if not isinstance(parsed, dict):
+        raise ValueError("JSON object required")
+    return parsed
+
 
 class DeepSeekError(Exception):
     """A safe, user-facing error without credentials or provider response bodies."""
@@ -9,6 +25,10 @@ class DeepSeekProvider:
     def __init__(self, api_key: str, transport: httpx.AsyncBaseTransport | None = None):
         self._api_key = api_key
         self._transport = transport
+
+    async def _backoff(self, attempt: int) -> None:
+        if self._transport is None:
+            await asyncio.sleep(0.6 * (attempt + 1))
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
         system_prompt = request.system_prompt
@@ -23,22 +43,41 @@ class DeepSeekProvider:
         }
         try:
             async with httpx.AsyncClient(timeout=360, transport=self._transport, trust_env=True) as client:
+                response: httpx.Response | None = None
                 for attempt in range(3):
-                    response = await client.post("https://api.deepseek.com/chat/completions", headers={"Authorization": f"Bearer {self._api_key}"}, json=body)
+                    try:
+                        response = await client.post("https://api.deepseek.com/chat/completions", headers={"Authorization": f"Bearer {self._api_key}"}, json=body)
+                    except (httpx.TimeoutException, httpx.HTTPError):
+                        if attempt == 2:
+                            raise
+                        await self._backoff(attempt)
+                        continue
                     if not response.is_success:
+                        if response.status_code in TRANSIENT_STATUSES and attempt < 2:
+                            await self._backoff(attempt)
+                            continue
                         break
                     try:
                         result = response.json()
                         choice = result["choices"][0]
-                        if choice.get("finish_reason") != "stop" or not choice["message"]["content"]:
+                        finish_reason = choice.get("finish_reason")
+                        if finish_reason != "stop":
+                            if finish_reason in TRANSIENT_FINISH_REASONS and attempt < 2:
+                                await self._backoff(attempt)
+                                continue
                             break
-                        parsed = json.loads(choice["message"]["content"])
-                        if not isinstance(parsed, dict):
-                            raise ValueError("JSON object required")
+                        if not choice["message"]["content"]:
+                            if attempt == 2:
+                                break
+                            await self._backoff(attempt)
+                            continue
+                        _parse_json_object(choice["message"]["content"])
                         break
                     except (ValueError, KeyError, IndexError, TypeError):
                         if attempt == 2:
                             raise DeepSeekError("DeepSeek 多次返回无效 JSON，请重试") from None
+                        await self._backoff(attempt)
+                assert response is not None
             if response.status_code in (401, 403): raise DeepSeekError("DeepSeek API Key 无效或没有访问权限")
             if response.status_code == 402: raise DeepSeekError("DeepSeek 账户余额不足，请充值后重试")
             if response.status_code == 429: raise DeepSeekError("DeepSeek 请求过于频繁，请稍后重试")
@@ -56,7 +95,7 @@ class DeepSeekProvider:
                 raise DeepSeekError(messages.get(finish_reason, "DeepSeek 未正常完成输出，请稍后重试"))
             content = choice["message"]["content"]
             if not content: raise DeepSeekError("DeepSeek 返回了空内容，请重试")
-            parsed = json.loads(content)
+            parsed = _parse_json_object(content)
             usage = result.get("usage") or {}
             return LLMResponse(request_id=request.request_id, response=parsed, model=result.get("model", request.model), input_tokens=usage.get("prompt_tokens", 0), output_tokens=usage.get("completion_tokens", 0), mock=False)
         except DeepSeekError:

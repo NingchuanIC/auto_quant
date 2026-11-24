@@ -16,7 +16,41 @@
   border-right: 1px solid var(--sidebar-divider);
   background: var(--sidebar-bg);
   color: var(--sidebar-ink);
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Heiti SC", "Microsoft YaHei", "Source Han Sans SC", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.research-sidebar[data-resizing="true"] { user-select: none; }
+.rs-sidebar-resizer {
+  position: absolute;
+  top: 0;
+  inset-inline-end: -2px;
+  z-index: 5;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+.rs-sidebar-resizer::after {
+  content: '';
+  width: 3px;
+  height: 32px;
+  border-radius: 999px;
+  background: #d2e0da;
+  transition: background-color 140ms ease, height 140ms ease;
+}
+.rs-sidebar-resizer:hover::after,
+.rs-sidebar-resizer:active::after,
+.research-sidebar[data-resizing="true"] .rs-sidebar-resizer::after {
+  background: #187666;
+  height: 44px;
+}
+.rs-sidebar-resizer:hover,
+.rs-sidebar-resizer:active,
+.research-sidebar[data-resizing="true"] .rs-sidebar-resizer {
+  background: rgb(24 118 102 / 14%);
 }
 .research-sidebar[data-collapsed="true"] { width: 60px; padding-inline: 8px; }
 .rs-brand-row, .rs-brand, .rs-nav a, .rs-account button, .rs-history-heading,

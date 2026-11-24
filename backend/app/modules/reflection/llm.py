@@ -65,6 +65,19 @@ def name_retains_removed_number(name, original, candidate):
     return any(re.search(rf'(?<!\d){re.escape(str(value))}(?!\d)', name) for value in removed)
 
 
+def infer_lookback_window(expression: str, fallback: int | None = None) -> int:
+    windows = [
+        arg.value
+        for node in ast.walk(expression_tree(expression))
+        if isinstance(node, ast.Call)
+        for arg in node.args[1:]
+        if isinstance(arg, ast.Constant) and type(arg.value) is int and arg.value > 0
+    ]
+    if windows:
+        return max(windows)
+    return fallback if fallback is not None else 0
+
+
 class FactorPrompt(Contract):
     factor_name: str = Field(min_length=1, max_length=120)
     description: str = Field(min_length=1)
@@ -77,6 +90,24 @@ class FactorPrompt(Contract):
     def nonblank_name(cls, value):
         if not value.strip(): raise ValueError('因子名称不能为空')
         return value.strip()
+
+    @field_validator('required_fields', mode='before')
+    @classmethod
+    def normalize_required_fields(cls, value):
+        if not isinstance(value, list):
+            return value
+        normalized: list[str] = []
+        for item in value:
+            if not isinstance(item, str):
+                return value
+            cleaned = item.strip().lower()
+            if not cleaned:
+                continue
+            if not cleaned.startswith('$'):
+                cleaned = '$' + cleaned
+            if cleaned not in normalized:
+                normalized.append(cleaned)
+        return normalized
 
     @model_validator(mode='after')
     def check_expression(self, info: ValidationInfo):
@@ -96,6 +127,13 @@ class Assessment(Observation):
     evidence_summary: str = Field(min_length=1)
     limitations: list[str]
     rationale: str = Field(min_length=1)
+
+    @field_validator('limitations', mode='before')
+    @classmethod
+    def normalize_limitations(cls, value):
+        if isinstance(value, str):
+            return [value.strip()] if value.strip() else []
+        return value
 
 
 class ReflectionChoice(Assessment):
@@ -147,9 +185,10 @@ class LLMReflection(ReflectionModule):
                     if CROSS_ROUND_COMPARISON.search(explanation):
                         raise ValueError('未提供跨轮对照结果')
                     return result
-                except (ValidationError, ValueError):
+                except (ValidationError, ValueError) as err:
                     if attempt == 2: raise DeepSeekError('DeepSeek 多次返回的研究分析格式无效，请重试') from None
-                    system += '\n上次输出格式错误或声称了没有提供证据的跨轮比较；仅使用本轮实验组与基础对照组数据。'
+                    detail = str(err).splitlines()[0][:160]
+                    system += f'\n上次输出格式错误或声称了没有提供证据的跨轮比较（{detail}）；仅使用本轮实验组与基础对照组数据，严格按要求返回 JSON 对象。'
         registered = isinstance(input_data, RegisteredReflectionInput)
         if registered:
             evidence['review_request'] = input_data.review_request
@@ -205,21 +244,36 @@ class LLMReflection(ReflectionModule):
                       '在相同已知字段中选择一个原因子，写出一个不同的 Qlib 表达式。可以调整窗口、组合历史变换或改进归一化。'
                       '将可检验的变化和保持固定的条件写入 rationale。禁止声称未提供的测试表现或实盘收益。'
                       '不得使用未来数据。Qlib 算子范围：' + ', '.join(sorted(SUPPORTED_OPERATORS)) +
-                      '。仅返回 original_factor_id、factor_prompt（factor_name、description、qlib_expression、required_fields、lookback_window，最后一项按新表达式的历史观察期填写）、rationale。')
+                      '。仅返回 JSON 对象：{"original_factor_id":"原因子factor_id","factor_prompt":'
+                      '{"factor_name":"与新表达式一致的因子名称","description":"改进后的因子含义","qlib_expression":"完整Qlib表达式",'
+                      '"required_fields":["$字段名"],"lookback_window":20},"rationale":"依据及保持固定的条件"}。')
+        def resolve_base_factor(factor_id: str):
+            exact = factors.get(factor_id)
+            if exact or not self.isolate_holdout:
+                return exact
+            lowered = factor_id.strip().lower()
+            for item in factors.values():
+                if item.factor_id.lower() == lowered or item.factor_name.strip().lower() == lowered:
+                    return item
+            return next(iter(factors.values())) if len(factors) == 1 else None
+
+        resolved_lookback: int | None = None
         for attempt in range(3):
             proposal = await ask(system, payload, Proposal)
-            base = factors.get(proposal.original_factor_id)
+            base = resolve_base_factor(proposal.original_factor_id)
             candidate = proposal.factor_prompt
             if base:
                 original_fields = {x.lower() for x in FIELD.findall(base.qlib_expression)}
                 if self.isolate_holdout:
                     changed = ast.dump(expression_tree(base.qlib_expression)) != ast.dump(expression_tree(candidate.qlib_expression))
-                    allowed = changed and candidate.lookback_window is not None and set(candidate.required_fields) <= original_fields
+                    resolved_lookback = candidate.lookback_window if candidate.lookback_window is not None else infer_lookback_window(candidate.qlib_expression, base.lookback_window)
+                    allowed = changed and resolved_lookback is not None and set(candidate.required_fields) <= original_fields
                 else:
+                    resolved_lookback = candidate.lookback_window
                     allowed = set(candidate.required_fields) == original_fields and is_small_change(base.qlib_expression, candidate.qlib_expression)
                 if allowed and not name_retains_removed_number(candidate.factor_name, base.qlib_expression, candidate.qlib_expression):
                     break
-            system += ('\n请选取本轮真实因子 ID，使用其已有字段，确保名称及 lookback_window 吻合修改后的表达式。' if self.isolate_holdout else
+            system += ('\n请选取本轮真实因子 ID，使用其已有字段并修改表达式，确保因子名称不保留已移除的旧周期数字且 lookback_window 与新表达式一致。' if self.isolate_holdout else
                        '\n上次方案未实际修改、超出局部改动范围或名称保留了已修改的旧数字；必须且只能调整一个常数或运算符，名称应与新表达式一致。')
         else:
             raise DeepSeekError('未能生成通过字段、表达式及名称校验的下一轮因子方案' if self.isolate_holdout else
@@ -227,7 +281,7 @@ class LLMReflection(ReflectionModule):
         next_factor = base.model_copy(update={'factor_name': candidate.factor_name, 'description': candidate.description,
                                                'qlib_expression': candidate.qlib_expression,
                                                'required_fields': candidate.required_fields,
-                                               'lookback_window': candidate.lookback_window if candidate.lookback_window is not None else base.lookback_window})
+                                               'lookback_window': resolved_lookback if resolved_lookback is not None else base.lookback_window})
         return ReflectionOutput(
             evidence_summary=observation.evidence_summary if registered else '',
             hypothesis_assessment=observation.hypothesis_assessment,

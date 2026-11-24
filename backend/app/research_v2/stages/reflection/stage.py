@@ -16,11 +16,21 @@ from app.modules.reflection.contracts import (
     RegisteredReflectionInput,
 )
 from app.modules.reflection.llm import LLMReflection
-from pydantic import Field
+from pydantic import Field, field_validator
 
 
 class ReflectionOptions(Contract):
-    mode: ReflectionMode | None = Field(default=None, description='Optional review scope. If absent, the reviewer decides.')
+    mode: ReflectionMode | None = Field(
+        default=None,
+        description="Optional review scope: 'assessment_only' or 'propose_followup'. Omit or pass null to let the reviewer decide.",
+    )
+
+    @field_validator('mode', mode='before')
+    @classmethod
+    def normalize_blank_mode(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 def reflection_preflight(action, params):

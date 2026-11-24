@@ -221,3 +221,49 @@ async def test_registered_reflection_can_assess_without_generating_any_proposal(
         with pytest.raises(ResearchError) as error:
             preflight(action, options)
         assert error.value.code == ('MISSING_NEXT_HYPOTHESIS' if preflight == iteration_preflight else 'INCOMPATIBLE_ARTIFACT')
+
+
+@pytest.mark.asyncio
+async def test_isolated_reflection_normalizes_fields_lookback_and_factor_name_id():
+    from app.modules.reflection.contracts import RegisteredReflectionInput
+    from app.integrations.qlib.contracts import FactorSpecification
+
+    factor = FactorSpecification(
+        factor_id='volume_ratio_20', factor_name='VolumeRatio20', description='量比', hypothesis='放量延续',
+        qlib_expression='$volume / (Mean($volume, 20) + 1e-12)', required_fields=['$volume'],
+        lookback_window=20, implementation_type='QLIB_EXPRESSION',
+    )
+    calls = []
+
+    class Provider:
+        async def generate(self, request):
+            calls.append(request)
+            if len(calls) == 1:
+                return LLMResponse(request_id=request.request_id, model='test', response={
+                    'hypothesis_assessment': '本轮增量方向尚不明确',
+                    'evidence_summary': '已核查本轮回测',
+                    'limitations': '样本窗口较短',
+                    'rationale': '需要检验更短平滑窗口',
+                    'disposition': 'propose_followup',
+                })
+            assert 'JSON' in request.system_prompt
+            return LLMResponse(request_id=request.request_id, model='test', response={
+                'original_factor_id': 'VolumeRatio20',
+                'factor_prompt': {
+                    'factor_name': 'VolumeRatio10',
+                    'description': '10日成交量放大倍数',
+                    'qlib_expression': '$volume / (Mean($volume, 10) + 1e-12)',
+                    'required_fields': ['volume'],
+                },
+                'rationale': '在固定其余条件下缩短均量窗口至10日',
+            })
+
+    inp = RegisteredReflectionInput(factors=[factor], experiment_history=[{'report_id': 'diag-1'}], review_request='评议并推进')
+    output = await LLMReflection(LLMGateway(Provider(), InMemoryEventBus()), isolate_holdout=True).execute(
+        inp, ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
+    assert len(calls) == 2
+    assert output.limitations == ['样本窗口较短']
+    proposed, = output.next_factor_specifications
+    assert proposed.factor_id == 'volume_ratio_20'
+    assert proposed.required_fields == ['$volume']
+    assert proposed.lookback_window == 10
