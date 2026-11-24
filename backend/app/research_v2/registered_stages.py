@@ -317,7 +317,7 @@ def has_both_groups(groups):
 async def run_hypothesis(action, params):
     inp = HypothesisInput.model_validate(action.metadata['stage_input'])
     try:
-        output = await LLMHypothesis(gateway(action)).execute(inp, action.context)
+        output = await LLMHypothesis(gateway(action), registered_measurement=True).execute(inp, action.context)
     except HypothesisBlockedError as exc:
         raise ResearchError('HYPOTHESIS_BLOCKED', str(exc), reason=exc.reason) from None
     except DeepSeekError as exc:

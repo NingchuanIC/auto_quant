@@ -10,10 +10,30 @@ export type WorkflowDemo = {
   source_brief?: string | null; example_brief?: string; example_id?: ResearchExampleId;
 };
 export type ActivityStatus = 'planning' | 'pending_review' | 'queued' | 'running' | 'blocked' | 'idle' | 'archived' | 'concluded';
+export type CriterionReceipt = {
+  criterion_id: string; evidence_id: string; iteration: number | null; kind: 'success' | 'failure'; index: number;
+  text: string; source_sha256: string; status: CriterionStatus;
+  author_status: CriterionStatus; independent_status: CriterionStatus;
+  stop_scope: 'none' | 'line' | 'study' | 'as_written' | 'undetermined';
+  evidence_refs: string[]; independent_evidence_refs: string[];
+  observations: CriterionObservation[]; independent_observations: CriterionObservation[];
+  verification_issues?: Partial<Record<'assessor' | 'verifier', {code: string; message: string}>>;
+  logic?: {operator: 'and' | 'or'; premise: string; consequence: string; atoms: CriterionAtom[]};
+};
+export type CriterionObservation = {evidence_id: string; path: string; value: unknown};
+export type CriterionStatus = 'met' | 'not_met' | 'undetermined';
+export type CriterionAtom = {
+  atom_id: string; text: string; status: CriterionStatus; assessor_status: CriterionStatus; verifier_status: CriterionStatus;
+  method: 'numeric_threshold' | 'paired_reading' | 'unresolved';
+  observations: CriterionObservation[]; independent_observations: CriterionObservation[];
+  comparison?: {op: 'lt' | 'le' | 'gt' | 'ge' | 'eq'; threshold: number; unit: string};
+};
+export type CriterionCheck = {criteria: CriterionReceipt[]; stop_refs: string[]};
 export type ResearchConclusion = {
   outcome: 'supported' | 'contradicted' | 'mixed' | 'inconclusive'; answer: string; stop_reason: string;
   evidence_refs: string[]; limitations: string[]; turn_id: string; created_at: string;
-  validation?: {measurement_check: {comparisons: (MeasurementEstimate & {evidence_id: string})[]} | null};
+  validation?: {measurement_check: {comparisons: (MeasurementEstimate & {evidence_id: string})[]} | null;
+    criterion_check?: CriterionCheck | null};
 };
 export type ResearchSession = {
   activity_status?: ActivityStatus; latest_stage_title?: string | null;

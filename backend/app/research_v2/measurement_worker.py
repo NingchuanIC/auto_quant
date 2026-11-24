@@ -50,16 +50,14 @@ def observe_groups(day, cross_section, quantiles, group_stats, series, daily_gro
             daily_groups.append({'group': int(bucket), 'assigned_rows': int(row['size']), 'rows': int(row['count']),
                                  'mean_return': float(row['mean']) if row['count'] else None})
     observed = stats[stats['count'] > 0]
-    if quantiles not in observed.index:
-        return
-    high = observed.loc[quantiles]
-    if 1 in observed.index:
-        low = observed.loc[1]
+    if 'high_minus_low' in series and {1, quantiles}.issubset(observed.index):
+        high, low = observed.loc[quantiles], observed.loc[1]
         series['high_minus_low'].append((day, high['mean'] - low['mean'], int(high['count'] + low['count'])))
-    rest = observed.drop(quantiles)
-    if not rest.empty:
-        rest_mean = np.average(rest['mean'], weights=rest['count'])
-        series['high_minus_rest'].append((day, high['mean'] - rest_mean, int(observed['count'].sum())))
+    for metric, bucket in [('high_minus_rest', quantiles), ('low_minus_rest', 1)]:
+        if metric in series and bucket in observed.index and len(observed) > 1:
+            rest = observed.drop(bucket)
+            rest_mean = np.average(rest['mean'], weights=rest['count'])
+            series[metric].append((day, observed.loc[bucket, 'mean'] - rest_mean, int(observed['count'].sum())))
 
 
 def measure_outcomes(frame, dates, metrics, quantiles, horizon, instrument_limit=None, daily_records=None):
@@ -80,9 +78,12 @@ def measure_outcomes(frame, dates, metrics, quantiles, horizon, instrument_limit
     correlations = [metric for metric in metrics if metric in ('ic', 'rank_ic')]
     series = {metric: [] for metric in correlations}
     group_stats = {}
-    if 'quantile_returns' in metrics:
+    if {'quantile_returns', 'low_minus_rest'}.intersection(metrics):
         group_stats = {i: {'means': [], 'rows': 0, 'assigned_rows': 0} for i in range(1, quantiles + 1)}
+    if 'quantile_returns' in metrics:
         series.update(high_minus_low=[], high_minus_rest=[])
+    if 'low_minus_rest' in metrics:
+        series['low_minus_rest'] = []
 
     receipts = {}
     if daily_records is not None:

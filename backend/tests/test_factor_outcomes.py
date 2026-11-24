@@ -48,6 +48,23 @@ def test_only_requested_measurements_and_contemporaneous_sample_limit():
         measure_outcomes(missing, days, ['ic'], None, 1)
 
 
+def test_lowest_against_rest_is_opt_in_weighted_and_does_not_require_an_observed_top_group():
+    days = pd.date_range('2020-01-01', periods=3)
+    frame = observations(days, [[(1, .10), (2, .20), (3, .04), (4, .08), (5, .12), (6, np.nan)],
+                                [(1, .02), (2, .04), (3, .06), (4, .12), (5, np.nan), (6, np.nan)],
+                                [(1, .01), (2, .03), (3, np.nan), (4, .04), (5, .08), (6, .12)]])
+    daily = []
+    result = measure_outcomes(frame, days, ['low_minus_rest'], 3, 1, daily_records=daily)
+    score, = result.estimates
+    assert score.metric == 'low_minus_rest' and score.days == 3 and score.rows == 14
+    diffs = [.15 - .08, .03 - .09, .02 - .08]
+    assert score.mean == pytest.approx(np.mean(diffs))
+    assert [row['estimates']['low_minus_rest']['value'] for row in daily] == pytest.approx(diffs)
+    assert score.ci95_low < score.mean < score.ci95_high
+    default = measure_outcomes(frame, days, ['quantile_returns'], 3, 1)
+    assert {estimate.metric for estimate in default.estimates} == {'high_minus_low', 'high_minus_rest'}
+
+
 def test_hac_time_distances_preserve_empty_trading_days():
     days = pd.date_range('2020-01-01', periods=12)
     # With three observations on separated days and lag=1, all cross-day lag products vanish.

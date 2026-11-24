@@ -26,6 +26,17 @@ def basis(refs, direction='positive', inference='directional_association', metri
                             comparisons=[{'evidence_id': ref, 'metric': metric} for ref in refs])
 
 
+def test_lower_group_spread_direction_is_relative_to_the_registered_raw_signal(tmp_path):
+    store = SessionStore(tmp_path / 'lower-group.db')
+    with store.transaction(store.create('实验', 'stock')['id']) as records:
+        add_measurement(records, 'spread', (.02, .03, .05), 'low_minus_rest', direction='negative')
+        lower_spread = basis(['spread'], direction='negative', metric='low_minus_rest')
+        audit = audit_measurement_basis(records, 'supported', ['spread'], lower_spread)
+        assert audit['comparisons'][0]['interval_relation'] == 'above_zero'
+        with pytest.raises(ResearchError, match='区间'):
+            audit_measurement_basis(records, 'contradicted', ['spread'], lower_spread)
+
+
 def test_null_crossing_bounds_do_not_prove_opposite_mixed_or_equivalence(tmp_path):
     store = SessionStore(tmp_path / 'evidence.db')
     session = store.create('实验', 'stock')

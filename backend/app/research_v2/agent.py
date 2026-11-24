@@ -335,8 +335,9 @@ async def run_agent(runtime, session_id, turn, key, model_override=None):
         reply = await plan_research(runtime, session_id, turn, model, history, session.get('research_preferences'))
         if reply.conclusion:
             from .conclusion_review import review_frozen_conclusion
-            verified = await review_frozen_conclusion(runtime, session_id, turn, key, model=model,
-                                                       initial=reply.conclusion)
+            facts = runtime.freeze_first_closeout(session_id, turn['id'], reply.plan)
+            verified = await review_frozen_conclusion(runtime, session_id, {**turn, 'frozen': facts},
+                                                       key, model=model, initial=reply.conclusion)
             verified.plan = reply.plan
             return verified
         return reply

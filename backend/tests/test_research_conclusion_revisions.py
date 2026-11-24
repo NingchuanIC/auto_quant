@@ -9,6 +9,8 @@ from app.research_v2 import conclusion_review
 from app.research_v2.agent import AgentReply
 from app.research_v2.api import router_for
 from app.research_v2.contracts import ResearchConclusion, ResearchError, ReviseConclusion
+from app.research_v2.criterion_review import ClauseReading, ClosingDraft, bind_stop
+from app.research_v2.criterion_validation import criterion_catalog
 from app.research_v2.runtime import ResearchRuntime, checksum
 from app.research_v2.store import SessionStore
 
@@ -39,12 +41,31 @@ def concluded_study(tmp_path):
     return ResearchRuntime(store, None, agent=forbidden_normal_planner), sid, original
 
 
-def revised_decision(turn, ref='measured'):
-    decision = ResearchConclusion(outcome='inconclusive', answer='复核后的结论', stop_reason='研究停止理由',
-                                  evidence_refs=[ref], limitations=['研究限制'])
+def revised_decision(runtime, sid, turn, ref='measured'):
+    draft = ClosingDraft(outcome='inconclusive', answer='复核后的结论', researcher_reason='研究停止理由', stop_refs=[],
+                         evidence_refs=[ref], limitations=['研究限制'])
+    readings = [ClauseReading(criterion_id=row['criterion_id'], status='undetermined', stop_scope='none',
+                              evidence_refs=[], observation_paths=[]) for row in criterion_catalog(turn['frozen'])]
+    calls = []
+    for role in ('criterion_assessor', 'criterion_verifier'):
+        call = {'role': role, 'status': 'success', 'response_id': str(uuid4())}
+        calls.append(call)
+        runtime.activity(sid, turn['id'], {'name': 'conclusion_model_response', **call})
+        runtime.activity(sid, turn['id'], {'name': 'criterion_reading', 'role': role, 'response_id': call['response_id'],
+                         'evidence_id': 'measured', 'submission': {'readings': [r.model_dump() for r in readings]}})
+    decision, check = bind_stop(turn['frozen'], [readings, readings], draft)
+    selector = {'role': 'stop_selector', 'status': 'success', 'response_id': str(uuid4())}
+    calls.append(selector)
+    runtime.activity(sid, turn['id'], {'name': 'conclusion_model_response', **selector})
+    runtime.activity(sid, turn['id'], {'name': 'criterion_stop_selection', 'response_id': selector['response_id'],
+                                      'stop_refs': draft.stop_refs})
+    text_check = {'position': 'undetermined', 'discrepancies': [], 'design_claims': [], 'unbound_rule_claims': []}
+    approved = {'submission_sha256': checksum(decision.model_dump(mode='json')), 'text_check_sha256': checksum(text_check)}
+    runtime.activity(sid, turn['id'], {'name': 'criterion_accepted', 'draft': draft.model_dump(mode='json'), **approved})
     return AgentReply(content='另一份未通过校验的内容', conclusion=decision,
                       conclusion_audit={'read_evidence': [ref], 'evidence_sha256': turn['evidence_sha256'],
-                                        'submission_sha256': checksum(decision.model_dump(mode='json'))})
+                                        'version': 2, 'criterion_check': check, 'calls': calls, 'text_check': text_check,
+                                        'submission_sha256': approved['submission_sha256']})
 
 
 @pytest.mark.asyncio
@@ -54,7 +75,7 @@ async def test_revision_api_only_accepts_the_version_and_request_identity(conclu
     app.include_router(router_for(lambda _: runtime, lambda _: True))
 
     async def reviewer(rt, session_id, turn, key):
-        return revised_decision(turn)
+        return revised_decision(rt, session_id, turn)
 
     monkeypatch.setattr(conclusion_review, 'review_frozen_conclusion', reviewer)
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
@@ -79,7 +100,7 @@ async def test_revision_preserves_history_freezes_inputs_and_publishes_only_acce
     async def reviewer(rt, session_id, turn, key):
         inspected.append(turn['frozen'])
         await release.wait()
-        return revised_decision(turn)
+        return revised_decision(rt, session_id, turn)
 
     monkeypatch.setattr(conclusion_review, 'review_frozen_conclusion', reviewer)
     req = ReviseConclusion(request_id=uuid4(), base_turn_id=original['turn_id'])
@@ -117,7 +138,8 @@ async def test_revision_preserves_history_freezes_inputs_and_publishes_only_acce
 
 
 @pytest.mark.parametrize('problem', ['unfrozen_reference', 'plan', 'proposal', 'changed_evidence', 'changed_answer',
-                                     'missing_audit', 'provider'])
+                                     'missing_audit', 'provider', 'changed_registration', 'incorrect_reading',
+                                     'missing_attestation', 'forged_reason', 'missing_call', 'confirmed_without_reads'])
 @pytest.mark.asyncio
 async def test_failed_revision_leaves_effective_conclusion_and_can_retry(concluded_study, monkeypatch, problem):
     runtime, sid, original = concluded_study
@@ -126,8 +148,14 @@ async def test_failed_revision_leaves_effective_conclusion_and_can_retry(conclud
         if problem == 'provider':
             raise RuntimeError('provider unavailable')
         if problem == 'unfrozen_reference':
-            return revised_decision(turn, 'reflection')
-        reply = revised_decision(turn)
+            return revised_decision(rt, session_id, turn, 'reflection')
+        if problem == 'confirmed_without_reads':
+            decision = ResearchConclusion(outcome='inconclusive', answer='复核后的结论', stop_reason='经过审核',
+                                          evidence_refs=['measured'], limitations=[])
+            return AgentReply(content=decision.answer, conclusion=decision, conclusion_audit={
+                'version': 2, 'evidence_sha256': turn['evidence_sha256'], 'submission_sha256': checksum(decision.model_dump()),
+                'criterion_check': {'criteria': [], 'stop_refs': []}, 'text_check': {'position': 'undetermined'}})
+        reply = revised_decision(rt, session_id, turn)
         if problem == 'changed_evidence':
             with rt.store.transaction(session_id) as r:
                 item = r.get('evidence', 'measured')
@@ -138,6 +166,21 @@ async def test_failed_revision_leaves_effective_conclusion_and_can_retry(conclud
             reply.conclusion_audit = None
         elif problem == 'changed_answer':
             reply.conclusion = reply.conclusion.model_copy(update={'answer': '未经复核的新断言'})
+        elif problem in ('changed_registration', 'incorrect_reading'):
+            row = reply.conclusion_audit['criterion_check']['criteria'][0]
+            if problem == 'changed_registration':
+                row['text'] = '窜改后的登记条件'
+                row['source_sha256'] = checksum(row['text'])
+            else:
+                row['status'] = 'met'
+        elif problem == 'missing_attestation':
+            reply.conclusion_audit.pop('criterion_check')
+        elif problem == 'missing_call':
+            reply.conclusion_audit['calls'].pop()
+        elif problem == 'forged_reason':
+            reply.conclusion = reply.conclusion.model_copy(update={'stop_reason': '所有条件都已触发'})
+            reply.conclusion_audit['criterion_check']['researcher_reason'] = reply.conclusion.stop_reason
+            reply.conclusion_audit['submission_sha256'] = checksum(reply.conclusion.model_dump())
         else:
             reply.plan = {'next': 'new experiment'}
         return reply
@@ -155,7 +198,7 @@ async def test_failed_revision_leaves_effective_conclusion_and_can_retry(conclud
     assert runtime.revise_conclusion(sid, req)['status'] == 'failed'
 
     async def accept(rt, session_id, turn, key):
-        return revised_decision(turn)
+        return revised_decision(rt, session_id, turn)
 
     monkeypatch.setattr(conclusion_review, 'review_frozen_conclusion', accept)
     retry = runtime.revise_conclusion(sid, req.model_copy(update={'request_id': uuid4()}))

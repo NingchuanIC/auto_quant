@@ -157,6 +157,60 @@ test('the conclusion selector shows the original and revised records without mod
   expect(mutate).not.toHaveBeenCalled();
 });
 
+test('stopping clauses preserve approved wording, source observations and each version’s own assessments', () => {
+  const saved = {outcome: 'inconclusive' as const, answer: '两个窗口的价格效应均不明确。', stop_reason: '已有样本覆盖不足。',
+    evidence_refs: [], limitations: [], created_at: '2026-01-03'};
+  const legacy = {...saved, turn_id: 'legacy', version: 1};
+  const observations = [{evidence_id: 'observed', path: '/statistics/days', value: 12}];
+  const clause = {criterion_id: 'time-window', evidence_id: 'registered', iteration: 3, index: 2, kind: 'failure' as const,
+    status: 'met' as const, text: '行情缺失或配对样本不足时停止。', source_sha256: 'frozen-digest',
+    stop_scope: 'as_written' as const,
+    author_status: 'met' as const, independent_status: 'met' as const,
+    evidence_refs: ['observed'], independent_evidence_refs: ['other-source'], observations, independent_observations: [],
+    logic: {operator: 'or' as const, premise: '行情缺失或配对样本不足', consequence: '停止。', atoms: [
+      {atom_id: 'missing', text: '行情缺失', status: 'not_met' as const, assessor_status: 'not_met' as const,
+        verifier_status: 'not_met' as const, method: 'paired_reading' as const, observations: [], independent_observations: []},
+      {atom_id: 'pairs', text: '配对样本不足', status: 'met' as const, assessor_status: 'met' as const,
+        verifier_status: 'met' as const, method: 'paired_reading' as const, observations, independent_observations: []},
+    ]}};
+  const second = {...clause, criterion_id: 'window-comparison', iteration: 2, index: 1, kind: 'success' as const,
+    status: 'undetermined' as const, independent_status: 'undetermined' as const, stop_scope: 'none' as const, logic: undefined,
+    text: '两个窗口以相同频率记录。'};
+  const unverified = {...second, criterion_id: 'stale-observation', text: '行情按交易日对齐。',
+    verification_issues: {verifier: {code: 'CRITERION_EVIDENCE', message: '登记观测中没有该字段。'}}};
+  const check = {criteria: [second, clause, unverified], stop_refs: [clause.criterion_id]};
+  const revised = {...saved, version: 2, turn_id: 'new', validation: {criterion_check: check, measurement_check: null}};
+  const discretionary = {...revised, version: 3, turn_id: 'separate', validation: {measurement_check: null,
+    criterion_check: {criteria: [second], stop_refs: []}}};
+  render(canvas({...base, session: {...base.session, conclusion: discretionary},
+    conclusion_versions: [legacy, revised, discretionary]}));
+  const versions = screen.getByLabelText('结论版本');
+  expect(screen.getByText(/研究者自主决定停止/)).toBeTruthy();
+  fireEvent.change(versions, {target: {value: revised.turn_id}});
+  const panel = within(screen.getByRole('region', {name: '预设判据核验'}));
+  const source = within(panel.getByText(clause.text).closest('li')!);
+  expect(source.getByText('第 3 轮 · 失败判据 2')).toBeTruthy();
+  expect(source.getByText('已满足', {selector: 'span'})).toBeTruthy();
+  expect(source.getByText('仅限条款原文所述动作')).toBeTruthy();
+  fireEvent.click(source.getByText('分项核验 · 任一项满足（或）'));
+  expect(source.getByText('行情缺失').closest('li')?.textContent).toContain('未满足');
+  expect(source.getByText('配对样本不足').closest('li')?.textContent).toContain('已满足');
+  fireEvent.click(source.getByText('核对记录'));
+  expect(source.getAllByText('observed/statistics/days').length).toBe(2);
+  expect(source.getAllByText('12').length).toBe(2);
+  expect(source.getByText('frozen-digest')).toBeTruthy();
+  fireEvent.click(panel.getByText('其余预设判据（2）'));
+  const comparison = within(panel.getByText(second.text).closest('li')!);
+  expect(comparison.getByText('第 2 轮 · 成功判据 1')).toBeTruthy();
+  expect(comparison.getByText('无法判定', {selector: 'span'})).toBeTruthy();
+  const invalid = within(panel.getByText(unverified.text).closest('li')!);
+  expect(invalid.getByText('系统未核证')).toBeTruthy();
+  expect(invalid.getByLabelText('未核证原因').textContent).toContain('独立复核登记观测中没有该字段。');
+  expect(invalid.getByText('CRITERION_EVIDENCE')).toBeTruthy();
+  fireEvent.change(versions, {target: {value: legacy.turn_id}});
+  expect(screen.queryByRole('region', {name: '预设判据核验'})).toBeNull();
+});
+
 test('a pending or failed closing review keeps the published version visible with its review status', () => {
   const original = {version: 1, outcome: 'inconclusive' as const, answer: '当前已保存的正文。', stop_reason: '当前停止依据。',
     limitations: [], evidence_refs: [], turn_id: 'closing', created_at: '2026-01-01'};

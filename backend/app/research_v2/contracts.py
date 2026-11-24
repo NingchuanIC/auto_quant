@@ -102,7 +102,7 @@ class StageProposalDraft(ProposalDetails):
 class ResearchConclusion(Contract):
     outcome: Literal['supported', 'contradicted', 'mixed', 'inconclusive']
     answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2400)]
-    stop_reason: ShortText
+    stop_reason: Annotated[str, StringConstraints(min_length=1, max_length=16000)]
     evidence_refs: list[Reference] = Field(max_length=20)
     limitations: list[ShortText] = Field(max_length=12)
     measurement_basis: MeasurementBasis | None = Field(default=None, description=(

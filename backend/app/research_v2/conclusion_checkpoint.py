@@ -3,20 +3,20 @@ import json
 
 from pydantic import ValidationError
 
-from .conclusion_review import digest, model_evidence, public_claims
+from .conclusion_review import digest, model_evidence, review_packet
+from .criterion_review import ClosingDraft, MixedClosingDraft
 from .contracts import ResearchConclusion
 
 
-def verified_reader_inputs(facts, decision, readers):
-    claims = public_claims(decision)
+def verified_reader_inputs(facts, decision, readers, draft=None):
     # Earlier receipts hashed an evidence view that retained the storage links.
     archived_view = {**facts,
         'evidence': [{'evidence_id': row['id'], **{k: v for k, v in row.items() if k != 'id'}}
                      for row in facts['evidence']],
         'hypotheses': [{'artifact_id': row['id'], **{k: v for k, v in row.items() if k != 'id'}}
                        for row in facts['hypotheses']]}
-    for research in (model_evidence(facts), archived_view):
-        packet = {'research': research, 'submission': claims}
+    for research in (model_evidence(facts), model_evidence(facts, display_units=False), archived_view):
+        packet = review_packet(research, decision, draft)
         request = packet
         for index, (_, reader) in enumerate(readers, 1):
             if reader.get('format_attempt', 1) != index or reader['input_sha256'] != digest(request):
@@ -92,7 +92,8 @@ def previous_reader_checkpoint(records, base_turn_id, evidence_sha256):
             or rejection.get('text_check') is not None or not rejection.get('submission')):
         return None
     responses = [(seq, json.loads(payload)) for seq, payload in rows[:-1]]
-    responses = [(seq, event) for seq, event in responses if event.get('attempt') == rejection['attempt']]
+    responses = [(seq, event) for seq, event in responses if event.get('attempt') == rejection['attempt']
+                 and event.get('role') in ('author', 'independent_reader')]
     first_reader = next((i for i, (_, event) in enumerate(responses) if event.get('role') == 'independent_reader'), None)
     if first_reader is None:
         return None
@@ -101,12 +102,19 @@ def previous_reader_checkpoint(records, base_turn_id, evidence_sha256):
         return None
     try:
         decision = ResearchConclusion.model_validate(rejection['submission'])
+        draft = rejection.get('registered_draft')
+        if draft:
+            schema = MixedClosingDraft if 'context' in (draft.get('measurement_basis') or {}) else ClosingDraft
+            typed = schema.model_validate(draft)
+            for field in ('outcome', 'answer', 'limitations'):
+                if getattr(typed, field) != getattr(decision, field):
+                    return None
     except ValidationError:
         return None
     submission_sha256 = digest(rejection['submission'])
     if (digest(decision.model_dump(mode='json')) != submission_sha256
             or rejection.get('submission_sha256', submission_sha256) != submission_sha256
-            or not verified_reader_inputs(previous['frozen'], decision, readers)):
+            or not verified_reader_inputs(previous['frozen'], decision, readers, draft)):
         return None
     origin = author_origin(records, previous, responses[:first_reader], rejection_seq, submission_sha256)
     if not origin:
@@ -127,6 +135,7 @@ def previous_reader_checkpoint(records, base_turn_id, evidence_sha256):
     receipt_fields = ('role', 'attempt', 'format_attempt', 'status', 'model', 'response_id', 'usage',
                       'input_sha256', 'instruction_sha256')
     return {
+        **({'registered_draft': draft} if draft else {}),
         'source_turn_id': author['turn_id'], 'checkpoint_turn_id': previous['id'], 'submission': rejection['submission'],
         'submission_sha256': submission_sha256, 'evidence_sha256': evidence_sha256,
         'author_receipt': {k: author[k] for k in receipt_fields if k in author},

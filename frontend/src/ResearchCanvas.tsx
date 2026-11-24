@@ -1,7 +1,7 @@
 import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
 import {Button} from 'antd';
 import {FileTextOutlined} from '@ant-design/icons';
-import {researchApi, type Execution, type Proposal, type ResearchArtifact, type ResearchConclusion, type ResearchEvent, type ResearchNode,
+import {researchApi, type CriterionCheck, type CriterionObservation, type CriterionReceipt, type Execution, type Proposal, type ResearchArtifact, type ResearchConclusion, type ResearchEvent, type ResearchNode,
   type ResearchState} from './researchApi';
 import RegisteredStageView, {stageTitles, type RegisteredStage} from './RegisteredStageView';
 import WorkflowDemoArtifact from './WorkflowDemoArtifact';
@@ -267,6 +267,67 @@ const outcomeLabels: Record<ResearchConclusion['outcome'], string> = {
   supported: '支持假设', contradicted: '与假设相反', mixed: '证据不一致', inconclusive: '证据不足',
 };
 
+function ApprovedCriteria({check}: {check: CriterionCheck}) {
+  const stops = new Set(check.stop_refs);
+  const cited = check.criteria.filter(item => stops.has(item.criterion_id));
+  const remaining = check.criteria.filter(item => !stops.has(item.criterion_id));
+  const statuses = {met: '已满足', not_met: '未满足', undetermined: '无法判定'};
+  const scopes = {none: '无预设停止动作', line: '停止当前研究方向', study: '停止整个研究',
+    as_written: '仅限条款原文所述动作', undetermined: '停止范围待定'};
+  const comparators = {lt: '<', le: '≤', gt: '>', ge: '≥', eq: '='};
+  function observationValues(items: CriterionObservation[]) {
+    return items.map(obs => <div key={obs.evidence_id + obs.path}>
+      <code>{obs.evidence_id}{obs.path}</code> · <b>{typeof obs.value === 'string' ? obs.value : JSON.stringify(obs.value)}</b>
+    </div>);
+  }
+  function showClause(item: CriterionReceipt) {
+    return <li key={item.criterion_id}>
+      <div className="lab-criterion-heading">
+        <strong>{item.iteration != null && `第 ${item.iteration} 轮 · `}{item.kind === 'success' ? '成功判据' : '失败判据'} {item.index}</strong>
+        <span>{item.verification_issues ? '系统未核证' : statuses[item.status]}</span>
+        <span>{scopes[item.stop_scope]}</span>
+      </div>
+      <p className="v2-message-text">{item.text}</p>
+      {item.verification_issues && <dl aria-label="未核证原因">{Object.entries(item.verification_issues).map(([role, issue]) =>
+        <div key={role} className="lab-criterion-issue"><dt>{role === 'assessor' ? '首次核对' : '独立复核'}</dt>
+          <dd>{issue.message} <code>{issue.code}</code></dd></div>)}</dl>}
+      {item.logic && <details><summary>分项核验 · {item.logic.operator === 'or' ? '任一项满足（或）' : '各项均满足（且）'}</summary>
+        <ol>{item.logic.atoms.map(atom => <li key={atom.atom_id}>
+          <strong>{atom.text}</strong><span> · {statuses[atom.status]}</span>
+          <dl>
+            <dt>核验方式</dt><dd>{{numeric_threshold: '数值比较', paired_reading: '两次独立核对', unresolved: '待定'}[atom.method]}</dd>
+            {atom.comparison && <><dt>比较条件</dt><dd>{comparators[atom.comparison.op]} {atom.comparison.threshold} {atom.comparison.unit}</dd></>}
+            <dt>首次核对判断</dt><dd>{statuses[atom.assessor_status]}</dd>
+            {atom.observations.length > 0 && <><dt>观测值</dt><dd>{observationValues(atom.observations)}</dd></>}
+            <dt>独立复核判断</dt><dd>{statuses[atom.verifier_status]}</dd>
+            {atom.independent_observations.length > 0 && <><dt>独立核对值</dt><dd>{observationValues(atom.independent_observations)}</dd></>}
+          </dl>
+        </li>)}</ol>
+        {item.logic.consequence && <p>原条款所述后果 · {item.logic.consequence}</p>}
+      </details>}
+      <details><summary>核对记录</summary><dl>
+        <dt>判据编号</dt><dd><code>{item.criterion_id}</code></dd>
+        <dt>登记来源</dt><dd><code>{item.evidence_id}</code></dd>
+        <dt>首次核对判断</dt><dd>{statuses[item.author_status]}</dd>
+        <dt>判定引用</dt><dd>{item.evidence_refs.join('、') || '无'}</dd>
+        {!!item.observations.length && <><dt>观测值</dt><dd>{observationValues(item.observations)}</dd></>}
+        <dt>独立核对引用</dt><dd>{item.independent_evidence_refs.join('、') || '无'}</dd>
+        <dt>独立复核判断</dt><dd>{statuses[item.independent_status]}</dd>
+        {!!item.independent_observations.length && <><dt>独立核对值</dt><dd>{observationValues(item.independent_observations)}</dd></>}
+        <dt>原文指纹</dt><dd><code>{item.source_sha256}</code></dd>
+      </dl></details>
+    </li>;
+  }
+  return <section className="lab-criteria" aria-label="预设判据核验">
+    <h3>预设判据核验</h3>
+    {cited.length ? <><h4>停止所依据的条款</h4><ul>{cited.map(showClause)}</ul></>
+      : <p>研究者自主决定停止，本版未引用预设停止条款。</p>}
+    {!!remaining.length && <details><summary>{cited.length ? '其余预设判据' : '已登记的判据'}（{remaining.length}）</summary>
+      <ul>{remaining.map(showClause)}</ul>
+    </details>}
+  </section>;
+}
+
 function Conclusion({conclusion, state, selectNode, selectVersion}: {
   conclusion: ResearchConclusion; state: ResearchState; selectNode: (id: string) => void; selectVersion: (id: string) => void;
 }) {
@@ -291,6 +352,7 @@ function Conclusion({conclusion, state, selectNode, selectVersion}: {
     {state.session.brief && <blockquote>{state.session.brief}</blockquote>}
     <p className="v2-message-text">{conclusion.answer}</p>
     <section><h3>停止依据</h3><p className="v2-message-text">{conclusion.stop_reason}</p></section>
+    {conclusion.validation?.criterion_check && <ApprovedCriteria check={conclusion.validation.criterion_check} />}
     {!!conclusion.limitations.length && <section><h3>结论的适用范围</h3><ul>{conclusion.limitations.map((item, i) => <li key={i}>{item}</li>)}</ul></section>}
     {!!conclusion.evidence_refs.length && <section><h3>引用证据</h3><ul className="lab-evidence-links">
       {conclusion.evidence_refs.map(id => {

@@ -191,6 +191,14 @@
 .lab-measurement-settings fieldset label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .lab-measurement-settings :is(input:not([type=checkbox]), select) { min-width: 0; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; color: inherit; background: white; }
 .lab-conclusion blockquote { padding: 10px 15px; background: var(--lab-tint); border-radius: 10px; }
+.lab-criteria h4 { margin: 12px 0 6px; font-size: 13px; color: var(--quiet); }
+.lab-criteria ul { list-style: none; padding: 0; }
+.lab-criteria li { margin: 10px 0; padding: 12px 16px; border-radius: 10px; background: var(--lab-tint); }
+.lab-criterion-heading { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--aq-strong); }
+.lab-criteria summary { cursor: pointer; font-size: 13px; color: var(--quiet); margin-top: 8px; }
+.lab-criteria dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 10px; font-size: 12px; }
+.lab-criteria dd { margin: 0; overflow-wrap: anywhere; }
+.lab-criterion-issue { display: contents; }
 .lab-revision-status { padding: 10px 15px; border-radius: 10px; background: var(--lab-tint); font-size: 13px; }
 .lab-revision-status[data-status=failed] { color: #773e30; background: #fbf1eb; }
 .lab-conclusion .lab-evidence-links { list-style: none; padding: 0; }

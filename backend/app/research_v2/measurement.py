@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 from app.contracts.base import Contract
 from app.integrations.qlib.expressions import UnsafeExpression, validate_expression
 from app.integrations.qlib.labels import LabelHorizon, label_expression
-from app.modules.hypothesis.contracts import HypothesisOutput
+from app.modules.hypothesis.contracts import HypothesisOutput, MeasurementMetric
 from app.modules.preparation.contracts import PreparationInput, PreparationOutput, PreparationSettings
 from app.modules.preparation.settings import merge_experiment_settings
 from app.services.factor_library import FIELD
@@ -19,7 +19,7 @@ from .measurement_statistics import MeasurementStatistics, measurement_daily_pat
 
 class MeasurementOptions(Contract):
     sample: Literal['validation', 'test'] = Field(description='Approved validation or test split.')
-    metrics: list[Literal['ic', 'rank_ic', 'quantile_returns']] = Field(min_length=1, max_length=3)
+    metrics: list[MeasurementMetric] = Field(min_length=1, max_length=4)
     quantiles: int | None = Field(default=None, ge=2, le=10, strict=True,
                                   description='Number of within-date groups for quantile_returns.')
     factor_id: str | None = Field(default=None, min_length=1, max_length=160,
@@ -29,9 +29,21 @@ class MeasurementOptions(Contract):
     def consistent_metrics(self):
         if len(set(self.metrics)) != len(self.metrics):
             raise ValueError('指标不能重复')
-        if ('quantile_returns' in self.metrics) != (self.quantiles is not None):
-            raise ValueError('选择 quantile_returns 时须指定 quantiles；仅测相关性时应省略 quantiles。')
+        if bool({'quantile_returns', 'low_minus_rest'}.intersection(self.metrics)) != (self.quantiles is not None):
+            raise ValueError('选择分组收益或组间差时须指定 quantiles；仅测相关性时应省略 quantiles。')
         return self
+
+
+def check_measurement_request(request, options):
+    if request is None:
+        return
+    missing = set(request.metrics).difference(options.metrics)
+    if missing:
+        raise ResearchError('INVALID_PARAMETERS', '测量缺少假设已登记的指标：' + '、'.join(sorted(missing)))
+    if request.sample is not None and request.sample != options.sample:
+        raise ResearchError('INVALID_PARAMETERS', f'假设已登记测量样本 {request.sample}')
+    if request.quantiles is not None and request.quantiles != options.quantiles:
+        raise ResearchError('INVALID_PARAMETERS', f'假设已登记 {request.quantiles} 个分组')
 
 
 class MeasurementInput(MeasurementOptions):
@@ -70,6 +82,7 @@ def measurement_preflight(action, params):
         if prepared.status != 'READY' or prepared.settings != approved.settings:
             raise ResearchError('INCOMPATIBLE_ARTIFACT', '需要设置与审批一致且就绪的准备产物')
         hypothesis, settings = approved.hypothesis, approved.settings
+    check_measurement_request(hypothesis.measurement_request, params)
     if settings.asset_type != market:
         raise ResearchError('INCOMPATIBLE_DATASET', '来源设置与会话市场不一致')
     if (os.environ.get('QUANT_TRIAL_MODE') == '1' and settings.market == 'all'

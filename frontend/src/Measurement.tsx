@@ -18,7 +18,7 @@ export type Measurement = {
 
 export const measurementMetrics: Record<string, string> = {
   ic: '线性相关（IC）', rank_ic: '秩相关（Rank IC）', quantile_returns: '分组后续收益',
-  high_minus_low: '最高组 − 最低组', high_minus_rest: '最高组 − 其余样本',
+  high_minus_low: '最高组 − 最低组', high_minus_rest: '最高组 − 其余样本', low_minus_rest: '最低组 − 其余样本',
 };
 export function MeasurementSettings({value, disabled, onChange}: {
   value: Record<string, unknown>; disabled: boolean; onChange: (next: Record<string, unknown>) => void;
@@ -27,7 +27,7 @@ export function MeasurementSettings({value, disabled, onChange}: {
   function setMetrics(key: string, selected: boolean) {
     const nextMetrics = selected ? [...metrics, key] : metrics.filter(item => item !== key);
     const next: Record<string, unknown> = {...value, metrics: nextMetrics};
-    if (!nextMetrics.includes('quantile_returns')) delete next.quantiles;
+    if (!nextMetrics.some(metric => metric === 'quantile_returns' || metric === 'low_minus_rest')) delete next.quantiles;
     onChange(next);
   }
   return <fieldset className="lab-measurement-settings" disabled={disabled}><legend>测量设置</legend>
@@ -37,11 +37,11 @@ export function MeasurementSettings({value, disabled, onChange}: {
       <option value="validation">验证集</option><option value="test">测试集</option>
     </select></label>
     <fieldset><legend>测量指标</legend>
-      {['ic', 'rank_ic', 'quantile_returns'].map(key => <label key={key}>
+      {['ic', 'rank_ic', 'quantile_returns', 'low_minus_rest'].map(key => <label key={key}>
         <input type="checkbox" checked={metrics.includes(key)} onChange={e => setMetrics(key, e.target.checked)} />
         {measurementMetrics[key]}</label>)}
     </fieldset>
-    {metrics.includes('quantile_returns') && <label>分组数<input type="number" min={2} max={10} step={1}
+    {metrics.some(metric => metric === 'quantile_returns' || metric === 'low_minus_rest') && <label>分组数<input type="number" min={2} max={10} step={1}
       value={typeof value.quantiles === 'number' ? value.quantiles : ''}
       onChange={e => onChange({...value, quantiles: e.target.value === '' ? null : Number(e.target.value)})} /></label>}
   </fieldset>;
@@ -58,7 +58,7 @@ export function MeasurementEstimates({estimates}: {estimates: MeasurementEstimat
   return <div className="v2-table-scroll"><table aria-label="测量指标估计"><thead><tr>
     {['指标', '日均估计', '95% 置信区间', '有效日', '有效样本行'].map(label => <th scope="col" key={label}>{label}</th>)}
   </tr></thead><tbody>{estimates.map(item => {
-    const isReturn = item.metric === 'high_minus_low' || item.metric === 'high_minus_rest';
+    const isReturn = ['high_minus_low', 'high_minus_rest', 'low_minus_rest'].includes(item.metric);
     return <tr key={item.metric}><th scope="row">{measurementMetrics[item.metric] ?? item.metric}</th>
       <td>{format(item.mean, isReturn)}</td>
       <td>{item.ci95_low == null || item.ci95_high == null ? '—' :

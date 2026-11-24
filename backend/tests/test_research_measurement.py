@@ -9,6 +9,8 @@ from app.modules.hypothesis.module import MockHypothesis
 from app.research_v2 import measurement, runtime as runtime_module
 from app.research_v2.agent import AgentReply
 from app.research_v2.contracts import ProposalDraft, ResearchError
+from app.modules.hypothesis.contracts import MeasurementRequest
+from app.research_v2.measurement import MeasurementOptions, check_measurement_request
 from test_research_v2_qlib import wait_until
 
 
@@ -17,6 +19,15 @@ def draft(stage, inputs=(), **params):
                          rationale='观察未来收益', skill='model-and-signal-analysis',
                          input_artifact_ids=[item['id'] for item in inputs], parameters=params,
                          success_criteria=['可核查样本与指标'], failure_criteria=['缺少样本'])
+
+
+def test_explicit_observational_request_is_checked_at_measurement_preflight():
+    request = MeasurementRequest(sample='validation', metrics=['rank_ic', 'low_minus_rest'], quantiles=5, return_basis='gross')
+    options = MeasurementOptions(sample='validation', metrics=['ic', 'rank_ic', 'quantile_returns', 'low_minus_rest'], quantiles=5)
+    check_measurement_request(request, options)
+    for change in ({'sample': 'test'}, {'metrics': ['ic', 'quantile_returns']}, {'quantiles': 4}):
+        with pytest.raises(ResearchError, match='登记'):
+            check_measurement_request(request, options.model_copy(update=change))
 
 
 def test_measurement_is_an_independent_branch_with_split_bound_evidence(monkeypatch):

@@ -3,10 +3,12 @@ import asyncio
 import hashlib
 import logging
 import os
+from http import HTTPStatus
 from importlib.metadata import version
 from pathlib import Path
 from uuid import uuid4
 
+from anthropic import APIStatusError
 from pydantic import ValidationError
 
 from app.contracts.base import ExecutionContext
@@ -692,6 +694,51 @@ class ResearchRuntime:
         self._launch_turn(session_id, turn)
         return {k: v for k, v in turn.items() if k not in ('frozen', 'reader_checkpoint')}
 
+    def freeze_first_closeout(self, session_id, turn_id, plan):
+        with self.store.transaction(session_id) as records:
+            if records.session()['active_turn'] != turn_id:
+                raise ResearchError('STALE_TURN', '研究决策已改变', 409)
+            facts = freeze_conclusion_inputs(records)
+            checkpoint = {'evidence_sha256': checksum(facts), 'plan': plan}
+            records.put('turn', {**records.get('turn', turn_id), 'closeout_checkpoint': checkpoint}, update=True)
+            records.event('conclusion.review_started', {'turn_id': turn_id, 'evidence_sha256': checkpoint['evidence_sha256']})
+        return facts
+
+    def _start_observation_turn(self, records, observations, previous=None):
+        user_closeout = previous and previous['source'] in ('user', 'closeout_retry')
+        message = previous['message'] if user_closeout else '\n'.join(item['message'] for item in observations)
+        retry_of = previous['id'] if previous else None
+        source = 'closeout_retry' if user_closeout else 'event'
+        turn = self._start_turn(records, identifier(), message, source, retry_of=retry_of)
+        if previous:
+            checkpoint = previous.get('closeout_checkpoint')
+            if not checkpoint:
+                # Older studies did not persist a closing request. A provider receipt establishes that
+                # the closing pipeline was entered. Only reuse it if no subsequent research was committed.
+                marker = records.conn.execute("""
+                    SELECT MIN(seq) FROM events WHERE session_id=? AND type='agent.activity'
+                    AND json_extract(payload,'$.turn_id')=? AND json_extract(payload,'$.name')='conclusion_model_response'
+                    AND json_extract(payload,'$.response_id') IS NOT NULL
+                """, (records.session_id, retry_of)).fetchone()[0]
+                if marker is not None and not records.conn.execute("""
+                    SELECT 1 FROM events WHERE session_id=? AND seq>? AND type IN
+                    ('artifact.committed','research.reopened','research.concluded','proposal.approved') LIMIT 1
+                """, (records.session_id, marker)).fetchone():
+                    checkpoint = {'evidence_sha256': checksum(freeze_conclusion_inputs(records)), 'plan': None}
+            if checkpoint:
+                if checkpoint['evidence_sha256'] != checksum(freeze_conclusion_inputs(records)):
+                    raise ResearchError('STALE_CONCLUSION', '收尾断点的证据已改变', 409)
+                turn['closeout_checkpoint'] = checkpoint
+                if user_closeout:
+                    turn['user_request_turn_id'] = previous.get('user_request_turn_id', retry_of)
+                records.put('turn', turn, update=True)
+            records.event('agent.checkpoint_resumed', {'turn_id': turn['id'], 'retry_of': retry_of,
+                          'observation_ids': [item['id'] for item in observations],
+                          'phase': 'conclusion' if 'closeout_checkpoint' in turn else 'planning'})
+        for item in observations:
+            records.put('observation', {**item, 'consumed': True, 'turn_id': turn['id']}, update=True)
+        return turn
+
     def retry_planning(self, session_id, turn_id, supplied_key=None):
         with self.store.transaction(session_id) as records:
             session = self._active(records)
@@ -707,15 +754,19 @@ class ResearchRuntime:
                     or any(e['status'] in ('running', 'queued') for e in records.items('execution'))):
                 raise ResearchError('NO_PLANNING_CHECKPOINT', '此决策没有可恢复的规划断点', 409)
             batch = [item for item in records.items('observation') if item.get('turn_id') == turn_id]
-            if not batch or '\n'.join(item['message'] for item in batch) != previous['message']:
+            if previous['source'] in ('user', 'closeout_retry') and previous.get('closeout_checkpoint'):
+                original = previous.get('user_request_turn_id', turn_id)
+                user_message = records.conn.execute("""
+                    SELECT 1 FROM records WHERE session_id=? AND kind='message' AND json_extract(body,'$.role')='user'
+                    AND json_extract(body,'$.turn_id')=? AND json_extract(body,'$.content')=?
+                """, (session_id, original, previous['message'])).fetchone()
+                if not user_message or batch or any(not item['consumed'] for item in records.items('observation')):
+                    raise ResearchError('NO_PLANNING_CHECKPOINT', '无法核对原用户请求的收尾断点', 409)
+            elif not batch or '\n'.join(item['message'] for item in batch) != previous['message']:
                 raise ResearchError('NO_PLANNING_CHECKPOINT', '无法核对原决策的触发事件', 409)
             if supplied_key or not self.keys.get(session_id):
                 self.remember_key(session_id, self.require_model_key(supplied_key))
-            turn = self._start_turn(records, identifier(), previous['message'], 'event', retry_of=turn_id)
-            for item in batch:
-                records.put('observation', {**item, 'consumed': True, 'turn_id': turn['id']}, update=True)
-            records.event('agent.checkpoint_resumed', {'turn_id': turn['id'], 'retry_of': turn_id,
-                                                       'observation_ids': [item['id'] for item in batch]})
+            turn = self._start_observation_turn(records, batch, previous)
         self._launch_turn(session_id, turn)
         return turn
 
@@ -754,9 +805,16 @@ class ResearchRuntime:
             observations = [item for item in records.items('observation') if not item['consumed']][:10]
             if not observations:
                 return
-            turn = self._start_turn(records, identifier(), '\n'.join(item['message'] for item in observations), 'event')
-            for item in observations:
-                records.put('observation', {**item, 'consumed': True, 'turn_id': turn['id']}, update=True)
+            latest = records.recent('turn', 1)
+            previous = latest[0] if latest and records.planning_checkpoint_error(latest[0]) else None
+            if previous and (any(item.get('turn_id') != previous['id'] for item in observations)
+                             or '\n'.join(item['message'] for item in observations) != previous['message']):
+                previous = None
+            # A stale frozen closeout cannot be resumed. Leave its observation for inspection or a new decision.
+            if previous and previous.get('closeout_checkpoint') and (
+                    previous['closeout_checkpoint']['evidence_sha256'] != checksum(freeze_conclusion_inputs(records))):
+                return
+            turn = self._start_observation_turn(records, observations, previous)
         self._launch_turn(session_id, turn)
 
     def _launch_turn(self, session_id, turn):
@@ -787,13 +845,16 @@ class ResearchRuntime:
         key = self.keys.get(session_id) or self.server_key
         execution = None
         revision = turn['source'] == 'conclusion_revision'
+        closing = turn.get('closeout_checkpoint')
         try:
             # Closing a study can require multiple sequential model calls for independent review.
             async with asyncio.timeout(240):
-                if revision:
+                if revision or closing:
                     from .conclusion_review import review_frozen_conclusion
 
                     reply = await review_frozen_conclusion(self, session_id, turn, key)
+                    if closing:
+                        reply.plan = closing.get('plan')
                 else:
                     reply = await self.agent(self, session_id, turn, key)
             with self.store.transaction(session_id) as records:
@@ -832,11 +893,16 @@ class ResearchRuntime:
                 if reply.conclusion:
                     decision = self.validate_conclusion(records, reply.conclusion)
                     audit = reply.conclusion_audit or {}
-                    facts_sha256 = checksum(freeze_conclusion_inputs(records))
+                    from .criterion_publication import validate_criterion_publication
+
+                    facts = freeze_conclusion_inputs(records)
+                    facts_sha256 = checksum(facts)
                     if ((revision and facts_sha256 != turn['evidence_sha256'])
+                            or (closing and facts_sha256 != closing['evidence_sha256'])
                             or audit.get('evidence_sha256') != facts_sha256
                             or audit.get('submission_sha256') != checksum(decision.model_dump(mode='json'))):
                         raise ResearchError('CONCLUSION_AUDIT_MISMATCH', '已核验的证据或结论与待提交记录不一致', 409)
+                    validate_criterion_publication(records, turn['id'], facts, decision, audit)
                     concluded = {**decision.model_dump(), 'turn_id': turn['id'], 'created_at': now(),
                                  'version': len(records.conclusion_versions()) + 1, 'validation': audit}
                     if revision:
@@ -853,6 +919,17 @@ class ResearchRuntime:
         except Exception as exc:
             if isinstance(exc, ResearchError):
                 error = exc
+            elif isinstance(exc, APIStatusError):
+                status = exc.status_code
+                diagnostic = {'name': 'model_provider_error', 'http_status': status}
+                request_id = getattr(exc, 'request_id', None)
+                if (isinstance(request_id, str) and 0 < len(request_id) <= 128 and request_id.isascii()
+                        and all(c.isalnum() or c in '-_.' for c in request_id)):
+                    diagnostic['request_id'] = request_id
+                self.activity(session_id, turn['id'], diagnostic)
+                description = HTTPStatus(status).phrase if status in HTTPStatus._value2member_map_ else 'Provider error'
+                error = ResearchError('MODEL_PROVIDER_HTTP_ERROR', f'DeepSeek 返回 HTTP {status}（{description}）',
+                                      retryable=True, reason=f'HTTP_{status}')
             elif isinstance(exc, TimeoutError):
                 error = ResearchError('AGENT_TIMEOUT', '本轮规划超时。可缩小请求范围后重试。', retryable=True)
             else:

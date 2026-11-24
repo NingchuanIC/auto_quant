@@ -21,7 +21,8 @@ class MeasurementContext(Contract):
 
 class DirectMeasurementBasis(Contract):
     expected_direction: Literal['positive', 'negative'] = Field(
-        description="Direction being tested for the selected metrics, relative to zero.")
+        description="Expected direction of the outcome as the raw signal increases. A lowest-minus-rest spread "
+                    "has the opposite orientation to the raw signal.")
     inference: Literal['directional_association', 'equivalence', 'mechanism_exclusion']
     comparisons: list[MeasurementComparison] = Field(min_length=1, max_length=80)
 
@@ -153,7 +154,10 @@ def audit_measurement_basis(records, outcome, evidence_refs, basis):
     if {ref for ref, _ in selected} != measured:
         raise ResearchError('CONCLUSION_EVIDENCE_MISSING', '有引用的测量缺少对应的比较指标')
 
-    relations = {comp['interval_relation'] for comp in comparisons}
+    # A positive lowest-minus-rest spread supports a negative relationship with the raw factor.
+    reverse = {'above_zero': 'below_zero', 'below_zero': 'above_zero'}
+    relations = {reverse.get(comp['interval_relation'], comp['interval_relation'])
+                 if comp['metric'] == 'low_minus_rest' else comp['interval_relation'] for comp in comparisons}
     expected, opposite = ('above_zero', 'below_zero') if basis.expected_direction == 'positive' else ('below_zero', 'above_zero')
     supports, contradicts = expected in relations, opposite in relations
     if (measured_outcome == 'supported' and (not supports or contradicts)

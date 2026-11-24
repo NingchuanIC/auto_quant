@@ -124,12 +124,14 @@ class Records:
         return [row[0] for row in rows]
 
     def planning_checkpoint_error(self, turn):
-        if turn.get('source') != 'event':
+        source = turn.get('source')
+        user_closeout = source in ('user', 'closeout_retry') and turn.get('closeout_checkpoint')
+        if source != 'event' and not user_closeout:
             return None
         error = turn.get('error') or {}
         if turn['status'] == 'failed' and error.get('retryable') and error['code'] != 'CANCELED':
             return error
-        if turn['status'] == 'completed':
+        if source == 'event' and turn['status'] == 'completed':
             # Older versions turned a failed typed-ID lookup into this exact assistant reply.
             last = self.recent('message', 1)
             if (last and last[0].get('turn_id') == turn['id'] and last[0]['role'] == 'assistant'
