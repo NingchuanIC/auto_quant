@@ -126,3 +126,49 @@ test('a reflection can assess the current evidence without adding a follow-up hy
   expect(screen.queryByRole('heading', {name: '后续假设'})).toBeNull();
   expect(screen.queryByRole('article', {name: '研究结论'})).toBeNull();
 });
+
+test('the conclusion selector shows the original and revised records without modifying the study', () => {
+  const original = {version: 1, outcome: 'contradicted' as const, answer: '原先提交的判断。', stop_reason: '首次停止依据。',
+    limitations: ['原先的限制'], evidence_refs: ['original-ref'], turn_id: 'first-close', created_at: '2026-01-01'};
+  const revised = {version: 2, outcome: 'inconclusive' as const, answer: '复评后的判断。', stop_reason: '复评停止依据。',
+    limitations: ['复评的限制'], evidence_refs: ['revised-ref'], turn_id: 'second-close', created_at: '2026-01-02',
+    validation: {measurement_check: {comparisons: [{evidence_id: 'revised-ref', metric: 'rank_ic', mean: 0.002,
+      ci95_low: -0.003, ci95_high: 0.007, days: 31, rows: 620, hac_lag: 2}]}}};
+  const state = {...base, session: {...base.session, conclusion: revised}, conclusion_versions: [original, revised]};
+  const mutate = vi.fn();
+  render(<ResearchCanvas state={state} busy={false} mutate={mutate} />);
+  const article = within(screen.getByRole('article', {name: '研究结论'}));
+  const versions = article.getByLabelText('结论版本') as HTMLSelectElement;
+  expect(versions.value).toBe('second-close');
+  expect(article.getByText('证据不足', {selector: '.v2-status'})).toBeTruthy();
+  fireEvent.click(article.getByText('已核验的指标（1）'));
+  expect(article.getByRole('cell', {name: '-0.003 至 0.007'})).toBeTruthy();
+  fireEvent.change(versions, {target: {value: 'first-close'}});
+  expect(article.getByText('与假设相反', {selector: '.v2-status'})).toBeTruthy();
+  for (const value of [original.answer, original.stop_reason, ...original.limitations, ...original.evidence_refs]) {
+    expect(article.getByText(value)).toBeTruthy();
+  }
+  expect(article.queryByText(revised.answer)).toBeNull();
+  expect(article.queryByText('已核验的指标（1）')).toBeNull();
+  fireEvent.change(versions, {target: {value: 'second-close'}});
+  for (const value of [revised.answer, revised.stop_reason, ...revised.limitations, ...revised.evidence_refs]) {
+    expect(article.getByText(value)).toBeTruthy();
+  }
+  expect(mutate).not.toHaveBeenCalled();
+});
+
+test('a pending or failed closing review keeps the published version visible with its review status', () => {
+  const original = {version: 1, outcome: 'inconclusive' as const, answer: '当前已保存的正文。', stop_reason: '当前停止依据。',
+    limitations: [], evidence_refs: [], turn_id: 'closing', created_at: '2026-01-01'};
+  const state = {...base, session: {...base.session, conclusion: original}, conclusion_versions: [original]};
+  const view = render(canvas({...state, conclusion_revision: {status: 'running', error: null}}));
+  expect(screen.getByRole('status', {name: '结论复核状态'}).textContent).toContain('正在复核结论');
+  const error = {code: 'CONCLUSION_VALIDATION_FAILED', message: '指标比较与测量记录未对齐。', retryable: true};
+  view.rerender(canvas({...state, conclusion_revision: {status: 'failed', error}}));
+  const status = screen.getByRole('status', {name: '结论复核状态'});
+  expect(status.textContent).toContain('本次结论复核失败');
+  expect(status.textContent).toContain('当前采用第 1 版结论');
+  expect(status.textContent).toContain(error.message);
+  expect(screen.getByText(original.answer)).toBeTruthy();
+  expect(screen.queryByLabelText('结论版本')).toBeNull();
+});

@@ -51,8 +51,9 @@
 .lab-flow-heading h2, .lab-assistant-heading > span, .lab-receipt-head h3 {
   margin: 0; color: var(--ink); font-size: 14px; font-weight: 650;
 }
-.lab-round { display: inline-flex; align-items: center; gap: 7px; }
-.lab-round select, .lab-policy-field select {
+.lab-round, .lab-conclusion-version { display: inline-flex; align-items: center; gap: 7px; }
+.lab-conclusion-version { flex-wrap: wrap; color: var(--quiet); font-size: 13px; }
+.lab-round select, .lab-conclusion-version select, .lab-policy-field select {
   border: 0; border-radius: 7px; padding: 5px 7px; background: #edf3ef; color: var(--ink); font: inherit;
 }
 .v2-workspace .v2-flow-track {
@@ -190,6 +191,8 @@
 .lab-measurement-settings fieldset label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .lab-measurement-settings :is(input:not([type=checkbox]), select) { min-width: 0; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; color: inherit; background: white; }
 .lab-conclusion blockquote { padding: 10px 15px; background: var(--lab-tint); border-radius: 10px; }
+.lab-revision-status { padding: 10px 15px; border-radius: 10px; background: var(--lab-tint); font-size: 13px; }
+.lab-revision-status[data-status=failed] { color: #773e30; background: #fbf1eb; }
 .lab-conclusion .lab-evidence-links { list-style: none; padding: 0; }
 .lab-evidence-links button { border: 0; padding: 3px 0; background: none; color: var(--lab-teal); text-align: start; cursor: pointer; }
 .lab-evidence-links code { display: block; color: var(--quiet); font-size: 11px; overflow-wrap: anywhere; }

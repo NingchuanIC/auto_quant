@@ -5,6 +5,7 @@ import {researchApi, type Execution, type Proposal, type ResearchArtifact, type 
   type ResearchState} from './researchApi';
 import RegisteredStageView, {stageTitles, type RegisteredStage} from './RegisteredStageView';
 import WorkflowDemoArtifact from './WorkflowDemoArtifact';
+import {MeasurementEstimates} from './Measurement';
 import {canRetryExecution, recoveryFor, RecoveryNotice} from './ResearchRecovery';
 import './researchNote.css';
 
@@ -266,11 +267,27 @@ const outcomeLabels: Record<ResearchConclusion['outcome'], string> = {
   supported: '支持假设', contradicted: '与假设相反', mixed: '证据不一致', inconclusive: '证据不足',
 };
 
-function Conclusion({conclusion, state, selectNode}: {
-  conclusion: ResearchConclusion; state: ResearchState; selectNode: (id: string) => void;
+function Conclusion({conclusion, state, selectNode, selectVersion}: {
+  conclusion: ResearchConclusion; state: ResearchState; selectNode: (id: string) => void; selectVersion: (id: string) => void;
 }) {
+  const versions = state.conclusion_versions ?? [];
+  const revision = state.conclusion_revision;
+  const currentVersion = versions.find(item => item.turn_id === state.session.conclusion?.turn_id)?.version;
   return <article className="research-note lab-conclusion" aria-label="研究结论">
     <div className="v2-node-heading"><h2>研究结论</h2><span className="v2-status">{outcomeLabels[conclusion.outcome]}</span></div>
+    {(revision?.status === 'failed' || revision?.status === 'running') &&
+      <div className="lab-revision-status" data-status={revision.status} role="status" aria-label="结论复核状态">
+        <strong>{revision.status === 'failed' ? '本次结论复核失败' : '正在复核结论'}</strong>
+        <p>{currentVersion ? `当前采用第 ${currentVersion} 版结论。` : '当前采用上次保存的结论。'}</p>
+        {revision.status === 'failed' && revision.error && <p>{revision.error.message}</p>}
+      </div>}
+    {versions.length > 1 && <label className="lab-conclusion-version">结论版本
+      <select value={conclusion.turn_id} onChange={event => selectVersion(event.target.value)}>
+        {versions.map(item => <option key={item.turn_id} value={item.turn_id}>
+          第 {item.version} 版{item.turn_id === state.session.conclusion?.turn_id ? ' · 当前' : ''} · {outcomeLabels[item.outcome]}
+        </option>)}
+      </select>
+    </label>}
     {state.session.brief && <blockquote>{state.session.brief}</blockquote>}
     <p className="v2-message-text">{conclusion.answer}</p>
     <section><h3>停止依据</h3><p className="v2-message-text">{conclusion.stop_reason}</p></section>
@@ -280,8 +297,14 @@ function Conclusion({conclusion, state, selectNode}: {
         const evidence = state.evidence.find(item => item.id === id);
         const artifact = state.artifacts.find(item => item.id === evidence?.artifact_id);
         const node = state.nodes.find(item => item.id === artifact?.node_id);
+        const estimates = conclusion.validation?.measurement_check?.comparisons.filter(item => item.evidence_id === id);
         return <li key={id}>{node ? <button type="button" onClick={() => selectNode(node.id)}>
-          {node.title}<code>{id}</code></button> : <code>{id}</code>}</li>;
+          {node.title}<code>{id}</code></button> : <code>{id}</code>}
+          {estimates && estimates.length > 0 && <details className="v2-disclosure">
+            <summary>已核验的指标（{estimates.length}）</summary>
+            <div className="lab-measurement"><MeasurementEstimates estimates={estimates} /></div>
+          </details>}
+        </li>;
       })}
     </ul></section>}
   </article>;
@@ -349,6 +372,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
   mutate: (action: () => Promise<unknown>) => void; busy: boolean;
 }) {
   const [selection, setSelection] = useState<FlowSelection | null>(null);
+  const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
   const {session, nodes, artifacts, executions} = state;
   const demo = session.workflow_demo;
   useEffect(() => {
@@ -358,6 +382,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
   const archived = session.status === 'archived';
   const reached = preferredRecord(records);
   const {conclusion} = session;
+  const displayedConclusion = state.conclusion_versions?.find(item => item.turn_id === selectedVersion) ?? conclusion;
   const current = archived || demo?.finished || conclusion ? undefined : reached;
   const rounds = [...new Set(records.map(record => record.round))].sort((a, b) => (a ?? 0) - (b ?? 0));
   const round = selection && rounds.includes(selection.round) ? selection.round : reached?.round ?? null;
@@ -411,7 +436,8 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
         round !== null && <span>{roundName(round)}</span>}
     </FlowNavigation>
     <section className="v2-canvas" aria-label="流程内容" ref={contentPane}><div className="v2-reading-column">
-    {selectedKey === 'conclusion' && conclusion ? <Conclusion conclusion={conclusion} state={state} selectNode={selectNode} /> :
+    {selectedKey === 'conclusion' && displayedConclusion ? <Conclusion conclusion={displayedConclusion} state={state}
+      selectNode={selectNode} selectVersion={setSelectedVersion} /> :
     node && execution ? <section key={selectedKey} className="v2-node-detail">
       <div className="v2-node-heading">
         <div><h2>{stage && stage !== 'diagnostic' ? stageTitles[stage] : node.title}</h2><p className="v2-muted">{stage && stage !== 'diagnostic' && stageTitles[stage] !== node.title ? node.title : node.capability_id}</p></div>

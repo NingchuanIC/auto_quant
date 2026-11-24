@@ -1,3 +1,8 @@
+export type MeasurementEstimate = {
+  metric: string; mean: number | null; ci95_low: number | null; ci95_high: number | null;
+  hac_lag: number | null; days: number; rows: number;
+};
+
 export type Measurement = {
   factor_id: string; expression: string; pool: string; label_horizon_days: number; label_expression: string;
   window: {start: string; end: string}; sample: 'validation' | 'test'; instrument_limit: number | null;
@@ -5,8 +10,7 @@ export type Measurement = {
   statistics: {
     signal_window: {start: string | null; end: string | null}; signal_days: number;
     universe_rows: number; signal_rows: number; paired_rows: number; instruments: number;
-    estimates: {metric: string; mean: number | null; ci95_low: number | null; ci95_high: number | null;
-      hac_lag: number | null; days: number; rows: number}[];
+    estimates: MeasurementEstimate[];
     groups: {group: number; mean_return: number | null; days: number; rows: number; assigned_rows: number}[];
     limitations: string[]; sample_fingerprint: string;
   };
@@ -50,6 +54,19 @@ function format(value: number | null, isReturn: boolean) {
   return value !== null && Number.isFinite(value) ? (isReturn ? percent : number).format(value) : '—';
 }
 
+export function MeasurementEstimates({estimates}: {estimates: MeasurementEstimate[]}) {
+  return <div className="v2-table-scroll"><table aria-label="测量指标估计"><thead><tr>
+    {['指标', '日均估计', '95% 置信区间', '有效日', '有效样本行'].map(label => <th scope="col" key={label}>{label}</th>)}
+  </tr></thead><tbody>{estimates.map(item => {
+    const isReturn = item.metric === 'high_minus_low' || item.metric === 'high_minus_rest';
+    return <tr key={item.metric}><th scope="row">{measurementMetrics[item.metric] ?? item.metric}</th>
+      <td>{format(item.mean, isReturn)}</td>
+      <td>{item.ci95_low == null || item.ci95_high == null ? '—' :
+        `${format(item.ci95_low, isReturn)} 至 ${format(item.ci95_high, isReturn)}`}</td>
+      <td>{count.format(item.days)}</td><td>{count.format(item.rows)}</td></tr>;
+  })}</tbody></table></div>;
+}
+
 export function MeasurementResult({result}: {result: Measurement}) {
   const stats = result.statistics;
   return <div className="lab-measurement">
@@ -65,16 +82,7 @@ export function MeasurementResult({result}: {result: Measurement}) {
       </dl>
     </section>
     <section aria-label="测量结果"><h3>测量结果</h3>
-      <div className="v2-table-scroll"><table><thead><tr>
-        {['指标', '日均估计', '95% 置信区间', '有效日', '有效样本行'].map(label => <th scope="col" key={label}>{label}</th>)}
-      </tr></thead><tbody>{stats.estimates.map(item => {
-        const isReturn = item.metric === 'high_minus_low' || item.metric === 'high_minus_rest';
-        return <tr key={item.metric}><th scope="row">{measurementMetrics[item.metric] ?? item.metric}</th>
-          <td>{format(item.mean, isReturn)}</td>
-          <td>{item.ci95_low == null || item.ci95_high == null ? '—' :
-            `${format(item.ci95_low, isReturn)} 至 ${format(item.ci95_high, isReturn)}`}</td>
-          <td>{count.format(item.days)}</td><td>{count.format(item.rows)}</td></tr>;
-      })}</tbody></table></div>
+      <MeasurementEstimates estimates={stats.estimates} />
     </section>
     {!!stats.groups.length && <section><h3>按因子值分组</h3>
       <div className="v2-table-scroll"><table aria-label="分组后续收益"><thead><tr>

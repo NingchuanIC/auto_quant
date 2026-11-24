@@ -1,4 +1,5 @@
 import type {ApprovalMode, AssetType, CurvePoint} from './api';
+import type {MeasurementEstimate} from './Measurement';
 
 type Data = Record<string, unknown>;
 export type ResearchError = {code: string; message: string; retryable: boolean; reason?: string};
@@ -12,6 +13,7 @@ export type ActivityStatus = 'planning' | 'pending_review' | 'queued' | 'running
 export type ResearchConclusion = {
   outcome: 'supported' | 'contradicted' | 'mixed' | 'inconclusive'; answer: string; stop_reason: string;
   evidence_refs: string[]; limitations: string[]; turn_id: string; created_at: string;
+  validation?: {measurement_check: {comparisons: (MeasurementEstimate & {evidence_id: string})[]} | null};
 };
 export type ResearchSession = {
   activity_status?: ActivityStatus; latest_stage_title?: string | null;
@@ -50,6 +52,8 @@ export type ResearchEvent = {sequence: number; type: string; timestamp: string; 
 export type ResearchState = {
   session: ResearchSession; cursor: number; nodes: ResearchNode[]; proposals: Proposal[];
   proposal_history?: Proposal[];
+  conclusion_versions?: (ResearchConclusion & {version: number})[];
+  conclusion_revision?: {status: string; error: ResearchError | null} | null;
   retryable_event_turn_id?: string | null;
   artifacts: ResearchArtifact[]; executions: Execution[]; agent_error: ResearchError | null;
   evidence: {id: string; artifact_id: string; kind: string; observations: Data}[];

@@ -15,6 +15,7 @@ from app.integrations.qlib.experiment import ExperimentCancelled
 from app.services.compute_queue import ComputeQueue
 
 from .capabilities import Action, SKILLS, dataset
+from .conclusion_inputs import freeze_conclusion_inputs
 from .contracts import ProposalDraft, ResearchError
 from .registered_stages import registered_stage_registry
 from .store import encode, now
@@ -636,7 +637,7 @@ class ResearchRuntime:
             if records.conn.execute("SELECT 1 FROM records WHERE session_id=? AND kind='turn' AND id=?",
                                     (session_id, body.request_id)).fetchone():
                 turn = records.get('turn', body.request_id)
-                if turn['message'] != body.message:
+                if turn['source'] != 'user' or turn['message'] != body.message:
                     raise ResearchError('DUPLICATE_REQUEST', '同一请求 ID 对应不同消息', 409)
                 return turn
             if session['active_turn']:
@@ -654,6 +655,42 @@ class ResearchRuntime:
         self.remember_key(session_id, key)
         self._launch_turn(session_id, turn)
         return turn
+
+    def revise_conclusion(self, session_id, body):
+        from .conclusion_checkpoint import previous_reader_checkpoint
+
+        turn_id = str(body.request_id)
+        with self.store.transaction(session_id) as records:
+            session = self._active(records)
+            exists = records.conn.execute("SELECT 1 FROM records WHERE session_id=? AND kind='turn' AND id=?",
+                                          (session_id, turn_id)).fetchone()
+            if exists:
+                previous = records.get('turn', turn_id)
+                if previous['source'] != 'conclusion_revision' or previous['base_turn_id'] != body.base_turn_id:
+                    raise ResearchError('DUPLICATE_REQUEST', '同一请求 ID 已用于其他决策', 409)
+                return {k: v for k, v in previous.items() if k not in ('frozen', 'reader_checkpoint')}
+            if (session.get('conclusion') or {}).get('turn_id') != body.base_turn_id:
+                raise ResearchError('STALE_CONCLUSION', '当前结论版本已改变或尚未形成', 409)
+            if (session['active_turn'] or any(p['status'] == 'pending' for p in records.items('proposal'))
+                    or any(e['status'] in ('queued', 'running') for e in records.items('execution'))
+                    or any(not o['consumed'] for o in records.items('observation'))):
+                raise ResearchError('RESEARCH_BUSY', '请等待当前决策、审批、执行及观察处理完成', 409)
+            if body.deepseek_api_key or not self.keys.get(session_id):
+                self.remember_key(session_id, self.require_model_key(body.deepseek_api_key))
+            frozen = freeze_conclusion_inputs(records)
+            evidence_sha256 = checksum(frozen)
+            checkpoint = previous_reader_checkpoint(records, body.base_turn_id, evidence_sha256)
+            turn = self._start_turn(records, turn_id, '', 'conclusion_revision')
+            turn.update(base_turn_id=body.base_turn_id, frozen=frozen, evidence_sha256=evidence_sha256)
+            if checkpoint:
+                turn['reader_checkpoint'] = checkpoint
+                records.event('conclusion.reader_resumed', {'turn_id': turn_id, **{
+                    k: v for k, v in checkpoint.items() if k not in ('submission', 'author_receipt')}})
+            records.put('turn', turn, update=True)
+            records.event('conclusion.revision_requested', {'turn_id': turn_id, 'base_turn_id': body.base_turn_id,
+                          'evidence_sha256': turn['evidence_sha256'], 'evidence_ids': [e['id'] for e in frozen['evidence']]})
+        self._launch_turn(session_id, turn)
+        return {k: v for k, v in turn.items() if k not in ('frozen', 'reader_checkpoint')}
 
     def retry_planning(self, session_id, turn_id, supplied_key=None):
         with self.store.transaction(session_id) as records:
@@ -729,6 +766,13 @@ class ResearchRuntime:
 
     @staticmethod
     def validate_conclusion(records, decision):
+        validated, _ = ResearchRuntime.validate_conclusion_measurements(records, decision)
+        return validated
+
+    @staticmethod
+    def validate_conclusion_measurements(records, decision):
+        from .conclusion_evidence import audit_measurement_basis
+
         if (any(p['status'] == 'pending' for p in records.items('proposal'))
                 or any(e['status'] in ('queued', 'running') for e in records.items('execution'))
                 or any(not o['consumed'] for o in records.items('observation'))):
@@ -736,18 +780,31 @@ class ResearchRuntime:
         refs = [records.reference_id('evidence', ref, 'evidence_refs') for ref in decision.evidence_refs]
         if any(records.get('evidence', ref)['quality'] != 'verified' for ref in refs):
             raise ResearchError('UNVERIFIED_EVIDENCE', '研究结论只能引用已核实的证据')
-        return decision.model_copy(update={'evidence_refs': list(dict.fromkeys(refs))})
+        measurement_check = audit_measurement_basis(records, decision.outcome, refs, decision.measurement_basis)
+        return decision.model_copy(update={'evidence_refs': list(dict.fromkeys(refs))}), measurement_check
 
     async def _run_turn(self, session_id, turn):
         key = self.keys.get(session_id) or self.server_key
         execution = None
+        revision = turn['source'] == 'conclusion_revision'
         try:
-            async with asyncio.timeout(100):
-                reply = await self.agent(self, session_id, turn, key)
+            # Closing a study can require multiple sequential model calls for independent review.
+            async with asyncio.timeout(240):
+                if revision:
+                    from .conclusion_review import review_frozen_conclusion
+
+                    reply = await review_frozen_conclusion(self, session_id, turn, key)
+                else:
+                    reply = await self.agent(self, session_id, turn, key)
             with self.store.transaction(session_id) as records:
                 session = records.session()
                 if session['active_turn'] != turn['id']:
                     return
+                if revision:
+                    if not reply.conclusion or reply.proposal or reply.plan:
+                        raise ResearchError('INVALID_CONCLUSION_REVISION', '复核只接受基于冻结证据的结论')
+                    if (session.get('conclusion') or {}).get('turn_id') != turn['base_turn_id']:
+                        raise ResearchError('STALE_CONCLUSION', '复核期间原结论已改变，请重新发起复核', 409)
                 message = reply.content
                 if reply.proposal:
                     proposal = self._proposal(records, reply.proposal)
@@ -773,8 +830,21 @@ class ResearchRuntime:
                     records.update_session(plan=reply.plan)
                     records.event('session.updated', {'plan': reply.plan})
                 if reply.conclusion:
-                    concluded = {**self.validate_conclusion(records, reply.conclusion).model_dump(),
-                                 'turn_id': turn['id'], 'created_at': now()}
+                    decision = self.validate_conclusion(records, reply.conclusion)
+                    audit = reply.conclusion_audit or {}
+                    facts_sha256 = checksum(freeze_conclusion_inputs(records))
+                    if ((revision and facts_sha256 != turn['evidence_sha256'])
+                            or audit.get('evidence_sha256') != facts_sha256
+                            or audit.get('submission_sha256') != checksum(decision.model_dump(mode='json'))):
+                        raise ResearchError('CONCLUSION_AUDIT_MISMATCH', '已核验的证据或结论与待提交记录不一致', 409)
+                    concluded = {**decision.model_dump(), 'turn_id': turn['id'], 'created_at': now(),
+                                 'version': len(records.conclusion_versions()) + 1, 'validation': audit}
+                    if revision:
+                        frozen_refs = {e['id'] for e in turn['frozen']['evidence']}
+                        if not set(decision.evidence_refs).issubset(frozen_refs):
+                            raise ResearchError('UNFROZEN_EVIDENCE', '复核只能引用此次冻结的证据')
+                        concluded.update(supersedes_turn_id=turn['base_turn_id'], evidence_sha256=turn['evidence_sha256'])
+                    message = decision.answer
                     records.update_session(conclusion=concluded)
                     records.event('research.concluded', concluded)
                 self._finish_turn(records, turn['id'], content=message)
@@ -794,7 +864,7 @@ class ResearchRuntime:
             return
         if execution:
             self._schedule(session_id, execution['id'])
-        else:
+        elif not revision:
             self._maybe_observe(session_id)
 
     def _finish_turn(self, records, turn_id, *, content=None, error=None):

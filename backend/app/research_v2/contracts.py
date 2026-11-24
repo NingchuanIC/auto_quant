@@ -7,6 +7,7 @@ from pydantic import Field, SecretStr, StringConstraints, model_validator
 from app.contracts.base import Contract
 from app.modules.experiment.contracts import ExperimentOutput
 from app.modules.preparation.contracts import PreparationSettings
+from .conclusion_evidence import MeasurementBasis
 
 Market = Literal['stock', 'future']
 ApprovalMode = Literal['manual', 'auto']
@@ -68,6 +69,11 @@ class RetryPlanning(Contract):
     deepseek_api_key: SecretStr | None = Field(default=None, max_length=512)
 
 
+class ReviseConclusion(RetryPlanning):
+    request_id: UUID
+    base_turn_id: Reference
+
+
 class ProposalDetails(Contract):
     title: ShortText
     research_question: ShortText
@@ -99,6 +105,8 @@ class ResearchConclusion(Contract):
     stop_reason: ShortText
     evidence_refs: list[Reference] = Field(max_length=20)
     limitations: list[ShortText] = Field(max_length=12)
+    measurement_basis: MeasurementBasis | None = Field(default=None, description=(
+        'For a measured relationship, bind the inference and tested direction to the cited evidence and metric keys.'))
 
     @model_validator(mode='after')
     def needs_evidence(self):

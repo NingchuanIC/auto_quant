@@ -60,6 +60,7 @@ class AgentReply:
     proposal: ProposalDraft | None = None
     plan: dict | None = None
     conclusion: ResearchConclusion | None = None
+    conclusion_audit: dict | None = None
 
 
 def text_content(content):
@@ -247,9 +248,8 @@ def build_agent(runtime, session_id, turn, model):
         nonlocal conclusion
         if draft is not None or conclusion is not None:
             raise ToolException('本回合已提交决策')
-        with scope() as records:
-            conclusion = runtime.validate_conclusion(records, decision)
-        return conclusion.model_dump()
+        conclusion = decision
+        return {'status': 'submitted_for_validation'}
 
     tools = [get_session_state, list_research_nodes, get_artifact, get_evidence, get_research_history,
              get_execution_result, get_action_status, list_available_capabilities, inspect_local_dataset,
@@ -313,14 +313,18 @@ def build_agent(runtime, session_id, turn, model):
     return graph, lambda answer: AgentReply(answer, draft, plan, conclusion)
 
 
-async def run_agent(runtime, session_id, turn, key, model_override=None):
-    if not key and model_override is None:
+def research_model(key):
+    if not key:
         raise ResearchError('MISSING_MODEL_KEY', '请配置 DeepSeek API Key 后发送消息继续。', retryable=True)
-    model = model_override or ChatAnthropic(
+    return ChatAnthropic(
         model=os.environ.get('QUANT_RESEARCH_MODEL', 'deepseek-flash'), anthropic_api_key=key,
         base_url='https://api.deepseek.com/anthropic', thinking={'type': 'disabled'},
         max_tokens=4096, timeout=35, max_retries=1,
     )
+
+
+async def run_agent(runtime, session_id, turn, key, model_override=None):
+    model = model_override or research_model(key)
     with runtime.store.transaction(session_id, write=False) as records:
         session = records.session()
         history = records.recent('message', 17)
@@ -328,7 +332,14 @@ async def run_agent(runtime, session_id, turn, key, model_override=None):
     if not session['title'] and session['brief'] and turn['source'] == 'user':
         naming = asyncio.create_task(name_session(runtime, session_id, turn['id'], session['brief'], model))
     try:
-        return await plan_research(runtime, session_id, turn, model, history, session.get('research_preferences'))
+        reply = await plan_research(runtime, session_id, turn, model, history, session.get('research_preferences'))
+        if reply.conclusion:
+            from .conclusion_review import review_frozen_conclusion
+            verified = await review_frozen_conclusion(runtime, session_id, turn, key, model=model,
+                                                       initial=reply.conclusion)
+            verified.plan = reply.plan
+            return verified
+        return reply
     finally:
         if naming is not None:
             await naming
@@ -447,9 +458,6 @@ async def finalize_stage_decision(runtime, session_id, turn, model, response):
                 audit['resolved'] = proposal_references(preview)
                 draft = draft.model_copy(update=audit['resolved'])
             conclusion = selected.conclusion
-            if conclusion:
-                with runtime.store.transaction(session_id, write=False) as records:
-                    conclusion = runtime.validate_conclusion(records, conclusion)
             runtime.activity(session_id, turn['id'], {**audit, 'status': 'success',
                              'decision': 'conclude' if conclusion else 'propose' if draft else 'no_action'})
             return AgentReply(selected.message, draft, response.plan, conclusion)

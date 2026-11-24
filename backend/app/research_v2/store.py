@@ -186,6 +186,13 @@ class Records:
             'SELECT COALESCE(MAX(seq), 0) FROM events WHERE session_id=?', (self.session_id,)
         ).fetchone()[0]
 
+    def conclusion_versions(self):
+        rows = self.conn.execute(
+            "SELECT payload FROM events WHERE session_id=? AND type='research.concluded' ORDER BY seq",
+            (self.session_id,),
+        )
+        return [{**json.loads(row[0]), 'version': version} for version, row in enumerate(rows, start=1)]
+
 
 def public_artifact(artifact):
     return {**{key: value for key, value in artifact.items() if key != 'files'},
@@ -238,7 +245,9 @@ class SessionStore:
                      ORDER BY json_extract(n.body, '$.status') IN ('running','queued') DESC, n.rowid DESC LIMIT 1),
                     (SELECT json_extract(p.body, '$.title') FROM records p WHERE p.session_id=s.id AND p.kind='proposal'
                      AND json_extract(p.body, '$.status')='pending' ORDER BY p.rowid DESC LIMIT 1),
-                    (SELECT json_extract(t.body, '$.status') FROM records t WHERE t.session_id=s.id AND t.kind='turn'
+                    (SELECT CASE WHEN json_extract(t.body,'$.source')='conclusion_revision'
+                             THEN 'conclusion_revision' ELSE json_extract(t.body, '$.status') END
+                     FROM records t WHERE t.session_id=s.id AND t.kind='turn'
                      ORDER BY t.rowid DESC LIMIT 1)
                 FROM records s WHERE s.kind='session' ORDER BY json_extract(s.body, '$.updated_at') DESC
             """)
@@ -272,6 +281,10 @@ class SessionStore:
             session = records.session()
             fields = ('node', 'execution', 'proposal', 'message', 'approval')
             latest_turns = records.recent('turn', 1)
+            latest = latest_turns[0] if latest_turns else {}
+            revision = None
+            if latest.get('source') == 'conclusion_revision':
+                revision = {k: latest.get(k) for k in ('id', 'base_turn_id', 'evidence_sha256', 'status', 'error')}
             checkpoint_error = records.planning_checkpoint_error(latest_turns[0]) if latest_turns else None
             revised = [json.loads(row[0])['previous'] for row in records.conn.execute(
                 "SELECT payload FROM events WHERE session_id=? AND type='proposal.updated' ORDER BY seq", (session_id,),
@@ -280,7 +293,8 @@ class SessionStore:
                     **{kind + 's': records.items(kind) for kind in fields},
                     'proposal_history': [{**item, 'status': 'revised'} for item in revised],
                     'evidence': records.items('evidence'),
-                    'agent_error': checkpoint_error or (latest_turns[0].get('error') if latest_turns else None),
+                    'conclusion_versions': records.conclusion_versions(), 'conclusion_revision': revision,
+                    'agent_error': checkpoint_error or (latest.get('error') if not revision else None),
                     'retryable_event_turn_id': latest_turns[0]['id'] if checkpoint_error else None,
                     'artifacts': [public_artifact(item) for item in records.items('artifact')],
                     'activity': [json.loads(row[0]) for row in reversed(records.conn.execute(
