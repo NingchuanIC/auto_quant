@@ -123,6 +123,7 @@ class Action:
     proposal_id: str = ''
     research_question: str = ''
     model_key: str = field(default='', repr=False)
+    lookup_artifact: Callable | None = None
 
 
 @dataclass
@@ -447,10 +448,8 @@ async def portfolio(action, params):
     if current != metadata:
         raise ResearchError('INCOMPATIBLE_DATASET', '回测所需的行情版本与训练记录不一致')
     window = prediction.window
-    settings = prediction.experiment.training_metadata['settings']
-    prediction.experiment.training_metadata['settings'] = {
-        **settings, 'test_start': str(window.start), 'test_end': str(window.end),
-    }
+    # Historical PredictionSet artifacts already guarantee a validation prediction.
+    prediction.experiment.training_metadata.setdefault('prediction_split', 'validation')
     result = await QlibEvaluationBackend(action.events).execute(
         EvaluationInput(experiment=prediction.experiment, evaluation_criteria={'isolate_recorder': True}), action.context,
     )

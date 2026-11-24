@@ -4,6 +4,11 @@ import math
 import os
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+class RollingSampleShortage(ValueError):
+    """A rolling split contains no usable data for fitting or scoring."""
+
 
 def emit(kind, **payload):
     print(json.dumps({"kind": kind, **payload}, ensure_ascii=False, allow_nan=False), flush=True)
@@ -38,6 +43,7 @@ def main():
     from app.integrations.qlib.processors import ControlFeatureSelector
     from qlib.workflow import R
     from qlib.workflow.record_temp import SignalRecord
+    from app.integrations.qlib.daily_rank_ic import FILENAME, daily_rank_ic
 
     settings = inp.preparation.settings
     data_dir = FUTURE_DATA_ROOT / 'qlib_cn' if settings.asset_type == 'future' else DATA_DIR
@@ -67,10 +73,28 @@ def main():
     emit("log", message=f"各区间末尾剔除 {settings.label_horizon_days + 1} 个信号交易日，避免使用区间外收盘价。")
     group_results = []
     sample_fingerprint = None
+    rolling = bool(inp.rank_ic_source and inp.rank_ic_source.window_number)
+    train_score_segment = 'train'
+    if rolling and settings.model != 'LinearModel':
+        dates = D.calendar(start_time=str(settings.train_start), end_time=str(settings.train_end), freq='day')
+        purge = settings.label_horizon_days + 1
+        inner_start = len(dates) - max(purge + 1, len(dates) // 5)
+        if inner_start <= purge:
+            raise RollingSampleShortage('训练期不足以划分内部早停区间')
+        segments['train'] = (str(settings.train_start), str(dates[inner_start - purge - 1].date()))
+        segments['valid'] = (str(dates[inner_start].date()), train_end)
+    predictions = {'train': {}, 'validation': {}}
+    shared_labels = {}
+    if inp.rank_ic_source and not inp.research_validation_only:
+        raise ValueError('逐日 Rank IC 需要验证期预测')
     instruments = settings.market
     if settings.instrument_limit:
-        instruments = D.list_instruments(D.instruments(settings.market), start_time=str(settings.train_start), end_time=str(data_end), freq="day", as_list=True)[:settings.instrument_limit]
-        if not instruments: raise ValueError("选定股票池没有可用标的")
+        pool_end = settings.train_end if rolling else data_end
+        instruments = D.list_instruments(D.instruments(settings.market), start_time=str(settings.train_start), end_time=str(pool_end), freq="day", as_list=True)[:settings.instrument_limit]
+        if not instruments:
+            if rolling:
+                raise RollingSampleShortage('本窗训练期的股票池没有可用标的')
+            raise ValueError("选定股票池没有可用标的")
         emit("log", message=f"限制使用 {len(instruments)} 个标的；作为固定列表，不会自动按指数成分历史变化。")
     for group, include_new in (("control", False), ("experiment", True)):
         emit("group", group=group, message="正在构建 Qlib 数据集")
@@ -81,9 +105,18 @@ def main():
         loader_expr = list(base_expr) + new_expr
         loader_names = list(base_names) + [f"NEW_{i+1}" for i in range(len(new_expr))]
         loader = QlibDataLoader(config={"feature":[loader_expr, loader_names], "label":[[label_expression(settings.label_horizon_days)],["LABEL0"]]})
-        processors = ([] if include_new else [ControlFeatureSelector(len(new_expr))]) + [RobustZScoreNorm(str(settings.train_start), train_end, fields_group="feature"), Fillna(fields_group="feature")]
+        processors = ([] if include_new else [ControlFeatureSelector(len(new_expr))]) + [RobustZScoreNorm(*segments["train"], fields_group="feature"), Fillna(fields_group="feature")]
         handler = DataHandlerLP(instruments=instruments, start_time=str(settings.train_start), end_time=str(data_end), data_loader=loader, infer_processors=processors, learn_processors=[DropnaLabel()])
         dataset = DatasetH(handler=handler, segments=segments)
+        if rolling and group == 'control':
+            import numpy as np
+            split_names = {'train': '训练期', 'test': '评分期'}
+            if settings.model != 'LinearModel':
+                split_names['valid'] = '训练期内部早停区间'
+            for segment, name in split_names.items():
+                labels = dataset.prepare(segment, col_set='label', data_key=DataHandlerLP.DK_R)
+                if not np.isfinite(labels.to_numpy()).any():
+                    raise RollingSampleShortage(f'{name}缺少有效的前瞻收益标签')
         with R.start(experiment_name=f"agent-{inp.run_id}-{inp.iteration_id}"):
             recorder = R.get_recorder()
             emit("group", group=group, message="数据集已构建，开始训练")
@@ -140,6 +173,18 @@ def main():
                 emit("log", group=group, message=f"MLP 训练完成，最佳步数 {best}")
             else:
                 raise ValueError(f"不支持的模型：{settings.model}")
+            SignalRecord(model, dataset, recorder).generate()
+            if inp.rank_ic_source:
+                # SignalRecord has already predicted validation for this exact fitted model.
+                validation_pred = recorder.load_object('pred.pkl').iloc[:, 0]
+                train_pred = model.predict(dataset, segment=train_score_segment)
+                predictions['train'][group] = train_pred
+                predictions['validation'][group] = validation_pred
+                if group == 'control':
+                    shared_labels = {
+                        'train': dataset.prepare(train_score_segment, col_set='label', data_key=DataHandlerLP.DK_R).iloc[:, 0],
+                        'validation': recorder.load_object('label.pkl').iloc[:, 0],
+                    }
             best_metrics = {}
             for split, history in evals.items():
                 if isinstance(history, dict):
@@ -157,7 +202,6 @@ def main():
                 validation_scores = model.predict(dataset, segment='valid').to_frame('score')
                 validation_labels = dataset.prepare('valid', col_set='label', data_key=DataHandlerLP.DK_R)
                 recorder.save_objects(**{'validation_pred.pkl': validation_scores, 'validation_label.pkl': validation_labels})
-            SignalRecord(model, dataset, recorder).generate()
             label_data = recorder.load_object('label.pkl').iloc[:, 0]
             fingerprint = label_fingerprint(label_data, settings.label_horizon_days)
             if sample_fingerprint is not None and sample_fingerprint != fingerprint:
@@ -165,10 +209,32 @@ def main():
             sample_fingerprint = fingerprint
             group_results.append({"group":group,"experiment_id":recorder.experiment_id,"recorder_id":recorder.id,"best_iteration":best,"best_metrics":best_metrics,"model_artifact":"model.pkl","dataset_config_artifact":"dataset_config.pkl","prediction_artifact":"pred.pkl","label_artifact":"label.pkl"})
             emit("group", group=group, message="训练完成" if settings.model == 'LinearModel' else f"训练完成，最佳{'步数' if settings.model == 'MLP' else '轮次'} {best}")
-    emit("result", groups=group_results, tracking_uri=tracking.as_uri(), segments=segments, sample_fingerprint=sample_fingerprint)
+    if inp.rank_ic_source:
+        rows = []
+        for split, start, end, cutoff in [('train', settings.train_start, settings.train_end, train_end),
+                                          ('validation', settings.valid_start, settings.valid_end, valid_end)]:
+            calendar = D.calendar(start_time=str(start), end_time=str(end), freq='day')
+            rows.extend(daily_rank_ic(split, calendar, cutoff, **predictions[split], label=shared_labels[split]))
+        source = {
+            **inp.rank_ic_source.model_dump(), 'experiment_run_id': inp.run_id, 'iteration_id': inp.iteration_id,
+            'recorders': {g['group']: {k: g[k] for k in ('experiment_id', 'recorder_id')} for g in group_results},
+        }
+        document = {'schema_version': 1, 'source': source, 'segments': segments,
+                    'label_expression': label_expression(settings.label_horizon_days), 'label_group': 'control',
+                    'minimum_valid_count': 2, 'rows': rows}
+        # Attach to this attempt's B recorder; a retried experiment gets a fresh recorder.
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / FILENAME
+            path.write_text(json.dumps(document, ensure_ascii=False, allow_nan=False), encoding='utf-8')
+            recorder.log_artifact(str(path))
+    emit("result", groups=group_results, tracking_uri=tracking.as_uri(), segments=segments,
+         sample_fingerprint=sample_fingerprint)
 
 if __name__ == "__main__":
     try: main()
+    except RollingSampleShortage as exc:
+        emit("error", reason="rolling_sample_shortage", message=str(exc))
+        sys.exit(1)
     except Exception as exc:
         emit("error", message=f"{type(exc).__name__}: {str(exc)[:600]}")
         sys.exit(1)

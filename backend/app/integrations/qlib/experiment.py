@@ -11,6 +11,7 @@ from app.services.worker_job import protect
 
 class ExperimentError(Exception): pass
 class ExperimentCancelled(Exception): pass
+class RollingSampleShortage(ExperimentError): pass
 
 class QlibExperimentBackend:
     def __init__(self, events, *, capture_validation=False):
@@ -59,13 +60,15 @@ class QlibExperimentBackend:
                     continue
                 kind = item.get("kind")
                 if kind == "result": result = item
-                elif kind == "error": failure = item.get("message", "训练失败")
+                elif kind == "error":
+                    error_type = RollingSampleShortage if item.get("reason") == "rolling_sample_shortage" else ExperimentError
+                    failure = error_type(item.get("message", "训练失败"))
                 elif kind == "progress": self.events.emit(context.run_id, "TRAINING_PROGRESS", "训练中", module_name="experiment", stage="experiment", payload={k:item[k] for k in ("group", "current", "total", "metrics")})
                 elif kind in ("log", "group"):
                     self.events.emit(context.run_id, "TRAINING_LOG", item.get("message", ""), module_name="experiment", stage="experiment", payload={"group":item.get("group")})
             code = await process.wait()
             if context.run_id in self.cancelled: raise ExperimentCancelled("训练已停止")
-            if code or not result: raise ExperimentError(failure or "训练进程异常退出")
+            if code or not result: raise failure or ExperimentError("训练进程异常退出")
             groups = result["groups"]
             ref = lambda group, kind, artifact: ArtifactReference(uri=f"qlib://{group['experiment_id']}/{group['recorder_id']}/{artifact}", kind=kind, availability="existing")
             primary = groups[-1]
