@@ -1,7 +1,7 @@
 import {lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent} from 'react';
 import {Button, ConfigProvider, Dropdown, Input, Modal, Radio, type GetRef} from 'antd';
 import zhCN from 'antd/locale/zh_CN';
-import {ArrowUpOutlined, AuditOutlined, BorderOutlined, EllipsisOutlined, FolderOpenOutlined, FundProjectionScreenOutlined, SlidersOutlined, InboxOutlined, LoadingOutlined, PlayCircleOutlined} from '@ant-design/icons';
+import {ArrowUpOutlined, AuditOutlined, BorderOutlined, EllipsisOutlined, FolderOpenOutlined, FundProjectionScreenOutlined, SlidersOutlined, InboxOutlined, LoadingOutlined} from '@ant-design/icons';
 import NewResearch from './NewResearch';
 import ResearchSidebar from './ResearchSidebar';
 import {workbenchTheme} from './theme';
@@ -381,8 +381,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
       <div className="v2-workspace-controls">
         {!demo && !readOnly && <Button size="small" icon={<SlidersOutlined aria-hidden="true" />} aria-label="实验审批策略"
           onClick={() => setPolicyOpen(true)}>{automatic ? '自主执行' : '逐项审批'}</Button>}
-        {demo ? <Button size="small" onClick={() => exitDemo(demo.source_id)}>退出演示</Button> :
-          <Button size="small" className="demo-entry" icon={<PlayCircleOutlined aria-hidden="true" />} onClick={() => onDemo()}>运行演示</Button>}
+        {demo && <Button size="small" onClick={() => exitDemo(demo.source_id)}>退出演示</Button>}
         {hasPending && <Button size="small" type="primary" className="v2-approval-trigger" icon={<AuditOutlined aria-hidden="true" />}
           aria-haspopup="dialog" aria-label={`待审批 ${proposals.length}`} onClick={() => {
             if (demo?.example_id) playback.pause(true);
