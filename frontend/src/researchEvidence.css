@@ -1,0 +1,16 @@
+.research-evidence { color: inherit; min-width: 0; margin-block: 12px 20px; }
+.research-evidence h3 { margin: 0 0 8px; font-size: 16px; }
+.research-evidence p { margin-block: 8px; overflow-wrap: anywhere; }
+.research-evidence details { margin-block: 8px; }
+.research-evidence summary { cursor: pointer; }
+.research-evidence select { max-width: 100%; padding: 4px; }
+.evidence-scroll { overflow-x: auto; margin-block: 12px; }
+.evidence-scroll table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.evidence-scroll caption { text-align: left; padding-bottom: 8px; font-weight: 600; }
+.evidence-scroll th, .evidence-scroll td { padding: 8px; text-align: start; vertical-align: top; border-bottom: 1px solid var(--line,#ddd); }
+.evidence-scroll thead th { white-space: nowrap; background: var(--panel,#fafafa); }
+.evidence-scroll small { display: block; max-width: 28ch; overflow-wrap: anywhere; margin-top: 4px; }
+.evidence-scroll pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 42ch; }
+
+.research-flow-shell { grid-area: flow; min-width: 0; }
+.research-flow-shell > button { margin: 4px var(--workspace-pad) 8px; }

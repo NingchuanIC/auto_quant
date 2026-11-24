@@ -6,6 +6,8 @@ import {Reflection} from './Reflection';
 import {SaveIterationFactors} from './SaveIterationFactors';
 import {researchApi, type Execution, type Proposal, type ResearchArtifact, type ResearchNode, type ResearchState} from './researchApi';
 
+import {EvidenceReport} from './ResearchEvidence';
+import {evaluationRecord} from './evaluationEvidence';
 import type {Report} from './AnalysisReport';
 
 const AnalysisReport = lazy(() => import('./AnalysisReport'));
@@ -37,6 +39,7 @@ export default function RegisteredStageView({stage, state, node, execution, prop
   const settings = values?.settings ?? values?.preparation?.settings;
   const iteration = Number(result?.metadata.iteration ?? proposal?.preflight.iteration ?? 1);
   const lineage = result?.metadata.stage_lineage as Record<string, string> | undefined;
+  const sourceEvaluation = stage === 'report' ? state.artifacts.find(a => a.id === (lineage?.evaluation ?? result?.content.evaluation_id)) : undefined;
   const details: Record<string, Detail> = {};
   if (result) details[stage] = moduleDetail(result);
   for (const [name, ref] of Object.entries(lineage ?? {})) {
@@ -83,10 +86,12 @@ export default function RegisteredStageView({stage, state, node, execution, prop
       return <>{logError && <p role="alert">{logError}</p>}<Experiment run={run} events={events} onStop={onStop} /></>;
     case 'evaluation':
       return <Suspense fallback={<p>正在加载评估页面…</p>}>
+        {result && <EvidenceReport record={evaluationRecord(state, result)} />}
         <Evaluation run={run} running={node.status === 'running'} loadSeries={loadSeries} />
       </Suspense>;
     case 'report':
       return result ? <Suspense fallback={<p>正在加载分析报告…</p>}>
+        {sourceEvaluation && <EvidenceReport record={evaluationRecord(state, sourceEvaluation)} />}
         <AnalysisReport report={result.content as Report} />
       </Suspense> : null;
     case 'reflection':

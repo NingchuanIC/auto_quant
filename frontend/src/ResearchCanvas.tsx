@@ -4,6 +4,7 @@ import {FileTextOutlined} from '@ant-design/icons';
 import {researchApi, type Execution, type Proposal, type ResearchArtifact, type ResearchEvent, type ResearchNode,
   type ResearchState} from './researchApi';
 import RegisteredStageView, {stageTitles, type RegisteredStage} from './RegisteredStageView';
+import {ResearchComparison} from './ResearchEvidence';
 import WorkflowDemoArtifact from './WorkflowDemoArtifact';
 import {canRetryExecution, recoveryFor, RecoveryNotice} from './ResearchRecovery';
 import './researchNote.css';
@@ -372,6 +373,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
   const executing = node?.status === 'queued' || node?.status === 'running';
   const retryable = execution && canRetryExecution(execution);
   return <>
+    <div className="research-flow-shell">
     <FlowNavigation steps={steps} selectedStep={step} round={round} choose={key => inspect({step: key, round})}>
       {(rounds.length > 1 || others.length > 0 || attempts.length > 1) && <div className="v2-flow-options">
         {rounds.length > 1 && <label>研究轮次<select aria-label="研究轮次" value={round ?? ''}
@@ -394,6 +396,8 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
         </select></label>}
       </div>}
     </FlowNavigation>
+      <ResearchComparison key={session.id} state={state} onInspect={selectNode} />
+    </div>
     {children}
     <section className="v2-canvas" aria-label="流程内容" ref={contentPane}><div className="v2-reading-column">
     {node && execution ? <section className="v2-node-detail">
