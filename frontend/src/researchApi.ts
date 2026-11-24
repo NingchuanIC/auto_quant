@@ -8,10 +8,12 @@ export type WorkflowDemo = {
   completed_stages: number; stage: string; phase: 'origin' | 'pending' | 'running' | 'completed'; finished: boolean;
   source_brief?: string | null; example_brief?: string; example_id?: ResearchExampleId;
 };
+export type ActivityStatus = 'planning' | 'pending_review' | 'queued' | 'running' | 'blocked' | 'idle' | 'archived';
 export type ResearchSession = {
+  activity_status?: ActivityStatus; latest_stage_title?: string | null;
   id: string; title: string | null; market: AssetType; status: 'active' | 'archived';
   brief: string | null; active_turn: string | null; updated_at: string; holdout_start: string | null;
-  approval_mode?: ApprovalMode; maximum_iterations?: number | null;
+  approval_mode?: ApprovalMode; maximum_iterations?: number | null; research_preferences?: string;
   workflow_demo?: WorkflowDemo | null;
   plan: {summary: string; next_question: string; open_questions: string[]} | null;
 };
@@ -26,7 +28,7 @@ export type Proposal = {
 export type ResearchNode = {
   id: string; title: string; status: string; capability_id: string; execution_id: string; proposal_id: string;
   input_artifact_ids: string[]; output_artifact_ids: string[]; parent_node_ids: string[];
-  updated_at: string; branch_ended?: boolean;
+  updated_at: string; created_at?: string; branch_ended?: boolean;
   iteration?: number | null;
 };
 export type ResearchArtifact = {
@@ -87,15 +89,17 @@ export const researchApi = {
     request<WorkflowDemo>(`/api/research/workflow-demo/${encodeURIComponent(id)}/advance`, 'POST', {expected_step: expectedStep}),
   list: () => request<ResearchSession[]>(root),
   deleteSession: (id: string) => request<void>(sessionUrl(id), 'DELETE'),
-  modelAccess: () => request<{server_key_configured: boolean}>(`${root}/model-access`),
+  modelAccess: () => request<{server_key_configured: boolean; trial_mode?: boolean; compute_slots?: number}>(`${root}/model-access`),
   create: (hypothesis: string, market: AssetType, deepseek_api_key: string, approval_mode: ApprovalMode,
-    maximum_iterations?: number, request_id?: string) =>
-    request<ResearchSession>(root, 'POST', {hypothesis, market, request_id, approval_mode, maximum_iterations,
+    maximum_iterations?: number, request_id?: string, research_preferences?: string) =>
+    request<ResearchSession>(root, 'POST', {hypothesis, market, request_id, approval_mode, maximum_iterations, research_preferences,
       deepseek_api_key: deepseek_api_key || undefined}),
   snapshot: async (id: string): Promise<ResearchState> => {
     const {evidence, evidences, ...snapshot} = await request<ResearchSnapshotResponse>(sessionUrl(id));
     return {...snapshot, evidence: evidence ?? evidences ?? []};
   },
+  updatePolicy: (id: string, approval_mode: ApprovalMode, maximum_iterations?: number) =>
+    request<ResearchSession>(`${sessionUrl(id)}/policy`, 'PATCH', {approval_mode, maximum_iterations}),
   status: (id: string, status: ResearchSession['status']) => request(`${sessionUrl(id)}/status/${status}`, 'POST'),
   message: (id: string, message: string, deepseek_api_key: string, request_id: string) =>
     request(`${sessionUrl(id)}/messages`, 'POST', {request_id,

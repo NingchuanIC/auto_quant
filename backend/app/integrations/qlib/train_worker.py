@@ -11,6 +11,7 @@ def emit(kind, **payload):
 def main():
     from app.integrations.qlib.labels import label_expression, last_signal_day, label_fingerprint
     data = json.loads(sys.stdin.readline())
+    capture_validation = data.pop("capture_validation", False)
     # Qlib 0.9.7 uses MLflow's local file recorder; newer MLflow requires opt-in.
     os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     from app.contracts.research import ExperimentInput
@@ -123,7 +124,7 @@ def main():
                 model = create_tabular_model(settings, len(names))
                 model.fit(dataset)
                 best = 0
-                if inp.research_validation_only:
+                if inp.research_validation_only or capture_validation:
                     for split in ('train', 'valid'):
                         prediction = model.predict(dataset, segment=split)
                         labels = dataset.prepare(split, col_set='label', data_key=DataHandlerLP.DK_R).iloc[:, 0]
@@ -152,6 +153,10 @@ def main():
                 elif isinstance(history, float) and math.isfinite(history):
                     best_metrics[f"{split}_mse"] = history
             R.save_objects(**{"model.pkl":model, "dataset_config.pkl":{"segments":segments,"features":expr,"feature_names":names,"settings":settings.model_dump(mode="json"),"label_expression":label_expression(settings.label_horizon_days)}})
+            if capture_validation:
+                validation_scores = model.predict(dataset, segment='valid').to_frame('score')
+                validation_labels = dataset.prepare('valid', col_set='label', data_key=DataHandlerLP.DK_R)
+                recorder.save_objects(**{'validation_pred.pkl': validation_scores, 'validation_label.pkl': validation_labels})
             SignalRecord(model, dataset, recorder).generate()
             label_data = recorder.load_object('label.pkl').iloc[:, 0]
             fingerprint = label_fingerprint(label_data, settings.label_horizon_days)

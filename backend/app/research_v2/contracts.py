@@ -16,14 +16,34 @@ Reference = Annotated[str, StringConstraints(min_length=1, max_length=100)]
 RequestID = Annotated[str, StringConstraints(min_length=8, max_length=100)]
 
 
-class CreateSession(Contract):
+class ResearchPolicy(Contract):
+    approval_mode: ApprovalMode
+    maximum_iterations: int | None = Field(default=None, ge=1, le=100)
+
+    @model_validator(mode='after')
+    def validate_budget(self):
+        if self.approval_mode == 'manual' and self.maximum_iterations is not None:
+            raise ValueError('最大迭代轮次仅用于自动审批')
+        return self
+
+
+class CreateSession(ResearchPolicy):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
     hypothesis: str | None = Field(default=None, min_length=1, max_length=4000)
+    research_preferences: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ''
     market: Market = 'stock'
     deepseek_api_key: SecretStr | None = Field(default=None, max_length=512)
     request_id: UUID | None = None
-    approval_mode: ApprovalMode = 'manual'
-    maximum_iterations: int | None = Field(default=None, ge=1, le=100)
+    approval_mode: ApprovalMode = 'auto'
+
+    @model_validator(mode='before')
+    @classmethod
+    def default_policy(cls, data):
+        if isinstance(data, dict) and 'approval_mode' not in data:
+            if data.get('title') is not None:
+                return {'approval_mode': 'manual', **data}
+            return {'maximum_iterations': 3, **data}
+        return data
 
     @model_validator(mode='after')
     def initial_input(self):
@@ -31,10 +51,6 @@ class CreateSession(Contract):
             raise ValueError('请提供首条研究假设，或通过兼容接口提供名称')
         if self.hypothesis is not None and not self.hypothesis.strip():
             raise ValueError('首条研究假设不能为空')
-        if self.approval_mode == 'auto' and self.maximum_iterations is None:
-            raise ValueError('自动审批需要设置最大迭代轮次')
-        if self.approval_mode == 'manual' and self.maximum_iterations is not None:
-            raise ValueError('最大迭代轮次仅用于自动审批')
         return self
 
 
@@ -71,7 +87,7 @@ class ProposalDraft(ProposalDetails):
 
 class StageProposalDraft(ProposalDetails):
     capability_id: Literal['stage.hypothesis', 'stage.preparation', 'stage.experiment', 'stage.evaluation',
-                           'stage.report', 'stage.reflection', 'stage.iteration']
+                           'stage.diagnostic', 'stage.report', 'stage.reflection', 'stage.iteration']
 
 
 class StageDecision(Contract):

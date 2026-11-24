@@ -4,7 +4,7 @@ import {api,type CurvePoint,type Run} from './api';
 import {curveStyle} from './theme';
 
 type Group={group:string;metrics:Record<string,number|null>};
-type Result={groups:Group[];warnings:string[];metadata:{benchmark:string;method:string}};
+type Result={groups:Group[];warnings:string[];metadata:{benchmark:string;method:string;test_start?:string;test_end?:string;market?:string;label?:string}};
 const metrics:[string,string,boolean][]=[['cumulative_return','累计收益',true],['annualized_return','年化收益',true],['max_drawdown','最大回撤',true],['risk_adjusted_return','收益风险比',false],['excess_information_ratio','超额信息比率',false],['ic','IC',false],['icir','ICIR',false],['rank_ic','Rank IC',false],['rank_icir','Rank ICIR',false],['average_turnover','平均换手率',true],['total_cost','累计成本（算术和）',true],['days','回测交易日',false]];
 const fmt=(v:unknown,pct=false)=> typeof v==='number' && Number.isFinite(v) ? pct?`${(v*100).toFixed(2)}%`:v.toFixed(3) : '—';
 type Row={date:string;control?:CurvePoint;experiment?:CurvePoint};
@@ -30,5 +30,34 @@ export function Evaluation({run,running,loadSeries=api.series}:{run:Run;running:
      </ResponsiveContainer>
    </div></div>;
  }
- return <div className="evaluation-page"><div className="factor-heading"><div><h2>{run.asset_type === 'future' ? '期货研究性收益模拟' : '回测表现'}</h2><p>实验组与对照组 · 测试区间 · 基准 {result.metadata.benchmark}</p></div></div><div className="evaluation-groups">{result.groups.map(g=><article className="evaluation-card" key={g.group}><span className="group-badge">{g.group==='experiment'?'实验组':'对照组'}</span><div className="metric-grid">{metrics.map(([key,label,pct])=><div key={key}><span>{label}</span><strong>{fmt(g.metrics[key],pct)}</strong></div>)}</div></article>)}</div>{error&&<p className="error">{error}</p>}{rows.length>0&&<div className="charts">{chart(run.asset_type === 'future' ? '累计模拟收益（未计成本）' : '累计收益（扣交易成本）','cumulative_return',run.asset_type !== 'future')}{run.asset_type !== 'future' && chart('累计相对基准收益','relative_return')}{chart('回撤','drawdown')}{chart(run.asset_type === 'future' ? '每日模拟收益（未计成本）' : '每日收益（扣交易成本）','daily_return')}</div>}<div className="evaluation-note"><p>{result.metadata.method}</p>{result.warnings.map(x=><p key={x}>{x}</p>)}{run.asset_type !== 'future' && <p>收益风险比为 Qlib 的复利模式收益与波动之比，未扣除无风险利率；超额信息比率按 Qlib 算术超额收益计算。相对基准曲线为两条累计收益曲线之差。</p>}</div></div>;
+ const control = result.groups.find(item => item.group === 'control')?.metrics;
+ const experiment = result.groups.find(item => item.group === 'experiment')?.metrics;
+ const {metadata} = result;
+ return <div className="evaluation-page">
+   <div className="factor-heading"><div>
+     <h2>{run.asset_type === 'future' ? '期货研究性收益模拟' : '回测表现'}</h2>
+     <p>{[metadata.test_start && metadata.test_end && `测试区间 ${metadata.test_start} 至 ${metadata.test_end}`,
+       metadata.market, metadata.benchmark && `基准 ${metadata.benchmark}`].filter(Boolean).join(' · ')}</p>
+     {metadata.label && <p>{metadata.label}</p>}
+   </div></div>
+   <div className="lab-evaluation-table"><table aria-label="实验组与对照组指标对比">
+     <thead><tr><th scope="col">指标</th><th scope="col">对照组</th><th scope="col">实验组</th><th scope="col">实验 − 对照</th></tr></thead>
+     <tbody>{metrics.map(([key, label, pct]) => {
+       const before = control?.[key], after = experiment?.[key];
+       const delta = typeof before === 'number' && Number.isFinite(before) && typeof after === 'number' && Number.isFinite(after) ? after - before : null;
+       const formatValue = (value: number | null | undefined) => key === 'days' && typeof value === 'number' ? String(value) : fmt(value, pct);
+       return <tr key={key}><th scope="row">{label}</th><td>{formatValue(before)}</td><td>{formatValue(after)}</td>
+         <td>{delta === null ? '—' : `${delta > 0 ? '+' : ''}${pct ? (delta * 100).toFixed(2) + ' 个百分点' : formatValue(delta)}`}</td></tr>;
+     })}</tbody>
+   </table></div>
+   {error && <p className="error">{error}</p>}
+   {rows.length > 0 && <div className="charts">
+     {chart(run.asset_type === 'future' ? '累计模拟收益（未计成本）' : '累计收益（扣交易成本）','cumulative_return',run.asset_type !== 'future')}
+     {run.asset_type !== 'future' && chart('累计相对基准收益','relative_return')}
+     {chart('回撤','drawdown')}{chart(run.asset_type === 'future' ? '每日模拟收益（未计成本）' : '每日收益（扣交易成本）','daily_return')}
+   </div>}
+   <div className="evaluation-note"><p>{metadata.method}</p>{result.warnings.map(x => <p key={x}>{x}</p>)}
+     {run.asset_type !== 'future' && <p>收益风险比使用 Qlib 复利模式，超额信息比率按算术超额收益计算。相对基准曲线显示两条累计收益曲线之差。</p>}
+   </div>
+ </div>;
 }

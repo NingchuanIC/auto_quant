@@ -59,7 +59,8 @@ class Records:
     def was_deleted(self):
         return self.conn.execute('SELECT 1 FROM deleted_sessions WHERE id=?', (self.session_id,)).fetchone() is not None
 
-    def create_session(self, title, market, brief=None, *, approval_mode='manual', maximum_iterations=None):
+    def create_session(self, title, market, brief=None, *, approval_mode='manual', maximum_iterations=None,
+                       research_preferences=''):
         if self.was_deleted():
             raise ResearchError('SESSION_DELETED', '这项研究已删除，请使用新的请求开始研究。', 410)
         timestamp = now()
@@ -68,6 +69,7 @@ class Records:
             'brief': brief, 'plan': None, 'holdout_start': None, 'holdout_used': False,
             'active_turn': None, 'summary': None, 'created_at': timestamp, 'updated_at': timestamp,
             'approval_mode': approval_mode, 'maximum_iterations': maximum_iterations,
+            'research_preferences': research_preferences,
         })
         self.event('session.created')
         return self.session()
@@ -144,6 +146,43 @@ class SessionStore:
             return [json.loads(row[0]) for row in records.conn.execute(
                 "SELECT body FROM records WHERE kind='session' ORDER BY json_extract(body,'$.updated_at') DESC"
             )]
+
+    def experiment_register(self):
+        # Read small status fields in a single snapshot, without loading experiment artifacts.
+        with self.transaction(write=False) as records:
+            rows = records.conn.execute("""
+                SELECT s.body,
+                    (SELECT json_object('status', json_extract(n.body, '$.status'), 'title', json_extract(n.body, '$.title'))
+                     FROM records n WHERE n.session_id=s.id AND n.kind='node'
+                     ORDER BY json_extract(n.body, '$.status') IN ('running','queued') DESC, n.rowid DESC LIMIT 1),
+                    (SELECT json_extract(p.body, '$.title') FROM records p WHERE p.session_id=s.id AND p.kind='proposal'
+                     AND json_extract(p.body, '$.status')='pending' ORDER BY p.rowid DESC LIMIT 1),
+                    (SELECT json_extract(t.body, '$.status') FROM records t WHERE t.session_id=s.id AND t.kind='turn'
+                     ORDER BY t.rowid DESC LIMIT 1)
+                FROM records s WHERE s.kind='session' ORDER BY json_extract(s.body, '$.updated_at') DESC
+            """)
+            sessions = []
+            for body, node, pending, last_turn in rows:
+                session = json.loads(body)
+                if session.get('workflow_demo') and not session['workflow_demo'].get('example_id'):
+                    continue
+                node = json.loads(node) if node else {}
+                status = node.get('status')
+                title = node.get('title')
+                if session['status'] == 'archived':
+                    status = 'archived'
+                elif status in ('running', 'queued'):
+                    pass
+                elif pending:
+                    status, title = 'pending_review', pending
+                elif session.get('active_turn'):
+                    status = 'planning'
+                elif status in ('failed', 'canceled') or last_turn == 'failed':
+                    status = 'blocked'
+                else:
+                    status = 'idle'
+                sessions.append({**session, 'activity_status': status, 'latest_stage_title': title})
+            return sessions
 
     def snapshot(self, session_id):
         with self.transaction(session_id, write=False) as records:

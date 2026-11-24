@@ -30,20 +30,16 @@ test('a retry stays current while another attempt, stage or round is inspected',
   render(canvas({...base, nodes}));
   const nav = screen.getByRole('navigation', {name: '流程节点'});
   const stage = (name: RegExp) => within(nav).getByRole('button', {name});
-  expect(stage(/^研究假设/).getAttribute('aria-current')).toBe('step');
-  expect(stage(/^研究假设/).getAttribute('data-status')).toBe('running');
-  const attempts = within(nav).getByRole('combobox', {name: '阶段记录'});
-  const first = within(attempts).getByRole('option', {name: /attempt-1/}) as HTMLOptionElement;
-  fireEvent.change(attempts, {target: {value: first.value}});
-  expect(stage(/^研究假设/).getAttribute('data-status')).toBe('running');
+  const retry = stage(/^研究假设.*attempt-2/);
+  expect(retry.getAttribute('aria-current')).toBe('step');
+  expect(retry.getAttribute('data-status')).toBe('running');
+  fireEvent.click(stage(/^研究假设.*attempt-1/));
+  expect(retry.getAttribute('aria-current')).toBe('step');
   expect(screen.getByRole('region', {name: '流程内容'}).querySelector('.v2-node-heading .v2-status')?.textContent).toBe('失败');
-  fireEvent.click(stage(/^分析报告/));
-  expect(stage(/^分析报告/).getAttribute('aria-pressed')).toBe('true');
-  expect(stage(/^研究假设/).getAttribute('aria-current')).toBe('step');
+  expect(within(nav).queryByRole('button', {name: /^分析报告/})).toBeNull();
   fireEvent.change(within(nav).getByRole('combobox', {name: '研究轮次'}), {target: {value: '1'}});
   expect(nav.querySelector('[aria-current="step"]')).toBeNull();
   expect(stage(/^研究假设/).getAttribute('data-status')).toBe('completed');
-  expect(stage(/^分析报告/).getAttribute('data-status')).toBe('upcoming');
   expect(stage(/^迭代交接/).getAttribute('data-status')).toBe('completed');
 });
 
@@ -55,11 +51,30 @@ test('a pending proposal marks just its own stage and an archived study has no l
   const view = render(canvas({...base, proposals: [pending]}));
   const nav = screen.getByRole('navigation', {name: '流程节点'});
   expect(within(nav).getByRole('button', {name: /^实验准备.*待审批/}).getAttribute('aria-current')).toBe('step');
-  expect(within(nav).getByRole('button', {name: /^研究假设/}).getAttribute('data-status')).toBe('upcoming');
+  expect(within(nav).queryByRole('button', {name: /^研究假设/})).toBeNull();
   const nodes = [node('failure', 'hypothesis', 1, 'failed')];
   view.rerender(canvas({...base, nodes}));
   expect(within(nav).getByRole('button', {name: /^研究假设.*失败/}).getAttribute('aria-current')).toBe('step');
   view.rerender(canvas({...base, session: {...base.session, status: 'archived'}, nodes}));
   expect(nav.querySelector('[aria-current="step"]')).toBeNull();
   expect(within(nav).getByRole('button', {name: /^研究假设/}).getAttribute('data-status')).toBe('failed');
+});
+
+test('an optional diagnostic is selectable and its metrics retain the linked evidence and validation window', () => {
+  const diagnostic = {...node('validation-gap', 'diagnostic', 1, 'completed'), title: '检查两组的拟合差距', output_artifact_ids: ['d1']};
+  const output = {method: 'fit_gap', experiment_id: 'train1', window: {start: '2024-01-01', end: '2024-03-31'},
+    metrics: [{name: '验证损失 − 训练损失', group: 'experiment', value: 0.00123}], limitations: ['只覆盖验证区间']};
+  render(canvas({...base, nodes: [diagnostic], executions: [{id: diagnostic.execution_id, node_id: diagnostic.id,
+    status: 'completed', error: null, progress: null}], artifacts: [{id: 'd1', node_id: diagnostic.id, version: 1,
+    schema_version: 1, type: 'StageDiagnostic', metadata: {iteration: 1}, content: output, evidence_ids: ['e-local']}],
+    evidence: [{id: 'e-local', artifact_id: 'd1', kind: 'StageDiagnostic', observations: output},
+      {id: 'e-other', artifact_id: 'another', kind: 'StageExperiment', observations: {}}]}));
+  const path = screen.getByRole('navigation', {name: '流程节点'});
+  expect(within(path).getByRole('button', {name: /检查两组的拟合差距/})).toBeTruthy();
+  expect(within(path).queryByRole('button', {name: /分析报告/})).toBeNull();
+  expect(screen.getByRole('cell', {name: '0.00123'})).toBeTruthy();
+  expect(screen.getByText('验证区间 2024-01-01 至 2024-03-31')).toBeTruthy();
+  const receipt = screen.getByRole('region', {name: '阶段审计'});
+  expect(receipt.textContent).toContain('e-local');
+  expect(receipt.textContent).not.toContain('e-other');
 });

@@ -149,3 +149,37 @@ def test_reflection_validates_future_fields_with_market_context():
     assert FactorPrompt.model_validate(payload, context={'asset_type': 'future'}).required_fields == ['$oi']
     with pytest.raises(ValidationError):
         FactorPrompt.model_validate(payload, context={'asset_type': 'stock'})
+
+
+@pytest.mark.asyncio
+async def test_registered_next_hypothesis_uses_validation_evidence_and_excludes_holdout_values():
+    from app.integrations.qlib.contracts import FactorSpecification
+    factor = FactorSpecification(factor_id='momentum', factor_name='十日动量', description='动量', hypothesis='趋势持续',
+                                 qlib_expression='$close / Ref($close, 10) - 1', required_fields=['$close'],
+                                 lookback_window=10, implementation_type='QLIB_EXPRESSION')
+    inputs = []
+
+    class Provider:
+        async def generate(self, request):
+            inputs.append(request.user_prompt)
+            assert 'validated-fit-gap' in request.user_prompt
+            if len(inputs) == 1:
+                assert '0.234567' in request.user_prompt
+                result = {'hypothesis_assessment': '测试期观察 0.234567，验证诊断有待进一步检验。'}
+            else:
+                assert '0.234567' not in request.user_prompt
+                result = {'original_factor_id': 'momentum', 'factor_prompt': {
+                    'factor_name': '五日均价偏离', 'description': '与历史均价的偏离',
+                    'qlib_expression': '$close / Mean($close, 5) - 1', 'required_fields': ['$close'], 'lookback_window': 5,
+                }, 'rationale': '验证集诊断触发独立的平滑变体实验。'}
+            return LLMResponse(request_id=request.request_id, model='test', response=result)
+
+    evaluation = EvaluationOutput(signal_analysis_results={}, portfolio_analysis_results={}, benchmark_comparison={},
+                                  evaluation_artifacts=[], metadata={}, warnings=[], evaluation_status='COMPLETED',
+                                  groups=[{'group': 'experiment', 'metrics': {'rank_ic': 0.234567}}])
+    result = await LLMReflection(LLMGateway(Provider(), InMemoryEventBus()), isolate_holdout=True).execute(
+        ReflectionInput(evaluation=evaluation, factors=[factor], experiment_history=[{'artifact_id': 'validated-fit-gap'}]),
+        ExecutionContext(run_id='research', iteration_id='iteration-1', correlation_id='test'))
+    proposed, = result.next_factor_specifications
+    assert proposed.qlib_expression == '$close / Mean($close, 5) - 1'
+    assert proposed.lookback_window == 5

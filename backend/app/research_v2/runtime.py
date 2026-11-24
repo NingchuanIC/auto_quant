@@ -24,12 +24,13 @@ logger = logging.getLogger(__name__)
 STAGE_NAMES = {
     'stage.hypothesis': '研究假设', 'stage.preparation': '实验准备', 'stage.experiment': '实验执行',
     'stage.evaluation': '结果评估', 'stage.report': '分析报告', 'stage.reflection': '研究反思',
-    'stage.iteration': '迭代交接',
+    'stage.iteration': '迭代交接', 'stage.diagnostic': '验证集诊断',
 }
 
 CODE_FILES = (
     Path(__file__), Path(__file__).with_name('capabilities.py'), Path(__file__).with_name('analysis_worker.py'),
     Path(__file__).with_name('registered_stages.py'), Path(__file__).with_name('report.py'),
+    Path(__file__).with_name('diagnostics.py'),
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'train_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'evaluation_worker.py',
     Path(__file__).parents[1] / 'integrations' / 'qlib' / 'preparation.py',
@@ -88,7 +89,7 @@ class ResearchRuntime:
         from .agent import run_agent
 
         self.store, self.library = store, library
-        self.queue = queue if queue is not None else ComputeQueue()
+        self.queue = queue if queue is not None else ComputeQueue(int(os.environ.get('QUANT_COMPUTE_SLOTS', '1')))
         self.registry = registry if registry is not None else registered_stage_registry()
         self.agent = agent if agent is not None else run_agent
         self.provider_agent = run_agent
@@ -143,13 +144,31 @@ class ResearchRuntime:
             raise ResearchError('MISSING_MODEL_KEY', '请先配置 DeepSeek API Key，再开始研究。', 428, retryable=True)
         return key
 
+    @staticmethod
+    def _policy(body):
+        limit = body.maximum_iterations
+        if os.environ.get('QUANT_TRIAL_MODE') == '1' and body.approval_mode == 'auto':
+            if limit is None:
+                limit = 5
+            elif limit > 5:
+                raise ResearchError('RESOURCE_LIMIT', '试用版自动审批最多进行 5 轮迭代')
+        return {'approval_mode': body.approval_mode, 'maximum_iterations': limit}
+
+    def set_policy(self, session_id, body):
+        policy = self._policy(body)
+        with self.store.transaction(session_id) as records:
+            session = self._active(records)
+            previous = {key: session.get(key) for key in policy}
+            if previous != policy:
+                records.update_session(initial_policy=session.get('initial_policy', previous), **policy)
+                records.event('session.updated', {**policy, 'previous_policy': previous})
+            return records.session()
+
     def create_session(self, body):
         key = self.require_model_key(body.deepseek_api_key)
-        policy = {'approval_mode': body.approval_mode, 'maximum_iterations': body.maximum_iterations}
-        if os.environ.get('QUANT_TRIAL_MODE') == '1' and (body.maximum_iterations or 0) > 5:
-            raise ResearchError('RESOURCE_LIMIT', '试用版自动审批最多进行 5 轮迭代')
+        policy = self._policy(body)
         if body.hypothesis is None:
-            return self.store.create(body.title, body.market, **policy)
+            return self.store.create(body.title, body.market, research_preferences=body.research_preferences, **policy)
         session_id = str(body.request_id) if body.request_id else identifier()
         with self.store.transaction(session_id) as records:
             try:
@@ -158,12 +177,12 @@ class ResearchRuntime:
                 if error.code != 'NOT_FOUND':
                     raise
             else:
+                original_policy = existing.get('initial_policy') or {key: existing.get(key) for key in policy}
                 if (existing['brief'] != body.hypothesis or existing['market'] != body.market
-                        or existing.get('approval_mode', 'manual') != body.approval_mode
-                        or existing.get('maximum_iterations') != body.maximum_iterations):
+                        or existing.get('research_preferences', '') != body.research_preferences or original_policy != policy):
                     raise ResearchError('DUPLICATE_REQUEST', '同一请求 ID 对应不同的研究内容或审批设置', 409)
                 return existing
-            records.create_session(None, body.market, body.hypothesis, **policy)
+            records.create_session(None, body.market, body.hypothesis, research_preferences=body.research_preferences, **policy)
             turn = self._start_turn(records, identifier(), body.hypothesis, 'user')
             session = records.session()
         self.remember_key(session_id, key)
@@ -186,6 +205,8 @@ class ResearchRuntime:
         parents = [records.get('node', key) for key in parent_ids]
         if any(parent['status'] in ('queued', 'running') for parent in parents):
             raise ResearchError('INCOMPATIBLE_ARTIFACT', '依赖节点尚未完成')
+        if draft.capability_id.startswith('stage.') and any(parent['status'] != 'completed' for parent in parents):
+            raise ResearchError('INCOMPATIBLE_ARTIFACT', '前置阶段未成功完成，须先修订或重试。')
         if any(parent.get('branch_ended') for parent in parents):
             raise ResearchError('BRANCH_ENDED', '所选分支已终止')
         if any(a['market'] != session['market'] or a['quality'] != 'verified' for a in artifacts):
@@ -200,6 +221,8 @@ class ResearchRuntime:
                     question = frozen['stage_input']['context'].get('user_input')
                 else:
                     question = {'original_question': session['brief']}
+                    if session.get('research_preferences'):
+                        question['research_preferences'] = session['research_preferences']
                     row = records.conn.execute(
                         "SELECT json_extract(body,'$.content') FROM records WHERE session_id=? "
                         "AND kind='message' AND json_extract(body,'$.role')='user' ORDER BY rowid DESC LIMIT 1",
@@ -234,6 +257,9 @@ class ResearchRuntime:
                     'parent_node_ids': [parent['id'] for parent in action.parents],
                     'expected_outputs': [capability.artifact_type],
                     'resources': capability.describe()['resources']}
+        if capability.module_input is not None:
+            source_evidence = [key for item in action.artifacts for key in item.get('evidence_ids', [])]
+            material['evidence_refs'] = list(dict.fromkeys([*draft.evidence_refs, *source_evidence]))[:20]
         version = previous['version'] + 1 if previous else 1
         digest = checksum({'session_id': records.session_id, 'id': key, 'version': version, **material})
         return {**material, 'id': key, 'session_id': records.session_id, 'digest': digest, 'version': version,
@@ -351,8 +377,10 @@ class ResearchRuntime:
             return '当前已有阶段正在执行。请在对话中确认是否需要并行操作。'
         if turn['source'] == 'event' and any(previous['status'] == 'approved' and previous['capability_id'] == proposal['capability_id']
                and previous['preflight'].get('iteration') == proposal['preflight'].get('iteration')
+               and previous['input_versions'] == proposal['input_versions']
+               and previous['parameters'] == proposal['parameters']
                for previous in records.items('proposal')):
-            return '本轮已经执行或尝试过这个阶段。请在对话中确认是否重做，或说明要调整的设置。'
+            return '同一输入和设置已执行过此操作，请核对是否确需重复。'
         return None
 
     def _schedule(self, session_id, execution_id):
@@ -398,6 +426,9 @@ class ResearchRuntime:
             'evidence_ids': [item['id'] for item in records.recent('evidence', 10)],
             'last_execution': {'id': execution['id'], 'status': status, 'error': execution['error']},
         })
+        # A failed or canceled stage leaves its evidence visible but never triggers a successor.
+        if status != 'completed' and node['capability_id'].startswith('stage.'):
+            return
         output = f' 产物 {artifact["id"]}（{artifact["type"]}）。' if artifact else ''
         reason = f' 失败原因：{error}。' if status == 'failed' and error else ''
         self._observe(records, f'{node["capability_id"]} 执行 {execution["id"]} 状态为 {status}。{output}{reason} 请根据实际结果决定下一步。')
@@ -446,7 +477,8 @@ class ResearchRuntime:
                         raise ResearchError('INCOMPATIBLE_DATASET', '执行期间行情发生变化，结果未提交')
             artifact_id = identifier()
             evidence = ({'id': identifier(), 'artifact_id': artifact_id, 'node_id': node['id'],
-                         'kind': capability.artifact_type, 'observations': result.evidence}
+                         'kind': capability.artifact_type, 'quality': 'failed' if result.error else 'verified',
+                         'observations': result.evidence}
                         if result.evidence is not None else None)
             artifact = {'id': artifact_id, 'version': 1, 'schema_version': capability.version, 'type': capability.artifact_type,
                         'market': action.session['market'], 'session_id': session_id, 'node_id': node['id'],

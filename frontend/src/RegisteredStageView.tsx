@@ -14,7 +14,7 @@ const Evaluation = lazy(() => import('./Evaluation').then(module => ({default: m
 
 export const stageTitles = {
   hypothesis: '研究假设', preparation: '实验准备', experiment: '实验执行',
-  evaluation: '结果评估', report: '分析报告', reflection: '研究反思', iteration: '迭代交接',
+  evaluation: '结果评估', diagnostic: '补充诊断', report: '分析报告', reflection: '研究反思', iteration: '迭代交接',
 } as const;
 export type RegisteredStage = keyof typeof stageTitles;
 
@@ -85,6 +85,22 @@ export default function RegisteredStageView({stage, state, node, execution, prop
       return <Suspense fallback={<p>正在加载评估页面…</p>}>
         <Evaluation run={run} running={node.status === 'running'} loadSeries={loadSeries} />
       </Suspense>;
+    case 'diagnostic': {
+      if (!result) return null;
+      const diagnostic = result.content as {method: string; experiment_id: string; window: {start: string; end: string};
+        metrics: {name: string; group: string; value: number}[]; limitations: string[]};
+      const groups: Record<string, string> = {control: '对照组', experiment: '实验组', comparison: '两组对比'};
+      return <div className="lab-diagnostic">
+        <h3>{diagnostic.method === 'fit_gap' ? '训练与验证损失差距' : '验证窗稳定性'}</h3>
+        <p className="v2-muted">验证区间 {diagnostic.window.start} 至 {diagnostic.window.end}</p>
+        <div className="v2-table-scroll"><table><thead><tr><th>指标</th><th>组别</th><th>数值</th></tr></thead>
+          <tbody>{diagnostic.metrics.map((metric, i) => <tr key={i}><th scope="row">{metric.name}</th>
+            <td>{groups[metric.group] ?? metric.group}</td>
+            <td>{Number.isFinite(metric.value) ? metric.value.toLocaleString('zh-CN', {maximumSignificantDigits: 7}) : '—'}</td>
+          </tr>)}</tbody></table></div>
+        {!!diagnostic.limitations.length && <section><h4>解释边界</h4><ul>{diagnostic.limitations.map((item, i) => <li key={i}>{item}</li>)}</ul></section>}
+      </div>;
+    }
     case 'report':
       return result ? <Suspense fallback={<p>正在加载分析报告…</p>}>
         <AnalysisReport report={result.content as Report} />

@@ -22,8 +22,8 @@ from .capabilities import SKILLS, check_expression, inspect_dataset
 from .contracts import FactorInput, ProposalDraft, ResearchError, ResearchTitle, StageDecision
 from .store import public_artifact
 
-PROMPT_VERSION = 'v1'
-PROMPT = (Path(__file__).with_name('prompt-v1.md')).read_text(encoding='utf-8')
+PROMPT_VERSION = 'v2'
+PROMPT = (Path(__file__).with_name(f'prompt-{PROMPT_VERSION}.md')).read_text(encoding='utf-8')
 SKILL_ROOT = Path(__file__).with_name('skills')
 MODEL_CALL_LIMIT = 10
 # Each model/tool cycle traverses several middleware nodes in the SDK graph.
@@ -33,28 +33,31 @@ logger = logging.getLogger(__name__)
 STAGE_SKILLS = {
     'stage.hypothesis': 'factor-research', 'stage.preparation': 'experiment-design',
     'stage.experiment': 'experiment-design', 'stage.evaluation': 'backtest-and-robustness',
+    'stage.diagnostic': 'model-and-signal-analysis',
     'stage.report': 'backtest-report', 'stage.reflection': 'evidence-based-reflection',
     'stage.iteration': 'research-methodology',
 }
 REGISTERED_STAGES_PROMPT = """
 本会话只能使用已注册的研究阶段。先查看 get_session_state，按需查看具体产物和能力说明。
-给用户的回复先用日常语言说清楚：他想比较什么，目前是否已经算出结果，或者下一步能做什么。首次提问直接回应问题；不要假设用户已经回复过。默认将「字段」解释成实际缺少的数据（例如每天的收盘价），将「标签」解释成实际比较的天数。工具名、报错码、公式和内部阶段名留给用户追问技术细节时说明；仍保留必要的证据引用。
+你是这位研究者的专属量化实验负责人。读取会话的 research_preferences，遵守本次明确要求，继而考虑该研究者的常用设置；所有选择均须通过市场数据与能力契约校验。
+用户给出一句可研究的想法时就建立实验。对未规定的回看长度、默认标的池、模型、对照和切分，在合规可执行的方案中自行选择，并把操作性定义和选择理由写入提案。保留用户原始假设；由你提出的具体解释写为假设或前提。每次只在当前证据基础上提出一项行动。
 一次搜索没有匹配项，只说明该检索词无结果。需要判断有没有对照因子时，先查不带关键词的清单，并遵守准备阶段对所选因子数量的约束。用户已明确说要比较一周时，应说明一天与五个交易日的区别，保留他指定的期限。讲清设计方案和实际运行各自需要的条件，多个独立缺口不能靠确认一个选项全部解决。
 用 propose_research_action 选择下一阶段，由应用依据会话设置审批。可以根据有效产物分支或停止，系统不会替你选下一阶段。
 - stage.hypothesis 首轮从用户假设开始；开始下一轮时引用 StageIteration。也可以直接引用 StageReflection。已选定的 Qlib 表达式会作为下一轮的严格输入。
-- stage.preparation 引用一份 StageHypothesis，parameters 可用 {}；默认使用已确认的假设建议和市场设置。对照因子由用户在待审批中选择，提案不可杜撰因子库 ID。
+- stage.preparation 引用一份 StageHypothesis，parameters 可用 {}；默认使用已确认的假设建议和市场设置。可使用系统默认对照或查询现有因子库选择；在人工审批时允许编辑，提案不可杜撰因子库 ID。
 - stage.experiment 引用一份 StagePreparation，parameters 为 {}。
 - stage.evaluation 引用一份 StageExperiment，parameters 为 {}。
-- stage.report 在完成回测评估后提议，使用 backtest-report Skill 并引用该轮 StageEvaluation；parameters 为 {}。
-- stage.reflection 引用同一分支上的 StageEvaluation 和 StageHypothesis，有同轮 StageReport 时一起引用；parameters 为 {}。
+- stage.diagnostic 用于验证是否过拟合或信号是否跨期一致。按当前研究问题引用一份 StageExperiment，可同时附上同源 StageEvaluation。parameters.method 选 fit_gap（训练/验证损失差）或 validation_stability（验证期分窗 Rank IC 增量）；可在评估前或后执行一种、多种或跳过。选择每项诊断时写明触发它的观察，引用对应证据。
+- stage.report 可选。需要交付测试区间指标解读时，引用该轮 StageEvaluation；parameters 为 {}。证据不足时可以直接补诊断、暂停或结束。
+- stage.reflection 用于提出下一轮独立假设。优先在观察测试结果前，引用 StageHypothesis、StageExperiment 以及至少一份同源 StageDiagnostic。若已完成评估，可引用 StageHypothesis 和同轮 StageEvaluation，按需附上诊断（每种一份）和报告。parameters 为 {}。下一轮设计只依据经济机制与验证集证据。
 - stage.iteration 是本轮收尾与下一轮之间的交接提示，引用 StageReflection；parameters 为 {}。它只记录下一轮假设和 Qlib 表达式。确认要继续时，另提 stage.hypothesis，不能把两者合成一个阶段。
 产物 ID 从节点的 output_artifact_ids 获取，不能自行构造。研究假设和反思模块负责生成各自的内容，无需你重复生成。
-首轮使用用户逐字原话作为研究输入，不要把你补写的公式称为用户给出的公式。用户只给自然语言时，research_request 可以省略。过去 N 日涨幅按当日收盘价除以 N 个交易日前收盘价减一，预测期与这个回看期分别记录。股票研究的下一周按后续五个交易日比较，t+1 收盘到 t+6 收盘。默认一日是 t+1 收盘到 t+2 收盘，期货只支持一日。历史失败文本反映当时的版本，重新提案时先检查当前市场能力和数据。若未登记行情，告知需要相应市场的数据包以及可在「可用字段」中检查的具体字段。分组收益只能引用实际分组统计，不能拿预测相关性或每日调仓曲线当作分组收益差。首轮优先保留原始假设。用户明确指定了实验设置时，把相应原文摘到 experiment_settings_request。保持公式、日期、标的池和模型原样，不补充标签、基准因子或市场设置。stock 和 future 由会话选择，market 只表示具体标的池（如 test250）。
+首轮使用用户逐字原话作为研究输入，不要把你补写的公式称为用户给出的公式。用户只给自然语言时，research_request 可以省略。过去 N 日涨幅按当日收盘价除以 N 个交易日前收盘价减一，预测期与这个回看期分别记录。股票研究的下一周按后续五个交易日比较，t+1 收盘到 t+6 收盘。默认一日是 t+1 收盘到 t+2 收盘，期货只支持一日。历史失败文本反映当时的版本，重新提案时先检查当前市场能力和数据。若未登记行情，告知需要相应市场的数据包以及可在「可用字段」中检查的具体字段。分组收益只能引用实际分组统计，不能拿预测相关性或每日调仓曲线当作分组收益差。首轮优先保留原始假设。用户明确指定了实验设置时，把相应原文摘到 experiment_settings_request。保持用户指定的公式、日期、标的池和模型原样。把自行选择的设置与用户明确给出的设置区分记录。stock 和 future 由会话选择，market 只表示具体标的池（如 test250）。
 评估模块只在获批后按原实验契约读取批准的测试窗口。测试指标作为观察记录，禁止用其筛选参数。
-用户要求完成一次迭代时，回测后提出报告和反思，完成后汇报。自动审批达到 maximum_iterations 后完成该轮收尾。根据结果决定是否继续，可以提前结束；继续时提议迭代交接，再另提下一轮研究假设。
-有明确推荐的选择或沿用原设置时，直接提交提案，confirmation_reason 留空。仅在关键条件存在实质歧义且无法给出推荐时，填写 confirmation_reason，用简短问题请用户在对话中确认。收到明确回答后按回答提交新版提案。
+回测后根据证据选下一步。用户未指定交付物时，报告、诊断、反思和迭代交接均可跳过；有可检验的新线索可补做多项诊断或反思后基于验证证据发起新一轮。即使计算预算无限也可以因证据足够、方向缺乏增量或数据问题结束。maximum_iterations 为数字时限制迭代上限，null 表示未设上限。
+有明确推荐的选择或沿用原设置时，直接提交提案，confirmation_reason 留空。仅当明确约束相互冲突，或任何可执行方案均需改变研究目标时，填写 confirmation_reason，用简短问题请用户在对话中确认。收到明确回答后按回答提交新版提案。
 自然语言中的“我已提出提案”不会创建提案。工具确认的只是预检成功；是否已批准由应用记录。不要在对话里自行宣布批准结果。
-缺少关键定义、无法检验或前置阶段因不支持的特征、运算或标签而失败时，向用户说明具体原因和需要确认的条件，等待用户澄清，禁止杜撰替代字段、扩大范围或提议依赖失败结果的阶段。
+无法给出任何忠实且可执行的操作性定义，或前置阶段因不支持的特征、运算或标签而失败时，向用户说明具体原因和需要确认的条件，等待用户澄清，禁止杜撰替代字段、扩大范围或提议依赖失败结果的阶段。
 """ + '正式提案的合法 Skill ID 对照为 ' + json.dumps(STAGE_SKILLS, ensure_ascii=False)
 
 
@@ -129,7 +132,7 @@ def build_agent(runtime, session_id, turn, model):
 
     @tool
     def get_evidence(evidence_id: str) -> dict:
-        """Read one verified observation and its artifact provenance."""
+        """Read one recorded observation, its quality and producing artifact."""
         with scope() as records:
             return records.get('evidence', evidence_id)
 
@@ -201,7 +204,7 @@ def build_agent(runtime, session_id, turn, model):
 
     @tool
     def propose_research_action(action: ProposalDraft) -> dict:
-        """Submit at most one typed research proposal for human approval. This never starts any worker."""
+        """Submit one typed proposal for the session approval policy. This never starts any worker."""
         nonlocal draft
         if draft is not None:
             raise ToolException('本回合已有有效提案，请在后续回合重新规划')
@@ -209,7 +212,7 @@ def build_agent(runtime, session_id, turn, model):
             action = action.model_copy(update={'skill': STAGE_SKILLS[action.capability_id]})
         preview = runtime.preview(session_id, action)
         draft = action
-        return {'status': 'awaiting_user_approval', 'parameters': preview['parameters'],
+        return {'status': 'preflight_passed', 'parameters': preview['parameters'],
                 'expected_outputs': preview['expected_outputs'], 'input_versions': preview['input_versions']}
 
     tools = [get_session_state, list_research_nodes, get_artifact, get_evidence, get_research_history,
@@ -258,7 +261,9 @@ def build_agent(runtime, session_id, turn, model):
     if 'stage.hypothesis' in runtime.registry.entries:
         with scope() as records:
             session = records.session()
-        prompt += REGISTERED_STAGES_PROMPT + f'\n本会话审批方式：{session.get("approval_mode", "manual")}，最大轮次：{session.get("maximum_iterations")}。'
+        prompt += REGISTERED_STAGES_PROMPT + '\n会话审批策略：' + json.dumps({
+            key: session.get(key) for key in ('approval_mode', 'maximum_iterations')
+        }, ensure_ascii=False)
     graph = create_deep_agent(
         model=model, tools=tools, system_prompt=prompt, name='research_director',
         skills=['/'], backend=backend, permissions=[FilesystemPermission(operations=['write'], paths=['/**'], mode='deny')],
@@ -285,7 +290,7 @@ async def run_agent(runtime, session_id, turn, key, model_override=None):
     if not session['title'] and session['brief'] and turn['source'] == 'user':
         naming = asyncio.create_task(name_session(runtime, session_id, turn['id'], session['brief'], model))
     try:
-        return await plan_research(runtime, session_id, turn, model, history)
+        return await plan_research(runtime, session_id, turn, model, history, session.get('research_preferences'))
     finally:
         if naming is not None:
             await naming
@@ -310,10 +315,12 @@ async def name_session(runtime, session_id, turn_id, hypothesis, model):
             records.event('session.updated', {'title': result.title})
 
 
-async def plan_research(runtime, session_id, turn, model, history):
+async def plan_research(runtime, session_id, turn, model, history, preferences):
     graph, reply = build_agent(runtime, session_id, turn, model)
     messages = [(HumanMessage if item['role'] == 'user' else AIMessage)(content=item['content'][:4000])
                 for item in history if item['turn_id'] != turn['id']][-16:]
+    if preferences:
+        messages.insert(0, HumanMessage(content='个人研究偏好（本次明确的实验要求优先）\n' + preferences))
     # Keep completed application messages as the durable cross-turn checkpoint. The
     # SDK owns middleware state and tool-call pairing inside a decision turn.
     messages.append(HumanMessage(content=turn['message']))
@@ -362,9 +369,11 @@ async def finalize_stage_decision(runtime, session_id, turn, model, response):
     with runtime.store.transaction(session_id, write=False) as records:
         session = records.session()
         nodes = records.recent('node', 16)
+        evidence = records.recent('evidence', 6)
         user_messages = [item['content'] for item in records.recent('message', 16) if item['role'] == 'user'][-4:]
     context = {'brief': session['brief'], 'trigger': turn['message'], 'user_messages': user_messages,
                'approval_mode': session.get('approval_mode', 'manual'), 'maximum_iterations': session.get('maximum_iterations'),
+               'research_preferences': session.get('research_preferences', ''), 'evidence': evidence,
                'nodes': nodes, 'draft_reply': response.content}
     instruction = (REGISTERED_STAGES_PROMPT + '\n根据参考答复完成最终结构化决策。答复提出或要求审批某个操作时，'
                    'action 必须填写完整；只有单纯交流、缺少输入或达到用户指定停止条件时才填 null。'

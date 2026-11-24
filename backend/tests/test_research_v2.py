@@ -133,7 +133,7 @@ def test_create_from_hypothesis_names_session_and_turns_plain_reply_into_proposa
     with TestClient(app) as client:
         research_runtimes[None].agent = mocked_deepseek
         root = '/api/research/sessions'
-        data = {'hypothesis': brief, 'market': 'stock', 'request_id': str(uuid4())}
+        data = {'hypothesis': brief, 'market': 'stock', 'approval_mode': 'manual', 'request_id': str(uuid4())}
         created = client.post(root, json=data)
         assert created.status_code == 201
         session = created.json()
@@ -152,22 +152,51 @@ def test_create_from_hypothesis_names_session_and_turns_plain_reply_into_proposa
         assert proposal['status'] == 'pending'
         assert proposal['preflight']['stage_input']['research_request'] == brief
         assert any(event['payload'].get('title') == '三日反转假设' for event in client.get(base + '/events').json())
-        assert next(item for item in client.get(root).json() if item['id'] == session['id'])['brief'] == brief
+        entry = next(item for item in client.get(root).json() if item['id'] == session['id'])
+        assert entry['brief'] == brief and entry['activity_status'] == 'pending_review'
+        assert entry['latest_stage_title'] == proposal['title']
+
+
+def test_one_line_research_policy_can_be_changed_and_replayed(monkeypatch):
+    async def quiet_agent(*_):
+        return AgentReply('已记录研究要求。')
+
+    root = '/api/research/sessions'
+    with TestClient(app) as client:
+        research_runtimes[None].agent = quiet_agent
+        data = {'hypothesis': '检验三日反转', 'request_id': str(uuid4()), 'research_preferences': '使用线性模型'}
+        created = client.post(root, json=data).raise_for_status().json()
+        assert (created['approval_mode'], created['maximum_iterations']) == ('auto', 3)
+        assert created['research_preferences'] == '使用线性模型'
+        endpoint = f'{root}/{created["id"]}/policy'
+        manual = client.patch(endpoint, json={'approval_mode': 'manual'}).raise_for_status().json()
+        assert manual['maximum_iterations'] is None
+        assert client.post(root, json=data).json()['approval_mode'] == 'manual'
+        assert client.post(root, json={**data, 'research_preferences': '优先树模型'}).status_code == 409
+        unbounded = client.patch(endpoint, json={'approval_mode': 'auto'}).raise_for_status().json()
+        assert unbounded['maximum_iterations'] is None
+        events = client.get(f'{root}/{created["id"]}/events').json()
+        prior = [event['payload']['previous_policy'] for event in events if 'previous_policy' in event['payload']]
+        assert prior == [{'approval_mode': 'auto', 'maximum_iterations': 3},
+                         {'approval_mode': 'manual', 'maximum_iterations': None}]
+        monkeypatch.setenv('QUANT_TRIAL_MODE', '1')
+        assert client.patch(endpoint, json={'approval_mode': 'auto'}).json()['maximum_iterations'] == 5
+        assert client.patch(endpoint, json={'approval_mode': 'auto', 'maximum_iterations': 6}).status_code == 422
 
 
 def test_registered_runtime_requires_stage_inputs_and_rejects_undeclared_actions(tmp_path):
     store = SessionStore(tmp_path / 'sessions.sqlite3')
     runtime = ResearchRuntime(store, FactorLibrary(tmp_path / 'factors.sqlite3'))
     assert set(runtime.registry.entries) == {'stage.hypothesis', 'stage.preparation', 'stage.experiment',
-                                            'stage.evaluation', 'stage.report', 'stage.reflection', 'stage.iteration'}
+                                            'stage.evaluation', 'stage.diagnostic', 'stage.report', 'stage.reflection', 'stage.iteration'}
     session_id = store.create('校验权限', 'stock')['id']
     for unknown in ('factor.construct', 'python.execute'):
         with pytest.raises(ResearchError) as rejected:
             runtime.preview(session_id, action(capability_id=unknown))
         assert rejected.value.code == 'UNSUPPORTED_CAPABILITY'
-    for stage in ('preparation', 'experiment', 'evaluation', 'report', 'reflection', 'iteration'):
+    for stage in ('preparation', 'experiment', 'evaluation', 'diagnostic', 'report', 'reflection', 'iteration'):
         with pytest.raises(ResearchError) as rejected:
-            runtime.preview(session_id, action(capability_id=f'stage.{stage}', parameters={}))
+            runtime.preview(session_id, action(capability_id=f'stage.{stage}', parameters={'method': 'fit_gap'} if stage == 'diagnostic' else {}))
         assert rejected.value.code == 'INCOMPATIBLE_ARTIFACT'
     snapshot = store.snapshot(session_id)
     assert snapshot['proposals'] == snapshot['nodes'] == snapshot['executions'] == []
@@ -188,7 +217,7 @@ def test_auto_approval_uses_audited_execution_after_natural_language_confirmatio
         research_runtimes[None].agent = agent
         body = {'hypothesis': '研究近期反转', 'approval_mode': 'auto', 'deepseek_api_key': 'test-key'}
         root = '/api/research/sessions'
-        assert client.post(root, json=body).status_code == 422
+        assert client.post(root, json={**body, 'maximum_iterations': 0}).status_code == 422
         session = client.post(root, json={**body, 'maximum_iterations': 1}).raise_for_status().json()
         base = f'{root}/{session["id"]}'
 
@@ -288,7 +317,8 @@ def test_blocked_hypothesis_publishes_the_reason_to_chat(monkeypatch):
     monkeypatch.setattr(LLMHypothesis, 'execute', blocked)
     with TestClient(app) as client:
         research_runtimes[None].agent = select_stage
-        response = client.post('/api/research/sessions', json={'hypothesis': '研究逐笔委托买单失衡', 'deepseek_api_key': 'test-key'})
+        response = client.post('/api/research/sessions', json={'hypothesis': '研究逐笔委托买单失衡', 'approval_mode': 'manual',
+                                                              'deepseek_api_key': 'test-key'})
         base = f'/api/research/sessions/{response.json()["id"]}'
         snapshot = lambda: client.get(base).json()
         pending, = wait_until(snapshot, lambda state: bool(state['proposals']), seconds=10)['proposals']
@@ -299,15 +329,21 @@ def test_blocked_hypothesis_publishes_the_reason_to_chat(monkeypatch):
         ended = wait_until(snapshot, lambda state: bool(state['executions']) and state['executions'][0]['status'] == 'failed', seconds=10)
         assert ended['executions'][0]['error']['code'] == 'HYPOTHESIS_BLOCKED'
         assert ended['executions'][0]['stage_notice']
+        entry = next(item for item in client.get('/api/research/sessions').json() if item['id'] == response.json()['id'])
+        assert entry['activity_status'] == 'blocked'
         assert any('研究假设无法继续。当前缺少逐笔委托数据' in item['content'] for item in ended['messages'])
         assert not ended['artifacts']
+        assert len(ended['proposals']) == 1
+        with research_runtimes[None].store.transaction(response.json()['id'], write=False) as records:
+            assert records.items('observation') == []
+            assert len(records.items('turn')) == 1
 
 
 def test_production_research_requires_configured_key(monkeypatch):
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     root = '/api/research/sessions'
     with TestClient(app) as client:
-        assert client.get(root + '/model-access').json() == {'server_key_configured': False}
+        assert client.get(root + '/model-access').json()['server_key_configured'] is False
         before = client.get(root).json()
         rejected = client.post(root, json={'title': '需要配置 API', 'deepseek_api_key': '   '})
         assert rejected.status_code == 428
@@ -324,7 +360,7 @@ def test_production_research_requires_configured_key(monkeypatch):
         assert snapshot['session']['active_turn'] is None
         assert 'test-key' not in json.dumps(snapshot)
         research_runtimes[None].server_key = 'server-test-key'
-        assert client.get(root + '/model-access').json() == {'server_key_configured': True}
+        assert client.get(root + '/model-access').json()['server_key_configured'] is True
         assert client.post(root, json={'title': '使用服务端配置'}).status_code == 201
 
 
@@ -495,3 +531,33 @@ async def test_report_schema_retry_identifies_the_invalid_field_and_keeps_raw_va
         await generate_report(Gateway(), inp, ExecutionContext(run_id='r', iteration_id='i', correlation_id='c'))
     assert exc.value.code == 'REPORT_VALIDATION_FAILED'
     assert len(seen) == 2 and 'summary' in seen[1] and 'x' * 501 not in seen[1]
+
+
+@pytest.mark.asyncio
+async def test_existing_training_keeps_loss_diagnostics_and_requires_validation_files_for_stability():
+    from app.research_v2.capabilities import Action
+    from app.research_v2.diagnostics import DiagnosticOptions, diagnostic_preflight, run_diagnostic
+
+    ref = {'uri': 'qlib://local/recorder', 'kind': 'training', 'availability': 'existing'}
+    content = {key: ref for key in ('experiment_ref', 'recorder_ref', 'model_artifact', 'dataset_config_artifact',
+                                    'prediction_artifact', 'label_artifact')}
+    content.update(execution_status='COMPLETED', training_metadata={
+        'segments': {'valid': ['2018-05-02', '2018-06-27']},
+        'settings': {'valid_start': '2018-05-02', 'valid_end': '2018-06-29'},
+    }, group_results=[{'group': group, 'recorder_id': group, 'best_metrics': {'train_mse': 0.1, 'valid_mse': loss}}
+                      for group, loss in [('control', 0.2), ('experiment', 0.25)]])
+    artifact = {'id': 'trained', 'type': 'StageExperiment', 'files': [], 'content': content,
+                'metadata': {'stage_lineage': {'hypothesis': 'hypothesis'}, 'iteration': 1}}
+    request = Action({}, [artifact], [], None)
+    options = DiagnosticOptions(method='fit_gap')
+    diagnostic_preflight(request, options)
+    result = await run_diagnostic(request, options)
+    gaps = {m.group: m.value for m in result.content.metrics if m.name == '验证损失 − 训练损失'}
+    assert gaps == pytest.approx({'control': 0.1, 'experiment': 0.15})
+    assert result.evidence['experiment_id'] == 'trained'
+    with pytest.raises(ResearchError, match='未保存可核验的验证预测'):
+        diagnostic_preflight(request, DiagnosticOptions(method='validation_stability'))
+    request.artifacts.append({'id': 'other-evaluation', 'type': 'StageEvaluation',
+                              'metadata': {'stage_lineage': {'experiment': 'different-training'}}})
+    with pytest.raises(ResearchError, match='不同研究分支'):
+        diagnostic_preflight(request, options)

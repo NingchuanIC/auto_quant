@@ -24,6 +24,7 @@ from app.services.compute_queue import validate_trial_settings
 
 from .capabilities import Capability, Registry, Result, recorder_files, require_types, run_worker, verify_output
 from .contracts import EmptyInput, ResearchError
+from .diagnostics import DiagnosticOptions, DiagnosticInput, DiagnosticOutput, diagnostic_preflight, run_diagnostic
 from .report import ReportInput, ReportOutput, generate_report
 
 
@@ -193,26 +194,46 @@ def report_preflight(action, params):
 
 
 def reflection_preflight(action, params):
-    require_types(action, ('StageHypothesis', 'StageEvaluation', 'StageReport'), minimum=2, maximum=3)
-    artifacts = {artifact['type']: artifact for artifact in action.artifacts}
-    if len(artifacts) != len(action.artifacts) or not {'StageHypothesis', 'StageEvaluation'} <= artifacts.keys():
-        raise ResearchError('INCOMPATIBLE_ARTIFACT', '反思要求本轮的评估与假设各一份')
-    evaluated = artifacts['StageEvaluation']
-    source = artifacts['StageHypothesis']
-    lineage, iteration = inherited(evaluated)
+    require_types(action, ('StageHypothesis', 'StageExperiment', 'StageEvaluation', 'StageReport', 'StageDiagnostic'),
+                  minimum=2, maximum=5)
+    diagnostics = [item for item in action.artifacts if item['type'] == 'StageDiagnostic']
+    artifacts = {item['type']: item for item in action.artifacts if item['type'] != 'StageDiagnostic'}
+    source = artifacts.get('StageHypothesis')
+    evaluated = artifacts.get('StageEvaluation')
+    training = artifacts.get('StageExperiment')
+    if len(artifacts) + len(diagnostics) != len(action.artifacts) or source is None:
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '反思需要本轮唯一的假设与可核查证据。')
+    evaluation = None
+    if evaluated and not training:
+        evaluation = EvaluationOutput.model_validate(evaluated['content'])
+        if evaluation.evaluation_status != 'COMPLETED' or not has_both_groups(evaluation.groups):
+            raise ResearchError('INCOMPATIBLE_ARTIFACT', '反思需要两组都已完成的评估结果。')
+        experiment = EvaluationInput.model_validate(evaluated['metadata']['stage_input']).experiment
+        lineage, iteration = inherited(evaluated)
+    elif training and not evaluated and diagnostics:
+        experiment = ExperimentOutput.model_validate(training['content'])
+        lineage, iteration = inherited(training)
+    else:
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '请引用一份评估，或使用训练产物及至少一份同源验证诊断。')
     if lineage.get('hypothesis') != source['id']:
-        raise ResearchError('INCOMPATIBLE_ARTIFACT', '评估与假设来自不同研究分支')
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '证据与假设来自不同研究分支。')
+    observations = []
+    methods = set()
+    for artifact in diagnostics:
+        diagnostic = DiagnosticOutput.model_validate(artifact['content'])
+        if diagnostic.experiment_id != lineage.get('experiment') or diagnostic.method in methods:
+            raise ResearchError('INCOMPATIBLE_ARTIFACT', '诊断必须来自本次训练，各种诊断方法只可引用一份。')
+        methods.add(diagnostic.method)
+        observations.append({'artifact_id': artifact['id'], **diagnostic.model_dump(mode='json')})
+        lineage['diagnostic_' + diagnostic.method] = artifact['id']
     if report := artifacts.get('StageReport'):
-        if ReportOutput.model_validate(report['content']).evaluation_id != evaluated['id']:
+        if not evaluated or ReportOutput.model_validate(report['content']).evaluation_id != evaluated['id']:
             raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告与评估来自不同研究分支')
         lineage['report'] = report['id']
     hypothesis = HypothesisOutput.model_validate(source['content'])
-    evaluation = EvaluationOutput.model_validate(evaluated['content'])
-    if evaluation.evaluation_status != 'COMPLETED' or not has_both_groups(evaluation.groups):
-        raise ResearchError('INCOMPATIBLE_ARTIFACT', '反思需要两组都已完成的评估结果')
-    experiment = EvaluationInput.model_validate(evaluated['metadata']['stage_input']).experiment
     record_input(action, ReflectionInput(evaluation=evaluation, factors=hypothesis.factor_specifications,
-                                        hypothesis=hypothesis, experiment_settings=experiment.training_metadata['settings']),
+                                        hypothesis=hypothesis, experiment_history=observations,
+                                        experiment_settings=experiment.training_metadata['settings']),
                  lineage, iteration)
 
 
@@ -244,28 +265,35 @@ async def run_hypothesis(action, params):
     except DeepSeekError as exc:
         raise ResearchError('MODEL_STAGE_FAILED', str(exc), retryable=True) from None
     checked_hypothesis(output, action.session['market'])
-    return Result(output, evidence={'hypothesis': output.hypothesis_description, 'factors': len(output.factor_specifications)})
+    return Result(output, evidence={'hypothesis': output.hypothesis_description, 'factors': len(output.factor_specifications),
+                                    'required_fields': sorted(set(output.required_variables)),
+                                    'assumptions': output.assumptions,
+                                    'expressions': [f.qlib_expression for f in output.factor_specifications]})
 
 
 async def run_preparation(action, params):
     output = PreparationOutput.model_validate(await run_worker('prepare', action, {
         'input': action.metadata['stage_input'], 'context': action.context.model_dump(mode='json'),
     }))
+    evidence = {'status': output.status, 'data_status': output.data_status, 'model_status': output.model_status,
+                'checks_passed': sum(item.status == 'READY' for item in [*output.requirements, *output.factors]),
+                'checks_total': len(output.requirements) + len(output.factors)}
     if output.status != 'READY':
         reasons = [f'{item.name}：{item.detail}' for item in output.requirements if item.status != 'READY']
         reasons += [f'{item.name}：{item.detail}' for item in output.factors if item.status != 'READY']
         detail = '；'.join(dict.fromkeys(reasons))[:600] or output.data_detail or output.model_detail
-        return Result(output, error=ResearchError('PREPARATION_BLOCKED', detail or '实验准备未就绪'))
-    return Result(output, evidence={'status': output.status, 'data_status': output.data_status})
+        return Result(output, evidence=evidence, error=ResearchError('PREPARATION_BLOCKED', detail or '实验准备未就绪'))
+    return Result(output, evidence=evidence)
 
 
 async def run_experiment(action, params):
     inp = ExperimentInput.model_validate(action.metadata['stage_input'])
-    output = await QlibExperimentBackend(action.events).execute(inp, action.context)
+    output = await QlibExperimentBackend(action.events, capture_validation=True).execute(inp, action.context)
     if (output.execution_status != 'COMPLETED' or not has_both_groups(output.group_results)
             or output.training_metadata.get('settings') != inp.preparation.settings.model_dump(mode='json')):
         raise ResearchError('OUTPUT_VALIDATION_FAILED', '实验结果须包含使用已批准设置完成的对照组和实验组')
-    return Result(output, recorder_files(output.group_results, ('model.pkl', 'dataset_config.pkl', 'pred.pkl', 'label.pkl')),
+    return Result(output, recorder_files(output.group_results, ('model.pkl', 'dataset_config.pkl', 'pred.pkl', 'label.pkl',
+                                                                'validation_pred.pkl', 'validation_label.pkl')),
                   {'groups': output.group_results})
 
 
@@ -281,7 +309,7 @@ async def run_evaluation(action, params):
 async def run_reflection(action, params):
     inp = ReflectionInput.model_validate(action.metadata['stage_input'])
     try:
-        output = await LLMReflection(gateway(action)).execute(inp, action.context)
+        output = await LLMReflection(gateway(action), isolate_holdout=True).execute(inp, action.context)
     except DeepSeekError as exc:
         raise ResearchError('MODEL_STAGE_FAILED', str(exc), retryable=True) from None
     return Result(output, evidence={'assessment': output.hypothesis_assessment, 'decision': output.decision})
@@ -311,9 +339,11 @@ def registered_stage_registry():
          EmptyInput, ExperimentInput, ExperimentOutput, experiment_preflight, run_experiment, True, False),
         ('evaluation', '结果评估：引用一份 StageExperiment。使用原指标和测试区间进行评估；parameters 为 {}。',
          EmptyInput, EvaluationInput, EvaluationOutput, evaluation_preflight, run_evaluation, True, False),
+        ('diagnostic', '可选验证集诊断：引用 StageExperiment，可附同源 StageEvaluation。fit_gap 比较训练与验证损失；validation_stability 检查验证前后半段的增量 Rank IC。按问题选择方法。',
+         DiagnosticOptions, DiagnosticInput, DiagnosticOutput, diagnostic_preflight, run_diagnostic, True, False),
         ('report', '分析报告：引用一份 StageEvaluation，分析对照、实验两组指标；parameters 为 {}。',
          EmptyInput, ReportInput, ReportOutput, report_preflight, run_report, False, True),
-        ('reflection', '研究反思：引用同一分支上的 StageEvaluation 及 StageHypothesis 各一份，可添加同轮 StageReport；parameters 为 {}。',
+        ('reflection', '研究反思：引用 StageHypothesis 和同源 StageEvaluation，可附对应报告和诊断；在保留测试集前，也可引用假设、StageExperiment 和至少一份同源 StageDiagnostic。parameters 为 {}。',
          EmptyInput, ReflectionInput, ReflectionOutput, reflection_preflight, run_reflection, False, True),
         ('iteration', '迭代交接：引用一份 StageReflection，标记本轮收尾并记录已有的下一轮 Qlib 表达式；parameters 为 {}。仅记录交接。',
          EmptyInput, IterationHandoff, IterationHandoff, iteration_preflight, run_iteration, False, False),

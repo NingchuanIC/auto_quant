@@ -26,7 +26,22 @@ async def test_fifo_and_cancel_release():
     with pytest.raises(ExperimentCancelled): await asyncio.wait_for(b, 2)
     release.set()
     await asyncio.wait_for(asyncio.gather(a, c), 2)
-    assert entered == ['a', 'c'] and queue.active is None
+    assert entered == ['a', 'c'] and not queue.active
+
+
+@pytest.mark.asyncio
+async def test_independent_experiments_use_available_slots():
+    queue = ComputeQueue(capacity=2)
+    release = asyncio.Event()
+    jobs = [asyncio.create_task(queue.execute(name, release.wait)) for name in ['a', 'b', 'c']]
+    await asyncio.sleep(0)
+    assert queue.active == {'a', 'b'} and queue.position('c') == 1
+    jobs[0].cancel()
+    await asyncio.gather(jobs[0], return_exceptions=True)
+    assert queue.active == {'b', 'c'}
+    release.set()
+    await asyncio.gather(*jobs[1:])
+    assert not queue.active
 
 
 @pytest.mark.asyncio

@@ -82,7 +82,7 @@ test('runs the demo inside its source research and only writes to demo endpoints
   expect(writes).toEqual([['POST', endpoint, {source_id: 'volume'}], ['POST', endpoint + '/demo-volume/advance', {expected_step: 0}]]);
 });
 
-test('a new session previews all stages and exposes actual operation data after approval', async () => {
+test('a new session reveals only reached stages and exposes actual operation data after approval', async () => {
   window.location.hash = '#research/test-session';
   sessionStorage.setItem('quant-deepseek-key', 'test-key');
   sessionStorage.setItem('quant-deepseek-key-owner', 'local');
@@ -117,14 +117,11 @@ test('a new session previews all stages and exposes actual operation data after 
   vi.stubGlobal('fetch', fetcher);
   const app = render(<ResearchWorkbench />);
   const initialFlow = await screen.findByRole('navigation', {name: '流程节点'});
-  expect(within(initialFlow).getAllByRole('button')).toHaveLength(8);
+  expect(within(initialFlow).getAllByRole('button')).toHaveLength(1);
   const start = within(initialFlow).getByRole('button', {name: /原始假设/});
   expect(start.getAttribute('aria-current')).toBe('step');
-  const preview = within(initialFlow).getByRole('button', {name: /结果评估/});
-  expect(preview.getAttribute('data-status')).toBe('upcoming');
-  fireEvent.click(preview);
-  expect(preview.getAttribute('aria-pressed')).toBe('true');
-  expect(start.getAttribute('aria-current')).toBe('step');
+  expect(within(initialFlow).queryByRole('button', {name: /结果评估/})).toBeNull();
+  expect(document.querySelector('.v2-workspace-grid')?.getAttribute('data-mobile-pane')).toBe('workflow');
   expect(screen.getByRole('region', {name: '流程内容'}).querySelector('table')).toBeNull();
   expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   const agent = screen.getByRole('region', {name: 'Deep Agent'});
@@ -167,9 +164,7 @@ test('a new session previews all stages and exposes actual operation data after 
   fireEvent.click(within(card).getByRole('button', {name: '批准执行'}));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   const flow = screen.getByRole('navigation', {name: '流程节点'});
-  const operations = await within(flow).findByRole('combobox', {name: /其他研究操作/});
-  const operation = within(operations).getByRole('option', {name: /抽样验证三日反转/}) as HTMLOptionElement;
-  fireEvent.change(operations, {target: {value: operation.value}});
+  fireEvent.click(await within(flow).findByRole('button', {name: /抽样验证三日反转/}));
   const content = screen.getByRole('region', {name: '流程内容'});
   expect(within(content).getByRole('heading', {name: proposal.title})).toBeTruthy();
   expect(screen.getByRole('link', {name: '因子库'}).getAttribute('href')).toBe('#factors');
@@ -214,8 +209,8 @@ test('configures the key only from the sidebar and keeps the draft and settings 
   vi.stubGlobal('fetch', fetcher);
   render(<ResearchWorkbench />);
   fireEvent.change(screen.getByRole('textbox', {name: '研究假设'}), {target: {value: hypothesis}});
-  fireEvent.click(screen.getByRole('button', {name: /审批方式.*人工审批/}));
-  fireEvent.click(await screen.findByRole('menuitem', {name: /自动审批/}));
+  expect(screen.getByRole('button', {name: /审批方式.*自动审批/})).toBeTruthy();
+  fireEvent.click(screen.getByText('实验设置', {selector: 'summary'}));
   fireEvent.change(screen.getByRole('spinbutton', {name: '最大迭代轮次'}), {target: {value: '2'}});
   expect(screen.queryByRole('button', {name: '开始研究'})).toBeNull();
   const form = screen.getByRole('form', {name: '新建研究'});
@@ -262,7 +257,7 @@ test('starts a research session with server model access and no tab key', async 
   const requests = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
   expect(requests).toHaveLength(1);
   const body = JSON.parse(String(requests[0][1]?.body));
-  expect(body).toMatchObject({hypothesis: session.brief, approval_mode: 'manual', market: 'stock'});
+  expect(body).toMatchObject({hypothesis: session.brief, approval_mode: 'auto', maximum_iterations: 3, market: 'stock'});
   expect(body).not.toHaveProperty('deepseek_api_key');
 });
 
@@ -274,13 +269,14 @@ test('lists only current sessions and searches full hypotheses as well as titles
   ] : {}}));
   vi.stubGlobal('fetch', fetcher);
   render(<ResearchWorkbench />);
-  expect(await screen.findByText('动量因子')).toBeTruthy();
-  expect(screen.getByText('短期反转')).toBeTruthy();
+  const records = within(screen.getByRole('region', {name: '研究记录'}));
+  expect(await records.findByText('动量因子')).toBeTruthy();
+  expect(records.getByText('短期反转')).toBeTruthy();
   expect(screen.getByRole('link', {name: '因子库'})).toBeTruthy();
   expect(screen.getByRole('link', {name: '可用字段'})).toBeTruthy();
   fireEvent.change(screen.getByRole('searchbox', {name: '搜索研究标题或假设'}), {target: {value: '动量 股息关键词'}});
-  expect(screen.getByText('动量因子')).toBeTruthy();
-  expect(screen.queryByText('短期反转')).toBeNull();
+  expect(records.getByText('动量因子')).toBeTruthy();
+  expect(records.queryByText('短期反转')).toBeNull();
   expect(fetcher.mock.calls.map(([url]) => url)).not.toContain('/api/runs');
 });
 
@@ -457,4 +453,35 @@ test('opens a human confirmation request during an otherwise automatic research 
   const card = within(dialog).getByRole('article', {name: '待审批提案'});
   expect(within(card).getByText(pending.review_reason)).toBeTruthy();
   expect(within(card).getByRole('button', {name: '批准执行'})).toBeTruthy();
+});
+
+test('the policy editor switches future actions to manual review while preserving an existing proposal', async () => {
+  window.location.hash = '#research/policy';
+  vi.stubGlobal('EventSource', undefined);
+  let state: ResearchState = {session: {id: 'policy', title: '策略切换', brief: '检验信号', status: 'active',
+    market: 'stock', approval_mode: 'auto', maximum_iterations: 3, updated_at: '2026-01-01',
+    active_turn: null, holdout_start: null, plan: null}, cursor: 1, proposals: [proposal], nodes: [], artifacts: [],
+    evidence: [], executions: [], activity: [], agent_error: null, messages: [], approvals: []};
+  const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
+    if (options?.method === 'PATCH') {
+      expect(url).toBe('/api/research/sessions/policy/policy');
+      expect(JSON.parse(String(options.body))).toEqual({approval_mode: 'manual'});
+      state = {...state, cursor: 2, session: {...state.session, approval_mode: 'manual', maximum_iterations: null}};
+    }
+    const result = url === '/api/research/sessions/policy/policy' ? state.session : url === '/api/research/sessions/policy'
+      ? state : url === '/api/research/sessions' ? [state.session] : {};
+    return {ok: true, status: 200, json: async () => result};
+  });
+  vi.stubGlobal('fetch', fetcher);
+  render(<ResearchWorkbench />);
+  await dismissDialog(await screen.findByRole('dialog', {name: '提案审批'}));
+  fireEvent.click(screen.getByRole('button', {name: '实验审批策略'}));
+  const policy = await screen.findByRole('dialog');
+  expect(within(policy).getByText('实验审批策略')).toBeTruthy();
+  fireEvent.click(within(policy).getByRole('radio', {name: '逐项审批'}));
+  fireEvent.click(within(policy).getByRole('button', {name: '保存策略'}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('button', {name: '实验审批策略'}).textContent).toContain('逐项审批');
+  expect(screen.getByRole('button', {name: '待审批 1'})).toBeTruthy();
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1);
 });

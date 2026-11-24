@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, type MouseEvent} from 'react';
 import {Drawer, Dropdown, Input, Modal, type InputRef} from 'antd';
 import {
-  CloseOutlined, DatabaseOutlined, DeleteOutlined, EllipsisOutlined, FileTextOutlined, FilterOutlined, FormOutlined, HistoryOutlined,
+  CloseOutlined, DatabaseOutlined, DeleteOutlined, EllipsisOutlined, FileTextOutlined, FilterOutlined, FormOutlined, FundOutlined, HistoryOutlined,
   KeyOutlined, LogoutOutlined, MenuFoldOutlined, MenuOutlined, MenuUnfoldOutlined,
   RightOutlined, SearchOutlined, SlidersOutlined,
 } from '@ant-design/icons';
@@ -9,7 +9,6 @@ import type {ResearchSession} from './researchApi';
 import {sessionTitle} from './researchTitle';
 import './researchSidebar.css';
 
-const brandMark = new URL('./assets/brand-mark.png', import.meta.url).href;
 const mobileQuery = '(max-width: 940px)';
 const pages = [
   {href: '#', label: '新建研究', Icon: FormOutlined},
@@ -33,7 +32,7 @@ type Props = {
 };
 
 function Brand() {
-  return <><img src={brandMark} width={30} height={30} alt="" /><strong>AutoAgent</strong></>;
+  return <><span className="rs-brand-mark"><FundOutlined aria-hidden="true"/></span><strong>AutoQuant</strong></>;
 }
 
 function dateLabel(value: string) {
@@ -158,7 +157,7 @@ export default function ResearchSidebar({hash, sessions, loading, error, onRetry
     words.every(word => [session.title, session.brief].some(text => text?.toLocaleLowerCase().includes(word))));
   const panel = <aside className="research-sidebar" data-collapsed={rail} aria-label="侧边栏" ref={sidebar}>
     <div className="rs-brand-row">
-      {!rail && <a className="rs-brand" href="#" aria-label="AutoAgent 首页" onClick={e => follow(e)}><Brand /></a>}
+      {!rail && <a className="rs-brand" href="#" aria-label="AutoQuant 首页" onClick={e => follow(e)}><Brand /></a>}
       {mobile
         ? <button type="button" className="rs-icon-button" aria-label="关闭侧边栏" onClick={() => setDrawerOpen(false)}>
             <CloseOutlined aria-hidden="true" /></button>
@@ -252,7 +251,7 @@ export default function ResearchSidebar({hash, sessions, loading, error, onRetry
     <div className="research-mobile-bar">
       <button ref={menuButton} className="rs-icon-button" aria-label="打开侧边栏" aria-haspopup="dialog" aria-expanded={drawerOpen}
         onClick={openDrawer} type="button"><MenuOutlined aria-hidden="true" /></button>
-      <a className="rs-brand" href="#" aria-label="AutoAgent 首页"><Brand /></a>
+      <a className="rs-brand" href="#" aria-label="AutoQuant 首页"><Brand /></a>
     </div>
     <Drawer placement="left" size="min(290px, 87vw)" open={drawerOpen} onClose={() => setDrawerOpen(false)}
       aria-label="研究侧边栏" closable={false} destroyOnHidden focusable={{trap: true, focusTriggerAfterClose: false}}

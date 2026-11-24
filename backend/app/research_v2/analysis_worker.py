@@ -45,7 +45,7 @@ def check_factor(payload):
             'trading_days': valid.index.get_level_values('datetime').nunique()}
 
 
-def load_predictions(experiment):
+def load_predictions(experiment, *, validation=False):
     import numpy as np
     import pandas as pd
     from qlib.workflow import R
@@ -54,8 +54,9 @@ def load_predictions(experiment):
     for group in experiment['group_results']:
         key = group['group']
         recorder = R.get_recorder(experiment_id=group['experiment_id'], recorder_id=group['recorder_id'])
-        pred = recorder.load_object('pred.pkl')
-        label = recorder.load_object('label.pkl')
+        prefix = 'validation_' if validation else ''
+        pred = recorder.load_object(prefix + 'pred.pkl')
+        label = recorder.load_object(prefix + 'label.pkl')
         for frame in (pred, label):
             if frame.empty or frame.shape[1] != 1 or set(frame.index.names) != {'datetime', 'instrument'} or not frame.index.is_unique:
                 raise ValueError(f'{key} 预测或标签的日期与标的索引无效')
@@ -134,7 +135,7 @@ def analyze(payload):
     import pandas as pd
     from app.integrations.qlib.labels import label_fingerprint
 
-    frame = load_predictions(payload['experiment'])
+    frame = load_predictions(payload['experiment'], validation=payload.get('validation_records', False))
     dates = frame.index.get_level_values('datetime')
     if payload['operation'] == 'verify_predictions':
         window = payload['window']

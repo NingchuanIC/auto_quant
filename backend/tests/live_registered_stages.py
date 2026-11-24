@@ -39,7 +39,9 @@ def main():
     from app.main import app, research_runtimes
     from app.research_v2.registered_stages import registered_stage_registry
 
-    expected = {key: value for key, value in registered_stage_registry().entries.items() if key != 'stage.iteration'}
+    registry = registered_stage_registry().entries
+    requested = {'stage.hypothesis', 'stage.preparation', 'stage.experiment',
+                 'stage.evaluation', 'stage.report', 'stage.reflection'}
     # The harness approves each proposal as returned; the agent selects the operations.
     brief = ('研究股票三日价格反转：使用 Qlib 表达式 Ref($close,3)/$close-1。请只完成一次包含分析报告和研究反思的完整迭代，'
              '根据已经得到的产物自己提出下一项操作，每项都等待审批。固定使用 A 股 test250、80 只股票、LightGBM、'
@@ -51,7 +53,7 @@ def main():
             created, = client.get('/api/research/sessions').raise_for_status().json()
             assert created['brief'] == brief
         else:
-            created = client.post('/api/research/sessions', json={'hypothesis': brief, 'market': 'stock',
+            created = client.post('/api/research/sessions', json={'hypothesis': brief, 'market': 'stock', 'approval_mode': 'manual',
                                                                  'deepseek_api_key': key}).raise_for_status().json()
         base = f'/api/research/sessions/{created["id"]}'
         print(f'Session: {created["id"]}', flush=True)
@@ -63,7 +65,7 @@ def main():
         visited = {node['capability_id'] for node in previous['nodes'] if node['status'] == 'completed'}
         if options.resume:
             print(f'RESUME {sorted(visited)}', flush=True)
-            if len(visited) == len(expected):
+            if requested <= visited:
                 def resume_observation():
                     runtime = research_runtimes[None]
                     runtime.remember_key(created['id'], key)
@@ -75,19 +77,25 @@ def main():
                     'request_id': str(uuid4()), 'deepseek_api_key': key,
                     'message': '继续原先的一次迭代。保留已完成的节点及批准参数，让 Agent 自行选出下一步并通过结构化工具申请审批。',
                 }).raise_for_status()
-        while len(visited) < len(expected):
+        while True:
             current = wait_for(snapshot, lambda s: not s['session']['active_turn'], 135)
             if current['agent_error']:
                 raise AssertionError(current['agent_error'])
             pending = [item for item in current['proposals'] if item['status'] == 'pending']
+            if not pending and requested <= visited:
+                break
             if len(pending) != 1:
                 raise AssertionError(f'Agent returned {len(pending)} pending proposals after {sorted(visited)}: '
                                      f'{current["messages"][-1]["content"]}')
             action, = pending
             stage = action['capability_id']
-            if stage not in expected or stage in visited:
+            if stage != 'stage.diagnostic' and (stage not in requested or stage in visited):
                 raise AssertionError(f'Unexpected stage proposed by agent: {stage}')
-            spec = expected[stage]
+            if stage == 'stage.diagnostic' and any(p['status'] == 'approved' and p['capability_id'] == stage
+                    and p['input_versions'] == action['input_versions'] and p['parameters'] == action['parameters']
+                    for p in current['proposals']):
+                raise AssertionError('Agent repeated an identical diagnostic')
+            spec = registry[stage]
             spec.module_input.model_validate(action['preflight']['stage_input'])
             print(f'APPROVE {stage}', flush=True)
             execution = client.post(base + f'/proposals/{action["id"]}/approve', json={
@@ -125,9 +133,9 @@ def main():
         ended = wait_for(snapshot, lambda s: not s['session']['active_turn'], 135)
         assert not ended['agent_error'], ended['agent_error']
         assert not any(item['status'] == 'pending' for item in ended['proposals']), 'Agent proposed another iteration'
-        assert len([item for item in ended['approvals'] if item['decision'] == 'approved']) == len(expected)
+        assert len([item for item in ended['approvals'] if item['decision'] == 'approved']) == len(ended['nodes'])
         reflection, = [item for item in ended['artifacts'] if item['type'] == 'StageReflection' and item['quality'] == 'verified']
-        output = expected['stage.reflection'].output_schema.model_validate(reflection['content'])
+        output = registry['stage.reflection'].output_schema.model_validate(reflection['content'])
         assert output.hypothesis_assessment and output.decision and output.rationale and output.next_factor_specifications
         print(f'PASS one iteration, {len(visited)} agent-selected stages, all approvals recorded', flush=True)
 

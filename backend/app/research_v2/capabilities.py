@@ -389,9 +389,9 @@ async def regime(action, params):
     return Result(RegimeResult.model_validate(data), evidence=data)
 
 
-async def fit_diagnostics(action, params):
+def paired_fit_losses(group_results):
     groups = {}
-    for group in action.artifacts[0]['content']['experiment']['group_results']:
+    for group in group_results:
         metrics = group['best_metrics']
         pair = next(((key, value, metrics['valid_' + key[6:]]) for key, value in metrics.items()
                      if key.startswith('train_') and 'valid_' + key[6:] in metrics), None)
@@ -400,6 +400,11 @@ async def fit_diagnostics(action, params):
         key, train_loss, validation_loss = pair
         groups[group['group']] = {'train_' + key[6:]: train_loss, 'valid_' + key[6:]: validation_loss,
                                   'validation_minus_train': validation_loss - train_loss}
+    return groups
+
+
+async def fit_diagnostics(action, params):
+    groups = paired_fit_losses(action.artifacts[0]['content']['experiment']['group_results'])
     result = FitDiagnostics(method='train_validation_loss', groups=groups,
                             limitations=['验证集参与模型选择，损失差不能代替独立样本外检验。'])
     return Result(result, evidence=result.model_dump(mode='json'))

@@ -6,22 +6,22 @@ from app.integrations.qlib.experiment import ExperimentCancelled, ExperimentErro
 
 
 class ComputeQueue:
-    def __init__(self):
+    def __init__(self, capacity=1):
+        if capacity < 1:
+            raise ValueError('计算并发数必须至少为 1')
+        self.capacity = capacity
         self.waiting = deque()
-        self.active = None
+        self.active = set()
 
     def position(self, run_id):
         return next((i for i, (run, _) in enumerate(self.waiting, 1) if run == run_id), None)
 
     def _advance(self):
-        if self.active is not None:
-            return
-        while self.waiting:
+        while self.waiting and len(self.active) < self.capacity:
             run_id, future = self.waiting.popleft()
             if not future.done():
-                self.active = run_id
+                self.active.add(run_id)
                 future.set_result(None)
-                return
 
     def cancel_waiting(self, run_id):
         for run, future in self.waiting:
@@ -31,7 +31,7 @@ class ComputeQueue:
         return False
 
     async def execute(self, run_id, operation):
-        if self.active == run_id or self.position(run_id) is not None:
+        if run_id in self.active or self.position(run_id) is not None:
             raise RuntimeError('研究已在计算队列中')
         future = asyncio.get_running_loop().create_future()
         self.waiting.append((run_id, future))
@@ -40,8 +40,8 @@ class ComputeQueue:
             await future
             return await operation()
         finally:
-            if self.active == run_id:
-                self.active = None
+            if run_id in self.active:
+                self.active.remove(run_id)
             else:
                 self.waiting = deque(item for item in self.waiting if item[1] is not future)
                 if not future.done():

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -8,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.core.config import ARTIFACT_ROOT
 
-from .contracts import CreateSession, Decision, EditProposal, Message, ResearchError
+from .contracts import CreateSession, Decision, EditProposal, Message, ResearchError, ResearchPolicy
 from .runtime import file_record
 from .registered_stages import save_stage_factor
 from .store import public_artifact
@@ -56,8 +57,7 @@ def router_for(runtime_for, stream_allowed):
 
     @api.get('')
     async def sessions(request: Request):
-        return [s for s in runtime_for(request).store.sessions()
-                if not s.get('workflow_demo') or s['workflow_demo'].get('example_id')]
+        return runtime_for(request).store.experiment_register()
 
     @api.post('', status_code=201)
     async def create(request: Request, body: CreateSession):
@@ -69,11 +69,17 @@ def router_for(runtime_for, stream_allowed):
 
     @api.get('/model-access')
     async def model_access(request: Request):
-        return {'server_key_configured': bool(runtime_for(request).server_key)}
+        runtime = runtime_for(request)
+        return {'server_key_configured': bool(runtime.server_key), 'trial_mode': os.environ.get('QUANT_TRIAL_MODE') == '1',
+                'compute_slots': runtime.queue.capacity}
 
     @api.get('/{session_id}')
     async def snapshot(request: Request, session_id: str):
         return runtime_for(request).store.snapshot(session_id)
+
+    @api.patch('/{session_id}/policy')
+    async def set_policy(request: Request, session_id: str, body: ResearchPolicy):
+        return runtime_for(request).set_policy(session_id, body)
 
     @api.delete('/{session_id}', status_code=204)
     async def delete_session(request: Request, session_id: str):

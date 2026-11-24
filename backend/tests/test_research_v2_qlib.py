@@ -133,3 +133,88 @@ def test_real_qlib_worker_chain(market, monkeypatch):
         summary = execute(draft('research.generate_report', {'question': 'Does the factor add value?'},
                                 [result['id'], portfolio['id']]))
         assert [finding['artifact_id'] for finding in summary['content']['findings']] == [result['id'], portfolio['id']]
+
+
+def test_registered_validation_diagnostics_use_real_validation_recorders(monkeypatch):
+    """Exercise optional diagnostics through the same approval and recorder paths as the workbench."""
+    from app.modules.hypothesis import MockHypothesis
+    from app.modules.hypothesis.llm import LLMHypothesis
+    from app.research_v2 import registered_stages
+    from app.integrations.qlib import feature_catalog
+
+    path = os.environ.get('QUANT_V2_SMOKE_DATASET')
+    if not path:
+        pytest.skip('Set QUANT_V2_SMOKE_DATASET for local Qlib smoke tests')
+    root = Path(path) / 'stock'
+    monkeypatch.setenv('QUANT_STOCK_DATA_ROOT', str(root))
+    monkeypatch.setattr(registered_stages, 'STOCK_DATA_ROOT', root)
+    monkeypatch.setattr(feature_catalog, 'CATALOG', root / 'features' / 'catalog.json')
+    monkeypatch.setattr(LLMHypothesis, 'execute', MockHypothesis.execute)
+
+    async def select(runtime, session_id, turn, key):
+        snapshot = runtime.store.snapshot(session_id)
+        artifacts = snapshot['artifacts']
+        by_kind = {a['type']: a for a in artifacts}
+        analysis = [a for a in artifacts if a['type'] == 'StageDiagnostic']
+        if not artifacts:
+            stage, inputs, params = 'hypothesis', [], {}
+        elif 'StagePreparation' not in by_kind:
+            stage, inputs, params = 'preparation', [by_kind['StageHypothesis']], {'settings': {
+                'instrument_limit': 70, 'num_boost_round': 6, 'early_stopping_rounds': 3,
+                'train_start': '2018-01-02', 'train_end': '2018-04-27', 'valid_start': '2018-05-02',
+                'valid_end': '2018-06-29', 'test_start': '2018-07-02', 'test_end': '2018-08-31',
+            }}
+        elif 'StageExperiment' not in by_kind:
+            stage, inputs, params = 'experiment', [by_kind['StagePreparation']], {}
+        elif 'StageEvaluation' not in by_kind:
+            stage, inputs, params = 'evaluation', [by_kind['StageExperiment']], {}
+        elif len(analysis) < 2:
+            method = 'fit_gap' if not analysis else 'validation_stability'
+            stage, inputs, params = 'diagnostic', [by_kind['StageExperiment'], by_kind['StageEvaluation']], {'method': method}
+        else:
+            return AgentReply('验证期证据已提交，研究收束。')
+        draft = ProposalDraft(capability_id=f'stage.{stage}', title=stage, research_question='动量信号是否稳定',
+                              rationale='根据现有证据选择下一步', skill='factor-research',
+                              input_artifact_ids=[a['id'] for a in inputs], parameters=params,
+                              success_criteria=['共同样本可核验'], failure_criteria=['缺少有效样本'])
+        return AgentReply('已选择下一项分析', draft)
+
+    with TestClient(app) as client:
+        runtime = research_runtimes[None]
+        runtime.agent = select
+        session = client.post('/api/research/sessions', json={
+            'hypothesis': '十日动量能否解释后续收益', 'deepseek_api_key': 'test-key', 'approval_mode': 'auto',
+            'maximum_iterations': 1,
+        }).raise_for_status().json()
+        base = '/api/research/sessions/' + session['id']
+
+        def terminal(state):
+            return (state['agent_error'] or any(r['status'] == 'failed' for r in state['executions'])
+                    or any(p['status'] == 'pending' for p in state['proposals'])
+                    or (len(state['artifacts']) == 6 and not state['session']['active_turn']))
+
+        state = wait_until(lambda: client.get(base).raise_for_status().json(), terminal, seconds=300)
+        assert not state['agent_error'], state['agent_error']
+        assert all(r['status'] == 'completed' for r in state['executions']), state['executions'][-1]['error']
+        assert len(state['approvals']) == 6 and all(a['source'] == 'auto' for a in state['approvals'])
+        fit, stability = [a['content'] for a in state['artifacts'] if a['type'] == 'StageDiagnostic']
+        assert fit['method'] == 'fit_gap' and any('验证损失 −' in m['name'] for m in fit['metrics'])
+        assert stability['method'] == 'validation_stability' and len(stability['metrics']) == 15
+        assert fit['experiment_id'] == stability['experiment_id']
+        assert fit['window'] == stability['window']
+        assert '2018-05-02' <= stability['window']['start'] < stability['window']['end'] <= '2018-06-29'
+        for artifact in state['artifacts']:
+            if artifact['type'] == 'StageDiagnostic':
+                assert artifact['evidence_ids'] and len(artifact['input_artifact_ids']) == 2
+
+        hypothesis, experiment, diagnostic = [next(a for a in state['artifacts'] if a['type'] == kind)
+                                              for kind in ('StageHypothesis', 'StageExperiment', 'StageDiagnostic')]
+        reflection = ProposalDraft(capability_id='stage.reflection', title='验证期证据反思', research_question='是否值得迭代',
+                                   rationale='使用验证诊断提出新假设', skill='evidence-based-reflection',
+                                   input_artifact_ids=[hypothesis['id'], experiment['id'], diagnostic['id']], parameters={},
+                                   success_criteria=['使用验证证据'], failure_criteria=['缺少诊断'])
+        # A reflection can be proposed before the test evaluation exists.
+        preview = runtime.preview(session['id'], reflection)
+        inp = preview['preflight']['stage_input']
+        assert inp['evaluation'] is None and inp['experiment_history'][0]['artifact_id'] == diagnostic['id']
+        assert diagnostic['evidence_ids'][0] in preview['evidence_refs']

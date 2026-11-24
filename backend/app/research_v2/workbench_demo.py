@@ -21,6 +21,7 @@ STAGES = (
     ('iteration', '保存本轮结论与下一轮问题', '整理已确认的规则和下一次可检验的问题。'),
 )
 TOTAL = len(STAGES) * 3
+SENSITIVITY = ('diagnostic', '检验单期极端收益的影响', '前后段收益差方向相反，逐段剔除绝对收益差最大的一期，再检查方向。')
 
 
 def _prices():
@@ -111,6 +112,17 @@ def _result(records, stage):
                 'statistics': stats}
     stats = content('evaluation')['statistics']
     all_periods, early, later = stats['overall'], stats['early'], stats['later']
+    if stage == 'diagnostic':
+        windows = content('experiment')['windows']
+        split = early['window_count']
+        rows = []
+        for label, segment in [('前段', windows[:split]), ('预留后段', windows[split:])]:
+            largest = max(segment, key=lambda period: abs(period['gap']))
+            remaining = [period for period in segment if period['signal_day'] != largest['signal_day']]
+            rows.append([label, str(largest['signal_day']), _gap(_statistics(segment)['gap']), _gap(_statistics(remaining)['gap'])])
+        return {'summary': '分段检查了单个极端持有期对平均收益差的影响。该结果仅用于解释本次模拟。',
+                'facts': _facts(分段数=len(rows), 每段剔除窗口=1),
+                'rows': {'columns': ['区间', '剔除的信号日', '原平均收益差', '剔除后收益差'], 'values': rows}}
     if stage == 'report':
         return {'summary': f'共比较 {all_periods["window_count"]} 个五日持有期。靠前组减其余组的平均收益差为'
                            f'{_gap(all_periods["gap"])}，有 {all_periods["positive_windows"]} 期靠前组收益更高。',
@@ -122,7 +134,7 @@ def _result(records, stage):
                 'facts': _facts(前段收益差=_gap(early['gap']), 后段收益差=_gap(later['gap']), 预留后段领先期数=later['positive_windows'],
                                 下一轮问题=NEXT), 'next_question': NEXT}
     return {'summary': '第一轮已完成。下一轮可保留同一排名与交易规则，改变模拟样本，再比较结论。',
-            'formula': FORMULA, 'facts': _facts(本轮结论=content('report')['summary'], 下一轮研究问题=content('reflection')['next_question']),
+            'formula': FORMULA, 'facts': _facts(本轮结论=content('reflection')['summary'], 下一轮研究问题=content('reflection')['next_question']),
             'completed_iteration': 1, 'next_question': NEXT}
 
 
@@ -197,7 +209,7 @@ def start_demo(runtime, source_id: str | None, restart_of: str | None = None):
         records.create_session('流程演示 · 十日涨幅与五日收益', 'stock', brief)
         demo = {'session_id': demo_id, 'source_id': source_id, 'source_brief': source_brief, 'example_brief': BRIEF,
                 'step': 0, 'total_steps': TOTAL, 'completed_stages': 0, 'stage': 'origin', 'phase': 'origin',
-                'finished': False, 'data_source': 'synthetic', 'seed': SEED, 'restart_of': restart_of}
+                'finished': False, 'data_source': 'synthetic', 'seed': SEED, 'restart_of': restart_of, 'adaptive': True}
         records.update_session(workflow_demo=demo)
         index_records.put('demo_index', {'id': 'latest', 'latest_id': demo_id}, update=bool(index))
         _message(records, 'brief', 'user', brief)
@@ -206,15 +218,17 @@ def start_demo(runtime, source_id: str | None, restart_of: str | None = None):
         return demo
 
 
-def _propose(records, index, stage, title, reason, brief):
-    previous = STAGES[index - 1][0] if index else None
-    inputs = [previous + '-result'] if previous else []
+def _propose(records, stage, title, reason, brief):
+    nodes = records.items('node')
+    previous = nodes[-1] if nodes else None
+    inputs = previous['output_artifact_ids'] if previous else []
+    evidence = [key for artifact_id in inputs for key in records.get('artifact', artifact_id)['evidence_ids']]
     proposal = {'id': stage + '-proposal', 'version': 1, 'status': 'pending', 'created_at': now(),
                 'title': title, 'capability_id': 'stage.' + stage, 'skill': 'workflow-demo',
                 'research_question': brief, 'rationale': reason, 'parameters': {'seed': SEED},
                 'preflight': {'iteration': 1, 'stage_input': {'seed': SEED, 'study': brief}},
-                'parent_node_ids': [previous + '-node'] if previous else [], 'input_artifact_ids': inputs,
-                'input_versions': {key: 1 for key in inputs}, 'evidence_refs': [], 'preserved_settings': [],
+                'parent_node_ids': [previous['id']] if previous else [], 'input_artifact_ids': inputs,
+                'input_versions': {key: 1 for key in inputs}, 'evidence_refs': evidence, 'preserved_settings': [],
                 'changed_conditions': [], 'expected_outputs': [title], 'success_criteria': [reason],
                 'limitations': ['演示仅使用模拟数据。'], 'failure_criteria': []}
     proposal['digest'] = checksum({'session_id': records.session_id, **proposal})
@@ -242,7 +256,7 @@ def _begin(runtime, records, stage):
     records.event('execution.started', execution['progress'], execution_id=execution_id, node_id=node_id)
 
 
-def _complete(records, index, stage, demo):
+def _complete(records, stage, demo):
     node = records.get('node', stage + '-node')
     execution = records.get('execution', node['execution_id'])
     if example_id := demo.get('example_id'):
@@ -251,13 +265,18 @@ def _complete(records, index, stage, demo):
         result = _result(records, stage)
     timestamp = now()
     artifact_id = stage + '-result'
+    evidence_id = stage + '-evidence'
     artifact = {'id': artifact_id, 'type': 'Stage' + stage.title(), 'node_id': node['id'],
                 'market': 'stock', 'quality': 'synthetic', 'version': 1, 'schema_version': 1,
-                'evidence_ids': [], 'content': result, 'files': [], 'created_at': timestamp,
+                'evidence_ids': [evidence_id], 'content': result, 'files': [], 'created_at': timestamp,
                 'metadata': {'demo': True, 'iteration': 1, 'stage_input': {'seed': SEED, 'study': demo['example_brief']},
-                             'stage_lineage': {name: name + '-result' for name, _, _ in STAGES[:index]}},
+                             'stage_lineage': {n['capability_id'].removeprefix('stage.'): n['output_artifact_ids'][0]
+                                               for n in records.items('node') if n['output_artifact_ids']}},
                 'provenance': {'source': 'synthetic', 'seed': SEED, 'input_artifact_ids': node['input_artifact_ids']}}
     records.put('artifact', artifact)
+    records.put('evidence', {'id': evidence_id, 'artifact_id': artifact_id, 'node_id': node['id'],
+                             'kind': artifact['type'], 'observations': {'source': 'synthetic', 'seed': SEED,
+                             'facts': result['facts']}})
     node.update(status='completed', output_artifact_ids=[artifact_id], updated_at=timestamp)
     execution.update(status='completed', progress={'message': result['summary']}, completed_at=timestamp)
     records.put('execution', execution, update=True)
@@ -284,12 +303,16 @@ def advance_demo(runtime, demo_id, expected_step: int):
             stage, title, reason = EXAMPLES[example_id]['stages'][index]
         else:
             stage, title, reason = STAGES[index]
+            if demo.get('adaptive') and stage == 'report':
+                stats = records.get('artifact', 'evaluation-result')['content']['statistics']
+                if stats['early']['gap'] * stats['later']['gap'] < 0:
+                    stage, title, reason = SENSITIVITY
         if phase_index == 0:
-            _propose(records, index, stage, title, reason, demo['example_brief'])
+            _propose(records, stage, title, reason, demo['example_brief'])
         elif phase_index == 1:
             _begin(runtime, records, stage)
         else:
-            _complete(records, index, stage, demo)
+            _complete(records, stage, demo)
         step = expected_step + 1
         demo = {**demo, 'step': step, 'completed_stages': step // 3, 'stage': stage,
                 'phase': ('pending', 'running', 'completed')[phase_index], 'finished': step == TOTAL}
