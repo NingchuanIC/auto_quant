@@ -190,7 +190,9 @@ def test_registered_runtime_requires_stage_inputs_and_rejects_undeclared_actions
     assert set(runtime.registry.entries) == {'stage.hypothesis', 'stage.preparation', 'stage.experiment',
                                             'stage.evaluation', 'stage.walk_forward', 'stage.factor_correlation',
                                             'stage.orthogonalization', 'stage.neutralization', 'stage.report', 'stage.reflection',
-                                            'stage.iteration'}
+                                            'stage.iteration', 'stage.parameter_sensitivity', 'stage.marginal_contribution',
+                                            'stage.ablation', 'stage.robustness', 'stage.statistical_significance',
+                                            'stage.risk_exposure'}
     session_id = store.create('校验权限', 'stock')['id']
     for unknown in ('factor.construct', 'python.execute', 'stage.measurement', 'stage.diagnostic'):
         with pytest.raises(ResearchError) as rejected:

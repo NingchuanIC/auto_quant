@@ -1,0 +1,12 @@
+{
+  "name": "消融实验",
+  "when": "已有已完成实验，需要量化某个新增因子在全量因子集合中的留一贡献。",
+  "inputs": [
+    "验证期：1 份 StageExperiment"
+  ],
+  "skill": "experiment-design",
+  "requires_model": false,
+  "order": 6.83,
+  "review": "确认待移除因子、全量特征集合、冻结训练设置及验证评分范围。审批将重训两组。",
+  "category": "独立分析"
+}

@@ -233,6 +233,7 @@ async def run_worker(operation, action, payload):
         'signal': '正在计算共同样本的 IC 与 Rank IC', 'robustness': '正在计算各时间窗的信号指标',
         'regime': '正在计算滞后波动率分层的信号指标',
         'factor_diagnostic': '正在对齐冻结实验样本并计算独立因子诊断',
+        'experiment_check': '正在计算冻结预测的配对检验',
     }
     action.events.emit(action.context.run_id, 'ANALYSIS_PROGRESS', descriptions[operation])
     process = await asyncio.create_subprocess_exec(

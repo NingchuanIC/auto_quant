@@ -1,0 +1,13 @@
+{
+  "name": "时间稳健性分析",
+  "when": "已有配对模型预测，需要检查因子增量是否集中在某一段时间。",
+  "inputs": [
+    "验证期：1 份 StageExperiment",
+    "测试期：1 份 StageExperiment + 其直接 StageEvaluation"
+  ],
+  "skill": "backtest-and-robustness",
+  "requires_model": false,
+  "order": 6.84,
+  "review": "确认样本用途、三个连续子窗、标签边界及各窗覆盖门槛。",
+  "category": "独立分析"
+}

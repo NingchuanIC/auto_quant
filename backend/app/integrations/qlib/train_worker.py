@@ -17,6 +17,7 @@ def main():
     from app.integrations.qlib.labels import label_expression, last_signal_day, label_fingerprint
     data = json.loads(sys.stdin.readline())
     capture_validation = data.pop("capture_validation", False)
+    ablation_factor_id = data.pop("ablation_factor_id", None)
     # Qlib 0.9.7 uses MLflow's local file recorder; newer MLflow requires opt-in.
     os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     from app.contracts.research import ExperimentInput
@@ -28,6 +29,12 @@ def main():
     inp = ExperimentInput.model_validate(data)
     factors = inp.factor_specifications
     if not factors: raise ValueError("未提供新因子，无法建立实验组")
+    ablation_index = None
+    if ablation_factor_id is not None:
+        targets = [i for i, factor in enumerate(factors) if factor.factor_id == ablation_factor_id]
+        if not inp.research_validation_only or inp.rank_ic_source or len(targets) != 1:
+            raise ValueError("消融需要唯一新增因子及仅验证期的训练配置")
+        ablation_index, = targets
     new_expr = []
     for factor in factors:
         if factor.implementation_type != "QLIB_EXPRESSION" or not factor.qlib_expression:
@@ -97,14 +104,15 @@ def main():
         emit("log", message=f"限制使用 {len(instruments)} 个标的；作为固定列表，不会自动按指数成分历史变化。")
     for group, include_new in (("control", False), ("experiment", True)):
         emit("group", group=group, message="正在构建 Qlib 数据集")
-        expr = list(base_expr) + (new_expr if include_new else [])
-        names = list(base_names) + ([f"NEW_{i+1}" for i in range(len(new_expr))] if include_new else [])
+        kept = [i for i in range(len(new_expr)) if include_new or (ablation_index is not None and i != ablation_index)]
+        expr = [*base_expr, *(new_expr[i] for i in kept)]
+        names = [*base_names, *(f"NEW_{i+1}" for i in kept)]
         # Load identical raw rows for both groups. Extra fields can expand Qlib's
         # index even when they are missing; drop new columns only after loading.
         loader_expr = list(base_expr) + new_expr
         loader_names = list(base_names) + [f"NEW_{i+1}" for i in range(len(new_expr))]
         loader = QlibDataLoader(config={"feature":[loader_expr, loader_names], "label":[[label_expression(settings.label_horizon_days)],["LABEL0"]]})
-        processors = ([] if include_new else [ControlFeatureSelector(len(new_expr))]) + [RobustZScoreNorm(*segments["train"], fields_group="feature"), Fillna(fields_group="feature")]
+        processors = ([] if include_new else [ControlFeatureSelector(len(new_expr), only=ablation_index)]) + [RobustZScoreNorm(*segments["train"], fields_group="feature"), Fillna(fields_group="feature")]
         handler = DataHandlerLP(instruments=instruments, start_time=str(settings.train_start), end_time=str(data_end), data_loader=loader, infer_processors=processors, learn_processors=[DropnaLabel()])
         dataset = DatasetH(handler=handler, segments=segments)
         if rolling and group == 'control':

@@ -21,10 +21,8 @@ def check_dataset(inp):
     return dates
 
 
-def read_panel(inp, factors):
-    from qlib.data import D
-
-    calendar = pd.DatetimeIndex(check_dataset(inp))
+def read_scores(inp, calendar):
+    calendar = pd.DatetimeIndex(calendar)
     experiment = {'group_results': [recorder.model_dump() for recorder in inp.recorders]}
     predictions = load_predictions(experiment, validation=inp.validation_records)
     dates = predictions.index.get_level_values('datetime')
@@ -33,6 +31,13 @@ def read_panel(inp, factors):
         raise ResearchError('DATA_LEAKAGE_RISK', 'Recorder 含冻结窗口以外或不在交易日历上的信号日期。')
     if inp.label_fingerprint and label_fingerprint(predictions.label, inp.label_horizon_days) != inp.label_fingerprint:
         raise ResearchError('INCOMPATIBLE_ARTIFACT', 'Recorder 标签与实验提交的样本指纹不一致。')
+    return predictions
+
+
+def read_panel(inp, factors, *, include_scores=False):
+    from qlib.data import D
+
+    predictions = read_scores(inp, check_dataset(inp))
     instruments = predictions.index.get_level_values('instrument').unique().tolist()
     expressions = list(dict.fromkeys(factor.expression for factor in factors))
     values = D.features(instruments, expressions, start_time=str(inp.signal_window.start),
@@ -44,6 +49,8 @@ def read_panel(inp, factors):
     values = values.reorder_levels(order).reindex(predictions.index)
     panel = pd.DataFrame({factor.key: values[factor.expression] for factor in factors}, dtype='float64')
     panel['label'] = predictions.label
+    if include_scores:
+        panel[['control', 'experiment']] = predictions[['control', 'experiment']]
     return panel.replace([np.inf, -np.inf], np.nan)
 
 

@@ -256,7 +256,7 @@ def risk_fields(risk, market):
     return set()
 
 
-def diagnostic_preflight(action, params, schema=DiagnosticInput):
+def diagnostic_preflight(action, params, schema=DiagnosticInput, *, extra_fields=()):
     market = action.session['market']
     trained, evaluated, lineage, iteration = check_sources(action, params.split)
     experiment = ExperimentOutput.model_validate(trained['content'])
@@ -305,7 +305,7 @@ def diagnostic_preflight(action, params, schema=DiagnosticInput):
                 for i, item in enumerate(settings.baseline_factors, 1)]
     candidates = [Factor(key=f'NEW_{i}', name=item.factor_name, expression=item.qlib_expression)
                   for i, item in enumerate(approved.factor_specifications, 1)]
-    fields = risk_fields(getattr(params, 'risk', None), market)
+    fields = risk_fields(getattr(params, 'risk', None), market) | set(extra_fields)
     for factor in baseline + candidates:
         try:
             factor.expression = compile_expression(factor.expression, market)
@@ -331,6 +331,7 @@ def diagnostic_preflight(action, params, schema=DiagnosticInput):
                  dataset_fingerprint=data['fingerprint'], **params.model_dump())
     record_input(action, inp, lineage, iteration)
     action.metadata['research_settings'] = settings.model_dump(mode='json')
+    return inp
 
 
 async def run_diagnostic(action, method, input_schema, report_schema):

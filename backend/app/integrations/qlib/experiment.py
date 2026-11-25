@@ -14,8 +14,9 @@ class ExperimentCancelled(Exception): pass
 class RollingSampleShortage(ExperimentError): pass
 
 class QlibExperimentBackend:
-    def __init__(self, events, *, capture_validation=False):
+    def __init__(self, events, *, capture_validation=False, ablation_factor_id=None):
         self.capture_validation = capture_validation
+        self.ablation_factor_id = ablation_factor_id
         self.events = events
         self.processes = {}
         self.cancelled = set()
@@ -44,6 +45,8 @@ class QlibExperimentBackend:
         self.processes[context.run_id] = process
         try:
             payload = {**inp.model_dump(mode="json"), "capture_validation": self.capture_validation}
+            if self.ablation_factor_id is not None:
+                payload["ablation_factor_id"] = self.ablation_factor_id
             process.stdin.write((json.dumps(payload) + "\n").encode("utf-8"))
             try: await process.stdin.drain()
             except (BrokenPipeError, ConnectionResetError):
