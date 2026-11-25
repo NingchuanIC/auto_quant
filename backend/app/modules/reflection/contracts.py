@@ -32,6 +32,7 @@ class RegisteredReflectionInput(ReflectionInput):
     mode: ReflectionMode | None = None
     aggregate_sections: list[dict] = Field(default_factory=list)
     test_measurements: list[dict] = Field(default_factory=list)
+    prior_expressions: list[str] = Field(default_factory=list)
 
     @model_validator(mode='after')
     def has_observations(self):

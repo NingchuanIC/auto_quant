@@ -71,3 +71,22 @@ test('plots the saved values once per round, keeps missing metrics empty and bre
   expect(drawdown.querySelectorAll('circle')).toHaveLength(2);
   expect(drawdown.querySelectorAll('.trend-line')).toHaveLength(0);
 });
+
+test('falls back to verified StageReflection assessment on the final round when StageIteration was not run', () => {
+  const third = evaluation('third', 3, .2, '2024-12-31');
+  const finalReflection: ResearchArtifact = {
+    id: 'refl-3', node_id: 'node-refl-3', type: 'StageReflection', version: 1, schema_version: 1,
+    evidence_ids: [], quality: 'verified', metadata: {iteration: 3},
+    content: {hypothesis_assessment: '第三轮实验组 Rank IC 与累计收益均显著优于对照组。'},
+  };
+  render(<ResearchIterationSummary state={{...state, artifacts: [...state.artifacts, third, finalReflection], session: {
+    ...state.session, iteration_summaries: {
+      '1': {rank_ic: .08, cumulative_return: -.10, max_drawdown: -.13, assessment: '首轮初见正向增量。'},
+      '2': {rank_ic: .10, cumulative_return: -.09, max_drawdown: -.12, assessment: '二轮缩短窗口后增益扩大。'},
+      '3': {rank_ic: .12, cumulative_return: -.08, max_drawdown: -.11, assessment: null},
+    },
+  }}} onInspect={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', {name: '迭代汇总'}));
+  const table = within(screen.getByRole('table', {name: '各轮指标与评价'}));
+  expect(table.getByRole('cell', {name: '第三轮实验组 Rank IC 与累计收益均显著优于对照组。'})).toBeTruthy();
+});
