@@ -14,7 +14,7 @@
   --aq-panel: #ffffff;
   --aq-accent: #08796e;
   --aq-danger: #ad4b39;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Heiti SC", "Microsoft YaHei", "Source Han Sans SC", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--aq-ink);
   background: var(--aq-paper);
   font-size: 14px;

@@ -34,7 +34,8 @@
 .research-note-source blockquote {
   margin: 0;
   max-width: 40em;
-  font-family: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", SimSun, Georgia, serif;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Heiti SC", "Microsoft YaHei", "Source Han Sans SC", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 560;
   font-size: clamp(17px, 5.5cqw, 22px);
   line-height: 1.75;
   white-space: pre-wrap;

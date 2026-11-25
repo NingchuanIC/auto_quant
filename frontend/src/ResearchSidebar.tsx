@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type MouseEvent} from 'react';
+import {useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent} from 'react';
 import {Drawer, Dropdown, Input, Modal, type InputRef} from 'antd';
 import {
   CloseOutlined, DatabaseOutlined, DeleteOutlined, EllipsisOutlined, FileTextOutlined, FilterOutlined, FormOutlined, FundOutlined, HistoryOutlined,
@@ -55,6 +55,15 @@ export default function ResearchSidebar({hash, sessions, loading, error, onRetry
   const [mobile, setMobile] = useState(() => window.matchMedia?.(mobileQuery).matches ?? false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('autoquant-sidebar-width'));
+      return Number.isFinite(saved) && saved >= 180 && saved <= 380 ? saved : 228;
+    } catch {
+      return 228;
+    }
+  });
+  const [resizing, setResizing] = useState(false);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<Status>('all');
   const [menuSession, setMenuSession] = useState<string | null>(null);
@@ -157,11 +166,37 @@ export default function ResearchSidebar({hash, sessions, loading, error, onRetry
     }
   }
 
+  function updateSidebarWidth(next: number) {
+    const clamped = Math.min(380, Math.max(180, Math.round(next)));
+    setSidebarWidth(clamped);
+    try { localStorage.setItem('autoquant-sidebar-width', String(clamped)); } catch { /* ignore storage restrictions */ }
+  }
+  function startSidebarResize(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || mobile || rail) return;
+    event.preventDefault();
+    setResizing(true);
+    const move = (next: PointerEvent) => {
+      const box = sidebar.current?.getBoundingClientRect();
+      if (!box) return;
+      updateSidebarWidth(next.clientX - box.left);
+    };
+    const stop = () => {
+      setResizing(false);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+  }
+
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const visible = sessions.filter(session =>
     (status === 'all' || sessionState(session) === status) &&
     words.every(word => [session.title, session.brief].some(text => text?.toLocaleLowerCase().includes(word))));
-  const panel = <aside className="research-sidebar" data-collapsed={rail} aria-label="侧边栏" ref={sidebar}>
+  const panel = <aside className="research-sidebar" data-collapsed={rail} data-resizing={resizing ? 'true' : undefined}
+    style={!mobile && !rail ? {width: `${sidebarWidth}px`} : undefined} aria-label="侧边栏" ref={sidebar}>
     <div className="rs-brand-row">
       {!rail && <a className="rs-brand" href="#" aria-label="AutoQuant 首页" onClick={e => follow(e)}><Brand /></a>}
       {mobile
@@ -250,6 +285,9 @@ export default function ResearchSidebar({hash, sessions, loading, error, onRetry
         <LogoutOutlined aria-hidden="true" /><span className="rs-item-label">退出 {owner}</span>
       </button>}
     </div>
+    {!mobile && !rail && <div className="rs-sidebar-resizer" role="separator" aria-orientation="vertical"
+      aria-label="拖动调整左侧导航栏宽度" title="左右拖动调整侧边栏宽度（双击恢复默认）"
+      onPointerDown={startSidebarResize} onDoubleClick={() => updateSidebarWidth(228)} />}
   </aside>;
 
   return <>

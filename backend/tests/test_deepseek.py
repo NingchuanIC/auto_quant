@@ -151,6 +151,25 @@ async def test_provider_retries_invalid_json_without_exposing_response():
     response = await DeepSeekProvider('key', httpx.MockTransport(handler)).generate(LLMRequest(request_id='c', run_id='r', module_name='reflection'))
     assert calls == 2 and response.response == {'ok': True}
 
+
+@pytest.mark.asyncio
+async def test_provider_retries_transient_network_and_server_errors():
+    from app.llm.gateway import LLMRequest
+    calls = 0
+
+    async def handler(request):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise httpx.RemoteProtocolError('peer closed connection')
+        if calls == 2:
+            return httpx.Response(503, text='upstream overloaded')
+        return httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {'content': '```json\n{"ok": true}\n```'}}]})
+
+    response = await DeepSeekProvider('key', httpx.MockTransport(handler)).generate(
+        LLMRequest(request_id='c', run_id='r', module_name='reflection'))
+    assert calls == 3 and response.response == {'ok': True}
+
 @pytest.mark.asyncio
 async def test_later_hypothesis_retries_unregistered_fields():
     from app.llm.gateway import LLMRequest

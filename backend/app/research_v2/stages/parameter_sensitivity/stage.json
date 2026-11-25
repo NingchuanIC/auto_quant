@@ -1,0 +1,12 @@
+{
+  "name": "参数敏感性分析",
+  "when": "已有只改变同一项模型超参数的多个实验，需要检验因子增量对参数的敏感程度。",
+  "inputs": [
+    "验证期：3–6 份同轮同假设的 StageExperiment"
+  ],
+  "skill": "experiment-design",
+  "requires_model": false,
+  "order": 6.81,
+  "review": "确认参考实验、唯一变化的模型参数、取值与共同验证样本。",
+  "category": "独立分析"
+}

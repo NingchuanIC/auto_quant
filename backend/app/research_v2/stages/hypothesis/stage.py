@@ -16,8 +16,14 @@ from pydantic import Field
 
 
 class HypothesisOptions(Contract):
-    research_request: str | None = Field(default=None, min_length=1, max_length=4000)
-    experiment_settings_request: str = Field(default='', max_length=4000)
+    research_request: str | None = Field(
+        default=None, min_length=1, max_length=4000,
+        description='首轮研究问题或假设描述（保留用户原意；单标的时间序列 Qlib 表达式不支持无窗口截面 Rank($x)）。',
+    )
+    experiment_settings_request: str = Field(
+        default='', max_length=4000,
+        description='仅填写训练与数据切分设置（如 market、model、超参数、日期区间、label_horizon_days=1或5；系统5日标签固定为 Ref($close,-6)/Ref($close,-1)-1，无需手写标签公式，切勿放入候选因子公式或后续 stage.neutralization/evaluation 诊断计划）。默认可留空。',
+    )
     revision_feedback: str = Field(default='', max_length=2000)
 
 

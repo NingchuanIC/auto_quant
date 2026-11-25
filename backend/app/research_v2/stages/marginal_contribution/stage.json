@@ -1,0 +1,13 @@
+{
+  "name": "边际贡献分析",
+  "when": "已有基准模型与增添因子后的配对预测，需要量化新增因子集合带来的信号变化。",
+  "inputs": [
+    "验证期：1 份 StageExperiment",
+    "测试期：1 份 StageExperiment + 其直接 StageEvaluation"
+  ],
+  "skill": "model-and-signal-analysis",
+  "requires_model": false,
+  "order": 6.82,
+  "review": "确认新增因子集合、同源样本、标签和覆盖门槛。",
+  "category": "独立分析"
+}

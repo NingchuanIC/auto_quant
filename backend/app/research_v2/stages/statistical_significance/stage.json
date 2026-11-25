@@ -1,0 +1,13 @@
+{
+  "name": "统计显著性检验",
+  "when": "已有配对预测，需要检验平均日度 Rank IC 增量是否区别于零。",
+  "inputs": [
+    "验证期：1 份 StageExperiment",
+    "测试期：1 份 StageExperiment + 其直接 StageEvaluation"
+  ],
+  "skill": "backtest-and-robustness",
+  "requires_model": false,
+  "order": 6.85,
+  "review": "确认单一主要指标、双侧 5% 检验、最少 30 个有效日及至少 80% 日历覆盖。",
+  "category": "独立分析"
+}

@@ -186,7 +186,15 @@ def check_sources(action, split):
                 or evaluation_lineage != {**lineage, 'evaluation': evaluated['id']}):
             raise ResearchError('INCOMPATIBLE_ARTIFACT', '实验与回测须同轮、同假设，且回测须直接引用该实验。')
         lineage = evaluation_lineage
-    if any(set(parent.get('output_artifact_ids', [])).isdisjoint(lineage.values()) for parent in action.parents):
+    lineage_ids = set(lineage.values())
+    if any(
+        set(parent.get('output_artifact_ids', [])).isdisjoint(lineage_ids)
+        and (
+            trained['id'] not in (parent.get('input_artifact_ids') or [])
+            or parent.get('iteration') not in (None, iteration)
+        )
+        for parent in action.parents
+    ):
         raise ResearchError('INCOMPATIBLE_ARTIFACT', '父节点须属于所引用实验的来源链。')
     return trained, evaluated, lineage, iteration
 
@@ -248,7 +256,7 @@ def risk_fields(risk, market):
     return set()
 
 
-def diagnostic_preflight(action, params, schema=DiagnosticInput):
+def diagnostic_preflight(action, params, schema=DiagnosticInput, *, extra_fields=()):
     market = action.session['market']
     trained, evaluated, lineage, iteration = check_sources(action, params.split)
     experiment = ExperimentOutput.model_validate(trained['content'])
@@ -297,7 +305,7 @@ def diagnostic_preflight(action, params, schema=DiagnosticInput):
                 for i, item in enumerate(settings.baseline_factors, 1)]
     candidates = [Factor(key=f'NEW_{i}', name=item.factor_name, expression=item.qlib_expression)
                   for i, item in enumerate(approved.factor_specifications, 1)]
-    fields = risk_fields(getattr(params, 'risk', None), market)
+    fields = risk_fields(getattr(params, 'risk', None), market) | set(extra_fields)
     for factor in baseline + candidates:
         try:
             factor.expression = compile_expression(factor.expression, market)
@@ -323,6 +331,7 @@ def diagnostic_preflight(action, params, schema=DiagnosticInput):
                  dataset_fingerprint=data['fingerprint'], **params.model_dump())
     record_input(action, inp, lineage, iteration)
     action.metadata['research_settings'] = settings.model_dump(mode='json')
+    return inp
 
 
 async def run_diagnostic(action, method, input_schema, report_schema):

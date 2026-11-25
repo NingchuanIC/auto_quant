@@ -1,0 +1,13 @@
+{
+  "name": "检查风险暴露",
+  "when": "已有基准与新增因子模型的配对评分，需要核查评分随风险暴露变化的程度。",
+  "inputs": [
+    "验证期：1 份 StageExperiment",
+    "测试期：1 份 StageExperiment + 其直接 StageEvaluation"
+  ],
+  "skill": "backtest-and-robustness",
+  "requires_model": false,
+  "order": 6.86,
+  "review": "确认风险字段、可得时点、评分样本与覆盖门槛。",
+  "category": "独立分析"
+}

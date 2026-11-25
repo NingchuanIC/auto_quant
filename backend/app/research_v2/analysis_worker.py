@@ -177,6 +177,10 @@ def main():
         from app.research_v2.stages.factor_diagnostic_worker import analyze_diagnostic
 
         return analyze_diagnostic(payload['method'], payload['input'])
+    if payload['operation'] == 'experiment_check':
+        from app.research_v2.stages.experiment_check_worker import analyze_check
+
+        return analyze_check(payload['method'], payload['input'])
     raise ValueError('工作进程操作无效')
 
 

@@ -39,11 +39,24 @@ def missing_stock_feature_files(feature_root, instruments, fields):
     return missing
 
 def canonical(field: str, asset_type: str = 'stock') -> str:
-    value = field.strip().lower()
-    for item in load_catalog(asset_type):
-        if value == item['name'] or value in (alias.lower() for alias in item.get('aliases', [])):
+    raw = unicodedata.normalize('NFKC', field).strip()
+    value = raw.lower()
+    bare = value.lstrip('$')
+    base_no_paren = re.sub(r'\([^()]*\)', '', value).strip().lstrip('$')
+    catalog = load_catalog(asset_type)
+    supported_names = {item['name'] for item in catalog}
+    # Direct match on name or alias (with or without leading $ / parenthesized unit)
+    for item in catalog:
+        aliases = {alias.lower() for alias in item.get('aliases', [])}
+        if bare == item['name'] or value in aliases or base_no_paren == item['name'] or base_no_paren in aliases:
             return '$' + item['name']
-    return ALIASES.get(value, value)
+    # Match single explicit $field token embedded in a descriptive label like "日换手率 ($turnover_rate)"
+    embedded = {m.lower().lstrip('$') for m in re.findall(r'\$[A-Za-z_][A-Za-z0-9_]*', raw)}
+    if len(embedded) == 1:
+        token = next(iter(embedded))
+        if token in supported_names:
+            return '$' + token
+    return ALIASES.get(value, ALIASES.get(base_no_paren, value))
 
 def requested_market(value: str) -> str | None:
     value = re.sub(r'\s+', '', value.lower())
@@ -51,8 +64,24 @@ def requested_market(value: str) -> str | None:
     if not match: return None
     return 'test250' if match.group(1) in ('test250', '测试250') else 'csi300' if match.group(1) in ('csi300', '沪深300') else 'csi500'
 
+def requested_benchmark(value: str) -> str | None:
+    cleaned = re.sub(r'\([^()]*\)', '', unicodedata.normalize('NFKC', value)).strip().lower()
+    cleaned = re.sub(r'\s+', '', cleaned)
+    specific = re.fullmatch(
+        r'(sh000300|000300\.sh|csi300|沪深300|sh000905|000905\.sh|csi500|中证500)'
+        r'(?:指数)?(?:同期)?(?:[一单五15](?:个?交易)?日)?(?:基准)?(?:日线|行情|价格|收盘价|收益(?:率)?|超额收益基准)',
+        cleaned,
+    )
+    if specific:
+        token = specific.group(1)
+        return 'SH000905' if token in ('sh000905', '000905.sh', 'csi500', '中证500') else 'SH000300'
+    if re.fullmatch(r'(?:市场|回测|评估)?基准(?:指数)?(?:同期)?(?:[一单五15](?:个?交易)?日)?(?:行情|价格|收盘价|收益(?:率)?)?', cleaned):
+        return 'ANY'
+    return None
+
 def metadata_kind(value: str) -> str | None:
     if requested_market(value): return 'instruments'
+    if requested_benchmark(value): return 'benchmark'
     if value in INSTRUMENT_CALENDAR_ALIASES: return 'instruments_and_calendar'
     if value in INSTRUMENT_ALIASES: return 'instruments'
     if value in CALENDAR_ALIASES: return 'calendar'
@@ -188,6 +217,8 @@ class QlibPreparationBackend:
         instruments_ok = False
         calendar_ok = False
         label_ok = False
+        benchmark_code = 'SH000905' if settings.market == 'csi500' else 'SH000300'
+        benchmark_ok = False
         data_detail = ""
         expression_errors = {}
         try:
@@ -249,6 +280,16 @@ class QlibPreparationBackend:
                                        end_time=str(last_signal_day(dates, settings.label_horizon_days).date()), freq='day')
                     label_ok = label_ok and not label.empty and bool(label.iloc[:, 0].notna().any())
             field_ok.update(checked)
+            if asset_type == 'stock' and any(metadata_kind(field) == 'benchmark' for _, field, _ in requirements):
+                bench_file_ok = not (data_dir == DATA_DIR and feature_root.is_dir()) or (feature_root / 'close.day' / f'{benchmark_code.lower()}.bin').is_file()
+                if bench_file_ok:
+                    try:
+                        benchmark_ok = all(
+                            bool((bdf := D.features([benchmark_code], ['$close'], start_time=str(s_start), end_time=str(s_end), freq='day')) is not None and not bdf.empty and bdf['$close'].notna().any())
+                            for s_start, s_end in segments
+                        )
+                    except Exception:
+                        benchmark_ok = False
             for field in missing_files:
                 field_ok[field] = False
             if probe:
@@ -261,7 +302,15 @@ class QlibPreparationBackend:
                         D.features(symbols, [compiled], start_time=probe_start, end_time=probe_end, freq='day')
                     except (TypeError, ValueError, AttributeError, KeyError, IndexError, RuntimeError) as exc:
                         expression_errors[index] = f'Qlib 表达式无法计算：{str(exc)[:200]}'
-            data_detail = (f"期货普通合约开发池；各区间分别抽样，按上一交易日持仓量选择主力。缺失行情不代表可交易，非全量质量保证。" if asset_type == 'future' else f"Qlib 官方 A 股日频示例数据；日历覆盖设置区间，并对 {len(sample)} 个 {settings.market} 标的在各区间抽样检查。非全量数据质量保证。")
+            source_name = "Qlib 官方 A 股日频示例数据"
+            manifest_file = data_dir / 'instruments' / 'test250_manifest.json'
+            if manifest_file.is_file():
+                try:
+                    import json as _json
+                    source_name = _json.loads(manifest_file.read_text(encoding='utf-8')).get('source_label') or source_name
+                except Exception:
+                    pass
+            data_detail = (f"期货普通合约开发池；各区间分别抽样，按上一交易日持仓量选择主力。缺失行情不代表可交易，非全量质量保证。" if asset_type == 'future' else f"{source_name}；日历覆盖设置区间，并对 {len(sample)} 个 {settings.market} 标的在各区间抽样检查。非全量数据质量保证。")
             if missing_files:
                 descriptions = [f"{field} 缺少 {len(codes)} 个标的的文件（例如 {', '.join(codes[:3])}）" for field, codes in sorted(missing_files.items())]
                 data_detail += ' 所选股票池中有本地收盘价的标的存在缺失字段文件：' + '；'.join(descriptions) + '。请补充数据或调整股票池及因子；不会自动填零或改变股票池。'
@@ -298,6 +347,19 @@ class QlibPreparationBackend:
                 if require_rules and is_ready: detail += '；已抽查交易所需行情，停牌与涨跌停由 Qlib 规则近似处理，未核验独立标记'
                 if not is_ready: detail = '交易日历、股票池或交易所需行情未就绪'
                 checked_requirements.append(PreparedRequirement(name=name, kind='instruments_and_calendar' if both else 'calendar', status='READY' if is_ready else 'MISSING', detail=detail))
+            elif kind == 'benchmark':
+                req_bench = requested_benchmark(field)
+                bench_match = asset_type == 'stock' and req_bench in ('ANY', benchmark_code)
+                is_ready = bench_match and benchmark_ok
+                if asset_type != 'stock':
+                    detail = '期货研究模拟不使用股票指数基准'
+                elif not bench_match:
+                    detail = f'当前股票池（{settings.market}）的回测评估基准固定为 {benchmark_code}，与所需基准不一致'
+                elif is_ready:
+                    detail = f'已核验评估基准指数 {benchmark_code} 各区间日线行情可用（用于模型回测超额收益比较，不进入单股票因子输入）'
+                else:
+                    detail = f'评估基准指数 {benchmark_code} 的本地行情缺失或未覆盖所设区间'
+                checked_requirements.append(PreparedRequirement(name=name, kind='benchmark', status='READY' if is_ready else 'MISSING', detail=detail))
             elif field in LABEL_ALIASES:
                 compatible = label_matches_horizon(name, description, settings.label_horizon_days)
                 is_ready = compatible and label_ok and field_ok.get('$close', False)

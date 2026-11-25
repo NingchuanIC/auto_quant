@@ -22,6 +22,7 @@ from app.modules.evaluation.contracts import EvaluationInput
 from app.modules.experiment.contracts import ExperimentInput
 from app.modules.hypothesis.contracts import HypothesisOutput
 from app.modules.preparation.contracts import PreparationInput, PreparationOutput, PreparationSettings
+from app.modules.preparation.settings import default_preparation_settings
 from app.services.factor_library import FIELD
 from app.services.worker_job import protect
 
@@ -91,7 +92,7 @@ def inspect_dataset(market):
         except ResearchError:
             continue
         available.append(metadata)
-    defaults = PreparationSettings(asset_type=market, market=pools[0])
+    defaults = default_preparation_settings(market, pools[0])
     return {'pools': available, 'fields': list_available_features(market), 'frequency': 'day',
             'label': LABEL_EXPRESSION,
             'label_options': [{'label_horizon_days': value, 'expression': label_expression(value), 'description': label_description(value)}
@@ -232,6 +233,7 @@ async def run_worker(operation, action, payload):
         'signal': '正在计算共同样本的 IC 与 Rank IC', 'robustness': '正在计算各时间窗的信号指标',
         'regime': '正在计算滞后波动率分层的信号指标',
         'factor_diagnostic': '正在对齐冻结实验样本并计算独立因子诊断',
+        'experiment_check': '正在计算冻结预测的配对检验',
     }
     action.events.emit(action.context.run_id, 'ANALYSIS_PROGRESS', descriptions[operation])
     process = await asyncio.create_subprocess_exec(

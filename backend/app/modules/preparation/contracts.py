@@ -90,7 +90,7 @@ class PreparedFactor(Contract):
 
 class PreparedRequirement(Contract):
     name: str
-    kind: Literal["field", "instruments", "calendar", "instruments_and_calendar", "label", "unknown"]
+    kind: Literal["field", "instruments", "calendar", "instruments_and_calendar", "label", "benchmark", "unknown"]
     status: Literal["READY", "MISSING"]
     detail: str
 

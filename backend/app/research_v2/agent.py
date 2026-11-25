@@ -14,9 +14,12 @@ from langchain.agents.middleware import AgentMiddleware, ModelCallLimitMiddlewar
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
 from langchain_anthropic import ChatAnthropic
+from langchain_anthropic.chat_models import AnthropicConnectionError
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import ToolException, tool
 from langgraph.errors import GraphRecursionError
+
+from app.llm.deepseek_network import configure_deepseek_httpx_client
 
 from .capabilities import SKILLS, check_expression, inspect_dataset
 from .contracts import FactorInput, ProposalDraft, ResearchConclusion, ResearchError, ResearchTitle, StageDecision
@@ -313,11 +316,15 @@ def build_agent(runtime, session_id, turn, model):
 def research_model(key):
     if not key:
         raise ResearchError('MISSING_MODEL_KEY', '请配置 DeepSeek API Key 后发送消息继续。', retryable=True)
-    return ChatAnthropic(
+    model = ChatAnthropic(
         model=os.environ.get('QUANT_RESEARCH_MODEL', 'deepseek-flash'), anthropic_api_key=key,
         base_url='https://api.deepseek.com/anthropic', thinking={'type': 'disabled'},
-        max_tokens=4096, timeout=35, max_retries=1,
+        max_tokens=8192, timeout=120, max_retries=3,
     )
+    async_client = getattr(getattr(model, '_async_client', None), '_client', None)
+    if async_client is not None:
+        configure_deepseek_httpx_client(async_client)
+    return model
 
 
 async def run_agent(runtime, session_id, turn, key, model_override=None):
@@ -345,7 +352,7 @@ async def run_agent(runtime, session_id, turn, key, model_override=None):
 
 async def name_session(runtime, session_id, turn_id, hypothesis, model):
     try:
-        async with asyncio.timeout(12):
+        async with asyncio.timeout(25):
             result = await model.with_structured_output(ResearchTitle, method='function_calling').ainvoke([
                 SystemMessage(content='根据用户的首条量化研究假设拟一个简洁、准确的会话标题。使用用户的语言，保留关键变量或研究关系，不使用引号、前缀或换行。'),
                 HumanMessage(content=hypothesis),
@@ -403,7 +410,7 @@ async def plan_research(runtime, session_id, turn, model, history, preferences):
                             retryable=True) from None
     except RateLimitError:
         raise ResearchError('MODEL_RATE_LIMIT', 'DeepSeek 请求触发限流。稍后可以重试。', retryable=True) from None
-    except APIConnectionError:
+    except (APIConnectionError, AnthropicConnectionError):
         raise ResearchError('MODEL_CONNECTION_FAILED', '无法连接 DeepSeek。请检查网络后重试。', retryable=True) from None
     response = reply(answer[:8000])
     if not response.content and response.conclusion:
@@ -440,7 +447,7 @@ async def finalize_stage_decision(runtime, session_id, turn, model, response):
     for attempt in (1, 2):
         audit = {'name': 'finalize_stage_decision', 'attempt': attempt}
         try:
-            async with asyncio.timeout(25):
+            async with asyncio.timeout(90):
                 selected = await model.with_structured_output(StageDecision, method='function_calling').ainvoke([
                     SystemMessage(content=instruction), HumanMessage(content=json.dumps(context, ensure_ascii=False)),
                 ])
@@ -465,6 +472,7 @@ async def finalize_stage_decision(runtime, session_id, turn, model, response):
             runtime.activity(session_id, turn['id'], {**audit, 'status': 'error', 'error': exc.detail()})
         except Exception as exc:
             last_error = None
+            context['validation_error'] = f'{type(exc).__name__}: {str(exc)[:800]}'
             runtime.activity(session_id, turn['id'], {**audit, 'status': 'error', 'error': {'code': type(exc).__name__}})
             logger.warning('Stage decision finalization failed: %s', type(exc).__name__)
     if last_error:

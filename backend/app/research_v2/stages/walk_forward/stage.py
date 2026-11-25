@@ -156,8 +156,13 @@ def preflight(action, params):
             or lineage.get('evaluation') != evaluated['id']):
         raise ResearchError('INCOMPATIBLE_ARTIFACT', '回测和来源实验须来自本研究、同一轮次、同一假设，且属于同一次模型实验。')
     allowed_parents = {artifact['node_id'] for artifact in sources.values()}
+    lineage_ids = set(lineage.values())
     if any(parent['id'] not in allowed_parents
-           and set(parent.get('output_artifact_ids', [])).isdisjoint(lineage.values())
+           and set(parent.get('output_artifact_ids', [])).isdisjoint(lineage_ids)
+           and (
+               trained['id'] not in (parent.get('input_artifact_ids') or [])
+               or parent.get('iteration') not in (None, iteration)
+           )
            for parent in action.parents):
         raise ResearchError('INCOMPATIBLE_ARTIFACT', '父节点须属于所引用实验的来源链。')
 

@@ -93,8 +93,10 @@ test('runs the demo inside its source research and only writes to demo endpoints
   }));
   render(<ResearchWorkbench />);
   const draft = await screen.findByRole('textbox', {name: '研究消息'}) as HTMLTextAreaElement;
+  expect(screen.queryByRole('button', {name: '运行演示'})).toBeNull();
   fireEvent.change(draft, {target: {value: '留给正式研究的问题'}});
-  fireEvent.click(screen.getByRole('button', {name: '运行演示'}));
+  window.location.hash = '#research/volume?demo=start';
+  fireEvent(window, new HashChangeEvent('hashchange'));
   await screen.findByRole('group', {name: '演示播放控制'});
   expect(window.location.hash).toBe('#research/volume?demo=demo-volume');
   expect(within(screen.getByRole('article', {name: '原始假设'})).getByText(brief)).toBeTruthy();

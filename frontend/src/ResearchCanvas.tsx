@@ -1,5 +1,5 @@
 import {DataView} from './DataView';
-import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
+import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode} from 'react';
 import {Button} from 'antd';
 import {FileTextOutlined} from '@ant-design/icons';
 import {researchApi, type CriterionCheck, type CriterionObservation, type CriterionReceipt, type Execution, type Proposal, type ResearchArtifact, type ResearchConclusion, type ResearchEvent, type ResearchNode,
@@ -87,21 +87,39 @@ function StageReceipt({artifact, evidence, onAnalyze}: {
   artifact: ResearchArtifact; evidence: ResearchState['evidence']; onAnalyze?: (id: string, type: string) => void;
 }) {
   const observations = evidence.filter(item => item.artifact_id === artifact.id);
+  const typeLabel = labels[artifact.type] ?? artifact.type;
   return <section className="lab-receipt" aria-label="阶段审计">
-    <div className="lab-receipt-head"><h3>阶段审计</h3>
-      {onAnalyze && <Button size="small" type="link" onClick={() => onAnalyze(artifact.id, artifact.type)}>引用产物提问</Button>}</div>
-    <div className="lab-receipt-meta"><span>产物 <code>{artifact.type}</code></span><span>版本 <b>{artifact.version}</b></span>
-      <span>关联证据 <b>{observations.length}</b></span></div>
-    {observations.map(item => <details key={item.id} className="v2-disclosure"><summary>证据记录 <code>{item.id}</code></summary><div>
-      <DataView value={item.observations} /></div></details>)}
-    <details className="v2-disclosure"><summary>原始结果与数据血缘</summary><div>
-      <p className="v2-id">产物 {artifact.id} · Schema {artifact.schema_version}</p>
-      <DataView value={artifact.content} /><DataView value={artifact.metadata} />
-      {artifact.provenance && <DataView value={artifact.provenance} />}
-      {!!artifact.integrity?.length && <DataView value={artifact.integrity} />}
-    </div></details>
+    <details className="v2-disclosure lab-audit-drawer">
+      <summary className="lab-audit-summary">
+        <span>阶段审计与原始产物</span>
+        <span className="lab-receipt-meta">
+          <span><code>{typeLabel}</code> · v<b>{artifact.version}</b></span>
+          <span>关联证据 <b>{observations.length}</b></span>
+        </span>
+      </summary>
+      <div className="lab-audit-body">
+        {onAnalyze && <div className="lab-audit-actions">
+          <Button size="small" type="link" onClick={() => onAnalyze(artifact.id, artifact.type)}>引用产物提问</Button>
+        </div>}
+        {observations.map(item => <div key={item.id} className="lab-audit-section">
+          <h4>证据记录 <code>{item.id}</code></h4>
+          <DataView value={item.observations} />
+        </div>)}
+        <div className="lab-audit-section">
+          <h4>原始结果与数据血缘 <small className="v2-id">产物 {artifact.id} · Schema {artifact.schema_version}</small></h4>
+          <DataView value={artifact.content} /><DataView value={artifact.metadata} />
+          {artifact.provenance && <DataView value={artifact.provenance} />}
+          {!!artifact.integrity?.length && <DataView value={artifact.integrity} />}
+        </div>
+      </div>
+    </details>
   </section>;
 }
+
+const DAG_NODE_WIDTH = 236;
+const DAG_NODE_HEIGHT = 68;
+const DAG_COL_STEP = 288;
+const DAG_ROW_STEP = 98;
 
 function layout(nodes: ResearchNode[]) {
   const columns = new Map<string, {x: number; y: number; level: number}>();
@@ -110,9 +128,15 @@ function layout(nodes: ResearchNode[]) {
     const level = Math.max(0, ...node.parent_node_ids.map(parent => (columns.get(parent)?.level ?? -1) + 1));
     const row = rowCounts[level] ?? 0;
     rowCounts[level] = row + 1;
-    columns.set(node.id, {level, x: 18 + level * 220, y: 18 + row * 86});
+    columns.set(node.id, {level, x: 36 + level * DAG_COL_STEP, y: 34 + row * DAG_ROW_STEP});
   }
-  return {columns, width: 18 + rowCounts.length * 220, height: 18 + Math.max(1, ...rowCounts) * 86};
+  const naturalWidth = 72 + Math.max(1, rowCounts.length) * DAG_COL_STEP;
+  const naturalHeight = 68 + Math.max(1, ...rowCounts) * DAG_ROW_STEP;
+  return {
+    columns,
+    width: Math.max(1080, naturalWidth),
+    height: Math.max(300, naturalHeight),
+  };
 }
 
 function Dag({nodes, artifacts, executions, selectedId, select}: {
@@ -122,16 +146,84 @@ function Dag({nodes, artifacts, executions, selectedId, select}: {
   const {columns, width, height} = layout(nodes);
   const outputByNode = new Map(artifacts.map(artifact => [artifact.node_id, artifact]));
   const executionByNode = new Map(executions.map(execution => [execution.node_id, execution]));
-  return <div className="v2-dag" aria-label="研究依赖图">
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [panning, setPanning] = useState(false);
+  const didDragRef = useRef(false);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || !selectedId) return;
+    const centerOnSelected = () => {
+      const pt = columns.get(selectedId);
+      if (!pt || el.clientWidth <= 0) return;
+      el.scrollLeft = Math.max(0, pt.x + DAG_NODE_WIDTH / 2 - el.clientWidth / 2);
+    };
+    centerOnSelected();
+    const observer = new ResizeObserver(centerOnSelected);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [selectedId, nodes.length]);
+
+  function startPan(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const el = viewportRef.current;
+    if (!el) return;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const originLeft = el.scrollLeft;
+    const originTop = el.scrollTop;
+    didDragRef.current = false;
+
+    const move = (next: PointerEvent) => {
+      const dx = next.clientX - startX;
+      const dy = next.clientY - startY;
+      if (!didDragRef.current && Math.hypot(dx, dy) > 5) {
+        didDragRef.current = true;
+        setPanning(true);
+      }
+      if (didDragRef.current) {
+        el.scrollLeft = originLeft - dx;
+        el.scrollTop = originTop - dy;
+      }
+    };
+    const stop = () => {
+      setPanning(false);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+  }
+
+  return <div
+    ref={viewportRef}
+    className="v2-dag"
+    data-panning={panning ? 'true' : undefined}
+    aria-label="研究依赖图"
+    onPointerDown={startPan}
+    onClickCapture={event => {
+      if (didDragRef.current) {
+        event.stopPropagation();
+        event.preventDefault();
+        didDragRef.current = false;
+      }
+    }}
+  >
     <div style={{width, height}} className="v2-dag-content">
       <svg width={width} height={height} aria-hidden="true">
         {nodes.flatMap(node => node.parent_node_ids.map(parent => {
           const from = columns.get(parent), to = columns.get(node.id);
           if (!from || !to) return null;
-          const x = from.x + 180, y = from.y + 30;
-          const mid = (x + to.x) / 2;
-          return <path key={parent + node.id} d={`M ${x} ${y} C ${mid} ${y}, ${mid} ${to.y + 30}, ${to.x} ${to.y + 30}`}
-            stroke="#888888" strokeWidth="1.5" fill="none" />;
+          const x = from.x + DAG_NODE_WIDTH, y = from.y + DAG_NODE_HEIGHT / 2;
+          const tx = to.x, ty = to.y + DAG_NODE_HEIGHT / 2;
+          const mid = (x + tx) / 2;
+          return <g key={parent + node.id}>
+            <path d={`M ${x} ${y} C ${mid} ${y}, ${mid} ${ty}, ${tx} ${ty}`}
+              stroke="#6b8f84" strokeWidth="1.75" fill="none" />
+            <circle cx={tx} cy={ty} r="3" fill="#6b8f84" />
+          </g>;
         }))}
       </svg>
       {nodes.map(node => {
@@ -384,8 +476,6 @@ function FlowNavigation({steps, selectedStep, round, choose, children}: {
     const active = nav?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
     if (!nav || !active) return;
     const showSelected = () => {
-      nav.style.setProperty('--selected-x', active.offsetLeft + 'px');
-      nav.style.setProperty('--selected-width', active.offsetWidth + 'px');
       const bounds = nav.getBoundingClientRect();
       const button = active.getBoundingClientRect();
       if (button.left < bounds.left) nav.scrollLeft += button.left - bounds.left;
@@ -413,10 +503,13 @@ function FlowNavigation({steps, selectedStep, round, choose, children}: {
   }
 
   return <nav className="v2-flow" aria-label="流程节点" data-round={round ?? undefined}>
-    <div className="lab-flow-heading"><h2>实验路径</h2><div className="lab-flow-controls">{children}</div></div>
+    <div className="lab-flow-header">
+      <h2>实验路径</h2>
+      <div className="lab-flow-controls">{children}</div>
+    </div>
     <div className="v2-flow-track" ref={rail} role="toolbar" aria-label="切换研究步骤" aria-orientation="horizontal">
       {steps.map((step, index) =>
-        <button key={step.key} type="button" className="v2-flow-step" aria-label={step.label} data-stage={step.key}
+        <button key={step.key} type="button" className="v2-flow-step" aria-label={step.label} title={step.label} data-stage={step.key}
           aria-current={step.current ? 'step' : undefined} aria-pressed={selectedStep === step.key}
           data-status={step.status} tabIndex={selectedStep === step.key ? 0 : -1}
           onKeyDown={event => handleKey(event, index)} onClick={() => choose(step.key)}>
@@ -559,7 +652,7 @@ export function ResearchCanvas({state, onAnalyze, onDraftRecovery, onSelectStep,
       {!proposal && <p className="v2-muted">暂无执行详情。</p>}
     </section> : <OriginalHypothesis session={session} messages={state.messages} />}
     {nodes.length > 0 && <details className="v2-graph-panel">
-      <summary>查看依赖图</summary>
+      <summary><span>查看依赖图</span><small className="v2-dag-hint">共 {nodes.length} 个节点 · 按住可左右拖动浏览</small></summary>
       <Dag nodes={nodes} artifacts={artifacts} executions={executions} selectedId={selectedId} select={selectNode} />
     </details>}
     <SessionRecords activity={state.activity} evidence={state.evidence} />

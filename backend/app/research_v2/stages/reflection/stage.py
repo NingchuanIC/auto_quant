@@ -16,22 +16,32 @@ from app.modules.reflection.contracts import (
     RegisteredReflectionInput,
 )
 from app.modules.reflection.llm import LLMReflection
-from pydantic import Field
+from pydantic import Field, field_validator
 
 
 class ReflectionOptions(Contract):
-    mode: ReflectionMode | None = Field(default=None, description='Optional review scope. If absent, the reviewer decides.')
+    mode: ReflectionMode | None = Field(
+        default=None,
+        description="Optional review scope: 'assessment_only' or 'propose_followup'. Omit or pass null to let the reviewer decide.",
+    )
+
+    @field_validator('mode', mode='before')
+    @classmethod
+    def normalize_blank_mode(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 def reflection_preflight(action, params):
-    require_types(action, ('StageHypothesis', 'StageEvaluation', 'StageReport'), minimum=2, maximum=3)
-    artifacts = {item['type']: item for item in action.artifacts}
-    source = artifacts.get('StageHypothesis')
-    evaluated = artifacts.get('StageEvaluation')
-    if len(artifacts) != len(action.artifacts) or source is None:
+    require_types(action, ('StageHypothesis', 'StageEvaluation', 'StageReport'), minimum=2, maximum=12)
+    hypotheses = [item for item in action.artifacts if item['type'] == 'StageHypothesis']
+    evaluations = [item for item in action.artifacts if item['type'] == 'StageEvaluation']
+    reports = [item for item in action.artifacts if item['type'] == 'StageReport']
+    if len(hypotheses) != 1 or len(evaluations) > 1 or (not evaluations and not reports):
         raise ResearchError('INCOMPATIBLE_ARTIFACT', '反思需要本轮唯一的假设与可核查证据。')
-    report = artifacts.get('StageReport')
-    bundle = AnalysisBundle.model_validate(report['content']) if report and 'sections' in report['content'] else None
+    source = hypotheses[0]
+    evaluated = evaluations[0] if evaluations else None
     evaluation = None
     if evaluated:
         evaluation = EvaluationOutput.model_validate(evaluated['content'])
@@ -40,34 +50,57 @@ def reflection_preflight(action, params):
         experiment = EvaluationInput.model_validate(evaluated['metadata']['stage_input']).experiment
         lineage, iteration = inherited(evaluated)
         settings = experiment.training_metadata['settings']
-    elif bundle and len(action.artifacts) == 2 and bundle.hypothesis_id == source['id']:
-        lineage, iteration = inherited(report)
-        settings = report['metadata'].get('research_settings') or settings_from_hypothesis(
-            source, HypothesisOutput.model_validate(source['content']), action.session['market'])
     else:
-        raise ResearchError('INCOMPATIBLE_ARTIFACT', '需要同源的模型回测或聚合报告。')
-    if lineage.get('hypothesis') != source['id']:
-        raise ResearchError('INCOMPATIBLE_ARTIFACT', '证据与假设来自不同研究分支。')
+        first_report = reports[0]
+        lineage, iteration = inherited(first_report)
+        settings = first_report['metadata'].get('research_settings') or settings_from_hypothesis(
+            source, HypothesisOutput.model_validate(source['content']), action.session['market'])
+    if lineage.get('hypothesis') != source['id'] or iteration != source['metadata']['iteration']:
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '证据与假设来自不同研究分支或不同轮次。')
+
     observations = []
     validation_diagnostics = []
-    if bundle:
-        if (bundle.hypothesis_id != source['id'] or report['metadata']['stage_lineage'].get('hypothesis') != source['id']
-                or report['metadata']['iteration'] != iteration or iteration != source['metadata']['iteration']):
-            raise ResearchError('INCOMPATIBLE_ARTIFACT', '汇总报告须与本轮假设配对使用')
+
+    def _collect_walk_or_validation_diag(artifact_id: str, content: dict) -> None:
+        if content.get('method_id') == 'walk_forward':
+            walk = WalkForwardReport.model_validate(content)
+            validation_diagnostics.append({
+                'report_id': artifact_id,
+                **walk.model_dump(mode='json', include={'development_window', 'windows', 'valid_windows', 'rule'}),
+            })
+        elif content.get('split') == 'validation' and content.get('sample_purpose') == 'iteration':
+            validation_diagnostics.append({
+                'report_id': artifact_id,
+                'summary': content.get('summary'),
+                'method': content.get('method'),
+                'status': content.get('status'),
+            })
+
+    for report in reports:
+        rmeta = report.get('metadata') or {}
+        if (rmeta.get('stage_lineage') or {}).get('hypothesis') != source['id'] or rmeta.get('iteration') != iteration:
+            raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告与评估或假设来自不同研究分支')
+        rcontent = report['content']
+        if isinstance(rcontent, dict) and 'sections' in rcontent:
+            bundle = AnalysisBundle.model_validate(rcontent)
+            if bundle.hypothesis_id != source['id']:
+                raise ResearchError('INCOMPATIBLE_ARTIFACT', '汇总报告须与本轮假设配对使用')
+            for section in bundle.sections:
+                observations.append(section.model_dump(mode='json'))
+                if section.stage == 'StageReport' and isinstance(section.observations, dict):
+                    _collect_walk_or_validation_diag(section.artifact_id, section.observations)
+        elif isinstance(rcontent, dict) and 'findings' in rcontent and 'evaluation_id' in rcontent:
+            parsed_report = ReportOutput.model_validate(rcontent)
+            if not evaluated or parsed_report.evaluation_id != evaluated['id']:
+                raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告与评估来自不同研究分支')
+            if len(reports) > 1:
+                observations.append({'artifact_id': report['id'], 'stage': 'StageReport', 'observations': rcontent})
+        else:
+            observations.append({'artifact_id': report['id'], 'stage': 'StageReport', 'observations': rcontent})
+            if isinstance(rcontent, dict):
+                _collect_walk_or_validation_diag(report['id'], rcontent)
         lineage['report'] = report['id']
-        observations = [section.model_dump(mode='json') for section in bundle.sections]
-        for section in bundle.sections:
-            if section.stage == 'StageReport' and section.observations.get('method_id') == 'walk_forward':
-                walk = WalkForwardReport.model_validate(section.observations)
-                # Keep the observed test metrics and their interpretation out of the next-factor prompt.
-                validation_diagnostics.append({
-                    'report_id': section.artifact_id,
-                    **walk.model_dump(mode='json', include={'development_window', 'windows', 'valid_windows', 'rule'}),
-                })
-    elif report:
-        if not evaluated or ReportOutput.model_validate(report['content']).evaluation_id != evaluated['id']:
-            raise ResearchError('INCOMPATIBLE_ARTIFACT', '报告与评估来自不同研究分支')
-        lineage['report'] = report['id']
+
     hypothesis = HypothesisOutput.model_validate(source['content'])
     inputs = dict(evaluation=evaluation, factors=hypothesis.factor_specifications,
                   hypothesis=hypothesis, experiment_settings=settings, experiment_history=validation_diagnostics)

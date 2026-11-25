@@ -404,10 +404,17 @@ def build_agent(research, factors, api_key: str, allowed_run: str | None, user_m
     ))
     # DeepSeek's Anthropic-compatible endpoint preserves complete thinking and
     # tool-use content blocks through LangChain's Anthropic message adapter.
-    model = model_override or ChatAnthropic(model='deepseek-flash', anthropic_api_key=api_key,
-                                            base_url='https://api.deepseek.com/anthropic',
-                                            thinking={'type': 'enabled', 'budget_tokens': 10000},
-                                            max_tokens=16000)
+    if model_override is not None:
+        model = model_override
+    else:
+        from app.llm.deepseek_network import configure_deepseek_httpx_client
+        model = ChatAnthropic(model='deepseek-flash', anthropic_api_key=api_key,
+                              base_url='https://api.deepseek.com/anthropic',
+                              thinking={'type': 'enabled', 'budget_tokens': 10000},
+                              max_tokens=16000, timeout=120, max_retries=3)
+        async_client = getattr(getattr(model, '_async_client', None), '_client', None)
+        if async_client is not None:
+            configure_deepseek_httpx_client(async_client)
     current_context = (f'\n当前页面绑定的研究 ID：{allowed_run}。用户说“这个研究”“当前研究”“左边的研究”均指此 ID。'
                        if allowed_run else '\n当前页面没有绑定研究；不要猜测“这个研究”的 ID。')
     if allowed_run and view_iteration is not None:

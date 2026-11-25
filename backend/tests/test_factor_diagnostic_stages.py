@@ -72,7 +72,7 @@ def test_factor_measurements_reject_degenerate_samples_and_compare_matched_rows(
     assert row['after']['max_abs_exposure'] < 1e-12
 
 
-def trained_sources(tmp_path, monkeypatch):
+def trained_sources(tmp_path, monkeypatch, *, settings=None, extra_factor=None):
     dates = pd.bdate_range('2020-01-01', periods=115).strftime('%Y-%m-%d').tolist()
     calendar = tmp_path / 'qlib_cn/calendars'
     calendar.mkdir(parents=True)
@@ -95,6 +95,13 @@ def trained_sources(tmp_path, monkeypatch):
     evaluated, trained = paired_inputs('study', dates[:79])
     payload = trained['metadata']['stage_input']
     payload['preparation']['settings'].update(test_start=dates[80], test_end=dates[-1])
+    if settings:
+        payload['preparation']['settings'].update(settings)
+    if extra_factor:
+        payload['factor_specifications'].append(extra_factor)
+        payload['preparation']['factors'].append(dict(name=extra_factor['factor_name'], category='新因子',
+                                                      required_fields=extra_factor['required_fields'],
+                                                      status='READY', detail='prepared'))
     original = ExperimentInput.model_validate(payload)
     context = ExecutionContext(run_id=str(uuid4()), iteration_id='iteration-2', correlation_id='factor-test')
     async def train():

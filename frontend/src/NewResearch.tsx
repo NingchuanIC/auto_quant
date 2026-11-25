@@ -2,7 +2,7 @@ import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {Button, Dropdown, Input, type GetRef} from 'antd';
 import {
   ArrowRightOutlined, BarChartOutlined, CheckCircleOutlined, DownOutlined, ExperimentOutlined,
-  LineChartOutlined, PlayCircleOutlined, RiseOutlined, SettingOutlined, StockOutlined, SwapOutlined,
+  LineChartOutlined, RiseOutlined, SettingOutlined, StockOutlined, SwapOutlined,
 } from '@ant-design/icons';
 import type {ApprovalMode, AssetType} from './api';
 import {researchApi, type ResearchSession} from './researchApi';
@@ -14,7 +14,7 @@ type Props = {
   sessions: ResearchSession[]; loading: boolean; historyError: string;
   onCreated: (session: ResearchSession) => void;
   onRefresh: () => void;
-  onDemo: () => void;
+  onDemo?: () => void;
 };
 
 const characterLimit = 4000;
@@ -34,7 +34,7 @@ function launchId() {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
-export default function NewResearch({apiKey, canResearch, owner, trialMode, computeSlots, sessions, loading, historyError, onCreated, onRefresh, onDemo}: Props) {
+export default function NewResearch({apiKey, canResearch, owner, trialMode, computeSlots, sessions, loading, historyError, onCreated, onRefresh}: Props) {
   const editor = useRef<GetRef<typeof Input.TextArea>>(null);
   const [hypothesis, setHypothesis] = useState('');
   const [batchText, setBatchText] = useState('');
@@ -150,7 +150,6 @@ export default function NewResearch({apiKey, canResearch, owner, trialMode, comp
     <div className="research-entry">
       <div className="research-intro">
         <div><h1 id="lab-title">量化实验室</h1><p>从一句假设开始，追踪每个实验的指标、证据与决策。</p></div>
-        <Button className="demo-entry" disabled={busy} icon={<PlayCircleOutlined aria-hidden="true" />} onClick={onDemo}>运行演示</Button>
       </div>
       <ResearchTotals sessions={research} loading={loading} error={historyError} computeSlots={computeSlots}/>
       <div className="lab-launch-grid">

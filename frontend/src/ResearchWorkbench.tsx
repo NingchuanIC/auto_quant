@@ -1,7 +1,7 @@
-import {lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState, type FormEvent} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent} from 'react';
 import {Button, ConfigProvider, Dropdown, Input, Modal, Radio, type GetRef} from 'antd';
 import zhCN from 'antd/locale/zh_CN';
-import {ArrowUpOutlined, AuditOutlined, BorderOutlined, EllipsisOutlined, ApartmentOutlined, FileDoneOutlined, HistoryOutlined, ProfileOutlined, ExperimentOutlined, FolderOpenOutlined, FundProjectionScreenOutlined, SlidersOutlined, InboxOutlined, LoadingOutlined, PlayCircleOutlined} from '@ant-design/icons';
+import {ArrowUpOutlined, AuditOutlined, BorderOutlined, EllipsisOutlined, FolderOpenOutlined, FundProjectionScreenOutlined, SlidersOutlined, InboxOutlined, LoadingOutlined} from '@ant-design/icons';
 import NewResearch from './NewResearch';
 import ResearchSidebar from './ResearchSidebar';
 import {workbenchTheme} from './theme';
@@ -160,6 +160,16 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
   const [pendingMessage, setPendingMessage] = useState<ResearchState['messages'][number] | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'workflow' | 'agent'>('workflow');
+  const [agentRatio, setAgentRatio] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('autoquant-agent-ratio'));
+      return Number.isFinite(saved) && saved >= 18 && saved <= 55 ? saved : 28;
+    } catch {
+      return 28;
+    }
+  });
+  const [resizingPane, setResizingPane] = useState(false);
+  const gridRef = useRef<HTMLDivElement>(null);
   const [policyOpen, setPolicyOpen] = useState(false);
   const [approvalView, setApprovalView] = useState<'pending' | 'history' | null>(null);
   const lastApprovalView = useRef<'pending' | 'history'>('pending');
@@ -281,7 +291,8 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
     ...proposals.map(proposal => typeof proposal.preflight.iteration === 'number' ? proposal.preflight.iteration : 0));
   const archiveDisabled = busy || !!session.active_turn || state.executions.some(item => ['queued', 'running'].includes(item.status));
   const sessionInfo = [marketName(session.market), statuses[session.status], automatic ? '自动审批' : '人工审批',
-    automatic && session.maximum_iterations && `已开始 ${currentIteration} / ${session.maximum_iterations} 轮`].filter(Boolean).join(' · ');
+    automatic && session.maximum_iterations && `已开始 ${currentIteration} / ${session.maximum_iterations} 轮`,
+    `${state.nodes.length} 节点 · ${state.artifacts.length} 产物 · ${state.evidence.length} 证据`].filter(Boolean).join(' · ');
   const latestExecution = state.executions.at(-1);
   const historicalFailure = latestExecution?.status === 'failed' && !latestExecution.stage_notice ? latestExecution : null;
   const stageNotices = new Map(state.executions.filter(item => item.stage_notice && item.status === 'failed')
@@ -330,20 +341,47 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
     catch (err) { setError(showError(err)); }
     finally { replaying.current = false; setBusy(false); }
   }
-  return <main className="v2-workspace" data-workflow-demo={demo ? 'true' : undefined}>
+  function updateAgentRatio(next: number | ((prev: number) => number)) {
+    setAgentRatio(prev => {
+      const raw = typeof next === 'function' ? next(prev) : next;
+      const clamped = Math.min(55, Math.max(18, Math.round(raw * 10) / 10));
+      try { localStorage.setItem('autoquant-agent-ratio', String(clamped)); } catch { /* ignore storage restrictions */ }
+      return clamped;
+    });
+  }
+  function startAgentResize(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    setResizingPane(true);
+    const move = (next: PointerEvent) => {
+      const box = gridRef.current?.getBoundingClientRect();
+      if (!box || box.width <= 0) return;
+      updateAgentRatio(((box.right - next.clientX) / box.width) * 100);
+    };
+    const stop = () => {
+      setResizingPane(false);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+  }
+  return <main className="v2-workspace" data-workflow-demo={demo ? 'true' : undefined} data-resizing={resizingPane ? 'true' : undefined}>
     <div className="v2-workspace-head">
       <div className="v2-workspace-title">
-        <div className="lab-session-meta"><ExperimentOutlined aria-hidden="true" /><span>{marketName(session.market)}实验</span>
+        <h1 title={title}>{demo?.example_id ? title.replace(/^模拟示例\s*·\s*/, '') : title}</h1>
+        <div className="lab-session-meta"><span>{marketName(session.market)}</span>
           <span className="lab-meta-divider" /><span>{demo ? (demo.example_id ? '教学模拟数据' : '模拟研究') : stopped ? '已结束' : archived ? '已归档' :
             state.agent_error ? '需要处理' : hasPending ? '等待审批' :
             session.active_turn || state.executions.some(item => ['running', 'queued'].includes(item.status)) ? '运行中' :
-              session.conclusion ? '已收尾' : latestExecution?.status === 'failed' ? '需要处理' : '等待下一步'}</span></div>
-        <h1 title={title}>{demo?.example_id ? title.replace(/^模拟示例\s*·\s*/, '') : title}</h1></div>
+              session.conclusion ? '已收尾' : latestExecution?.status === 'failed' ? '需要处理' : '等待下一步'}</span>
+          {currentIteration > 0 && <><span className="lab-meta-divider" /><span>第 {currentIteration}{automatic && session.maximum_iterations ? `/${session.maximum_iterations}` : ''} 轮</span></>}</div></div>
       <div className="v2-workspace-controls">
         {!demo && !readOnly && <Button size="small" icon={<SlidersOutlined aria-hidden="true" />} aria-label="实验审批策略"
           onClick={() => setPolicyOpen(true)}>{automatic ? '自主执行' : '逐项审批'}</Button>}
-        {demo ? <Button size="small" onClick={() => exitDemo(demo.source_id)}>退出演示</Button> :
-          <Button size="small" className="demo-entry" icon={<PlayCircleOutlined aria-hidden="true" />} onClick={() => onDemo()}>运行演示</Button>}
+        {demo && <Button size="small" onClick={() => exitDemo(demo.source_id)}>退出演示</Button>}
         {hasPending && <Button size="small" type="primary" className="v2-approval-trigger" icon={<AuditOutlined aria-hidden="true" />}
           aria-haspopup="dialog" aria-label={`待审批 ${proposals.length}`} onClick={() => {
             if (demo?.example_id) playback.pause(true);
@@ -378,20 +416,22 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
     {!approvalView && (error || connectionError) && <p className="v2-error" role="alert">{error || connectionError}</p>}
     {stopped && <p role="status">研究已按过拟合停止规则结束。{session.stop_reason}</p>}
     {!stopped && state.agent_error && <div className="v2-error" role="alert">研究规划已暂停 · {state.agent_error.message}</div>}
-    <dl className="lab-session-facts" aria-label="实验概况">
-      <div><dt><HistoryOutlined aria-hidden="true" />研究轮次</dt><dd>{currentIteration || '—'}{automatic && <small>{session.maximum_iterations ? ` / ${session.maximum_iterations}` : ' · 无固定上限'}</small>}</dd></div>
-      <div><dt><ApartmentOutlined aria-hidden="true" />已执行节点</dt><dd>{state.nodes.length}</dd></div>
-      <div><dt><ProfileOutlined aria-hidden="true" />已提交产物</dt><dd>{state.artifacts.length}</dd></div>
-      <div><dt><FileDoneOutlined aria-hidden="true" />已记录证据</dt><dd>{state.evidence.length}</dd></div>
-    </dl>
     <div className="v2-mobile-switch" role="group" aria-label="工作区视图">
       <Button type="text" aria-pressed={mobilePane === 'workflow'} onClick={() => setMobilePane('workflow')}>研究详情</Button>
       <Button type="text" aria-pressed={mobilePane === 'agent'} onClick={() => setMobilePane('agent')}>研究助手</Button>
     </div>
-    <div className="v2-workspace-grid" data-mobile-pane={mobilePane}>
+    <div className="v2-workspace-grid" ref={gridRef} data-mobile-pane={mobilePane}
+      style={{'--agent-pane-width': `${agentRatio}%`} as CSSProperties}>
       <ResearchCanvas state={state} onAnalyze={readOnly || demo ? undefined : analyze} mutate={mutate} busy={busy}
         onDraftRecovery={offerRecovery} onReview={() => { if (demo) playback.pause(true); setApprovalView('pending'); }}
         onSelectStep={() => { setMobilePane('workflow'); if (demo && !demo.finished) playback.pause(true); }} />
+      <div className="v2-pane-resizer" role="separator" tabIndex={0} aria-orientation="vertical"
+        aria-label="拖动调整研究助手栏宽度比例" aria-valuemin={18} aria-valuemax={55} aria-valuenow={Math.round(agentRatio)}
+        title="左右拖动调整窗口比例（双击恢复默认）" onPointerDown={startAgentResize} onDoubleClick={() => updateAgentRatio(28)}
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft') { event.preventDefault(); updateAgentRatio(prev => prev + 2); }
+          else if (event.key === 'ArrowRight') { event.preventDefault(); updateAgentRatio(prev => prev - 2); }
+        }} />
       <section className="v2-agent" aria-label="Deep Agent">
         <div className="lab-assistant-heading"><span><FundProjectionScreenOutlined aria-hidden="true" /> 研究助手</span>
           <small>{demo ? '模拟记录' : automatic ? '自主执行' : '逐项审批'}</small></div>

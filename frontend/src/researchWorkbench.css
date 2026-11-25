@@ -136,12 +136,15 @@
 .v2-reading-column { max-width: 850px; margin-inline: auto; }
 .v2-baseline-choose { display: block; margin-top: 4px; color: var(--accent); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 .v2-empty { border: 1px dashed var(--line); padding: 18px; color: var(--quiet); font-size: 13px; line-height: 1.65; background: var(--aq-soft); border-radius: 10px; }
-.v2-graph-panel { margin-top: 18px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.v2-graph-panel > summary { padding: 12px; }
-.v2-dag { overflow: auto; background: var(--aq-paper) radial-gradient(circle, var(--aq-line) 1px, transparent 1px) 0 0 / 14px 14px; max-height: 50vh; min-height: 110px; }
+.v2-graph-panel { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.v2-graph-panel > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--aq-strong); }
+.v2-dag-hint { font-size: 11px; font-weight: 400; color: var(--quiet); }
+.v2-dag { overflow: auto; cursor: grab; user-select: none; scrollbar-width: thin; background: #f7faf8 radial-gradient(circle, #cfe0da 1.15px, transparent 1.15px) 0 0 / 16px 16px; border-top: 1px solid #e3ece8; min-height: 290px; max-height: 540px; }
+.v2-dag[data-panning="true"] { cursor: grabbing; }
 .v2-dag-content { position: relative; }
-.v2-dag .v2-node { position: absolute; width: 180px; height: 60px; display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 3px 8px; align-items: center; text-align: left; }
-.v2-dag .v2-node[aria-pressed=true] { background: var(--aq-paper); border-color: var(--accent); }
+.v2-dag .v2-node { position: absolute; width: 236px; height: 68px; padding: 10px 13px; border-radius: 10px; border: 1px solid #d5e4de; background: #fff; box-shadow: 0 3px 10px rgb(24 68 58 / 6%); display: grid; grid-template-columns: 9px minmax(0, 1fr); gap: 3px 9px; align-items: center; text-align: left; cursor: pointer; }
+.v2-dag .v2-node:hover { border-color: #7ea99b; box-shadow: 0 5px 14px rgb(24 68 58 / 11%); }
+.v2-dag .v2-node[aria-pressed=true] { background: #eef6f2; border-color: var(--lab-teal, var(--accent)); box-shadow: 0 0 0 1.5px var(--lab-teal, var(--accent)); }
 .v2-node strong { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .v2-node small { grid-column: 2; color: var(--quiet); font-weight: 500; }
 .v2-node-detail, .v2-output-list { display: grid; gap: 14px; }
