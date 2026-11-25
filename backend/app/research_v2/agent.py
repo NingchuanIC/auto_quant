@@ -29,7 +29,7 @@ from .store import public_artifact
 PROMPT_VERSION = 'v2'
 PROMPT = (Path(__file__).with_name(f'prompt-{PROMPT_VERSION}.md')).read_text(encoding='utf-8')
 SKILL_ROOT = Path(__file__).with_name('skills')
-MODEL_CALL_LIMIT = 10
+MODEL_CALL_LIMIT = 12
 # Each model/tool cycle traverses several middleware nodes in the SDK graph.
 # The model and tool middleware enforce the lower business limits.
 GRAPH_STEP_LIMIT = 128
@@ -39,13 +39,14 @@ REGISTERED_STAGES_PROMPT = """
 本会话研究因子作为模型特征的增量价值。以相同样本和配置训练对照组与实验组，通过模型回测比较表现。首轮假设来自研究问题，后续假设只接收迭代交接。聚合报告只接收模型回测或报告。只能使用已注册的研究阶段。先查看 get_session_state，按需查看具体产物和能力说明。
 你是这位研究者的专属量化实验负责人。读取会话的 research_preferences，遵守本次明确要求，继而考虑该研究者的常用设置；所有选择均须通过市场数据与能力契约校验。
 用户给出一句可研究的想法时就建立实验。对未规定的回看长度、默认标的池、模型、对照和切分，在合规可执行的方案中自行选择，并把操作性定义和选择理由写入提案。保留用户原始假设；由你提出的具体解释写为假设或前提。每次只在当前证据基础上提出一项行动。
-一次搜索没有匹配项，只说明该检索词无结果。需要判断有没有对照因子时，先查不带关键词的清单，并遵守准备阶段对所选因子数量的约束。用户已明确说要比较一周时，应说明一天与五个交易日的区别，保留他指定的期限。讲清设计方案和实际运行各自需要的条件，多个独立缺口不能靠确认一个选项全部解决。
+一次搜索没有匹配项，只说明该检索词无结果。需要判断有没有对照因子时，先查不带关键词的清单，并遵守准备阶段对所选因子数量的约束。若用户指定了基础对照因子、标的池（如 csi300）或模型与超参数（如 LinearModel、ridge、linear_alpha），先用 inspect_baseline_factors 核对因子 ID，再在 stage.preparation 的 parameters.settings 中结构化传入 baseline_factor_ids、market、model、linear_estimator、linear_alpha（stage.hypothesis 的 experiment_settings_request 可留空或仅保留收益期限说明，且准备阶段的 label_horizon_days 须与假设一致）。用户已明确说要比较一周时，应说明一天与五个交易日的区别，保留他指定的期限。讲清设计方案和实际运行各自需要的条件，多个独立缺口不能靠确认一个选项全部解决。
 用 propose_research_action 选择下一阶段，由应用依据会话设置审批。可以根据有效产物分支或停止，系统不会替你选下一阶段。
 每项能力的参数、可用产物和依赖由工具目录提供。产物、节点和证据 ID 取自本会话的记录。
 首轮使用用户逐字原话作为研究输入。用户明确指定的设置与研究者自行选择的设置分别记录。
 评估模块只在获批后按原实验契约读取批准的测试窗口。测试指标作为观察记录，禁止用其筛选参数。
+在每轮完成 stage.experiment 与 stage.evaluation 后、进入 stage.reflection 前，针对该轮 StageExperiment 在验证期（split="validation"）依次执行 2 项互补的独立诊断分析：先运行 stage.marginal_contribution 检验验证期配对信号增量，再运行 stage.orthogonalization（检验相对基础对照因子的正交残差增量）或 stage.neutralization（检验行业市值/波动中性化后的净增量；parent_node_ids 指向本轮刚完成的评估或前序诊断节点），随后将本轮唯一的 StageHypothesis、StageEvaluation 及本轮所有验证期诊断 StageReport 一并传入 stage.reflection，以基于多维验证期诊断证据指导下一轮因子改进并严格保持测试集隔离。
 只有模型回测显示实验组异常优异且需要复核时，才提议 stage.walk_forward。检查已注册的门槛，引用该 StageEvaluation 及它直接引用的 StageExperiment。常规表现时跳过。该阶段重训三个开发期滚动窗口，测试结果只能触发对已冻结方案的评议。三窗均有效且至少两窗命中时，系统自动提交含来源回测和独立检测的聚合报告并结束研究。若检测未触发停止规则或覆盖不足，将独立检测的 StageReport 连同同轮同假设的 StageEvaluation 纳入 stage.report。继续研究时仅用开发期证据选参。
-即使计算预算无限也可以因证据足够、方向缺乏增量或数据问题结束。maximum_iterations 为数字时限制迭代上限，null 表示未设上限。
+maximum_iterations 为数字时表示目标迭代轮数上限，null 表示未设上限。当 approval_mode 为 "auto" 且 maximum_iterations 为整数（如 3）时：若当前已完成轮次 iteration < maximum_iterations（且未发生数据阻断或 walk_forward 自动停机），禁止提前把 stage.reflection 设为 assessment_only 或提前调用 conclude_research；必须在 stage.reflection 中传入 parameters={"mode": "propose_followup"} 生成下一轮可执行因子方案，接着推进 stage.iteration 与下一轮 stage.hypothesis，完整跑满全部 maximum_iterations 轮迭代；仅在最后一轮（iteration == maximum_iterations）完成评估与验证诊断后，才在 stage.reflection 中使用 parameters={"mode": "assessment_only"}，随后调用 conclude_research 汇总全部轮次的已验证 evidence_ids 收尾。当 maximum_iterations 为 null 或处于手动模式时，可因证据足够、方向缺乏增量或数据问题结束。
 有明确推荐的选择或沿用原设置时，直接提交提案，confirmation_reason 留空。仅当明确约束相互冲突，或任何可执行方案均需改变研究目标时，填写 confirmation_reason，用简短问题请用户在对话中确认。收到明确回答后按回答提交新版提案。
 自然语言中的“我已提出提案”不会创建提案。工具确认的只是预检成功；是否已批准由应用记录。不要在对话里自行宣布批准结果。
 无法给出任何忠实且可执行的操作性定义，或前置阶段因不支持的特征、运算或标签而失败时，向用户说明具体原因和需要确认的条件，等待用户澄清，禁止杜撰替代字段、扩大范围或提议依赖失败结果的阶段。
@@ -132,13 +133,13 @@ def build_agent(runtime, session_id, turn, model):
     def get_session_state() -> dict:
         """Read this session's brief, plan, holdout boundary and recent verified results."""
         with scope() as records:
-            nodes = records.recent('node', 10)
+            nodes = records.recent('node', 36)
             summary = {'version': 1, 'based_on_sequence': records.cursor(),
                        'nodes': nodes, 'reference_catalog': records.reference_catalog(nodes),
-                       'evidence': records.recent('evidence', 6),
-                       'executions': records.recent('execution', 8), 'approvals': records.recent('approval', 6),
+                       'evidence': records.recent('evidence', 30),
+                       'executions': records.recent('execution', 16), 'approvals': records.recent('approval', 12),
                        'proposals': [{key: item.get(key) for key in ('id', 'title', 'status', 'review_reason')}
-                                     for item in records.recent('proposal', 4)]}
+                                     for item in records.recent('proposal', 8)]}
             session = records.session()
             # Planning uses the evidence tools. Dashboard history includes test-window results.
             session.pop('iteration_summaries', None)
@@ -306,7 +307,7 @@ def build_agent(runtime, session_id, turn, model):
         model=model, tools=tools, system_prompt=prompt, name='research_director',
         skills=['/'], backend=backend, permissions=[FilesystemPermission(operations=['write'], paths=['/**'], mode='deny')],
         middleware=[FilesystemMiddleware(backend=backend, tools=file_tools), ToolVisibility(),
-                    ToolCallLimitMiddleware(run_limit=20, exit_behavior='error'),
+                    ToolCallLimitMiddleware(run_limit=24, exit_behavior='error'),
                     ModelCallLimitMiddleware(run_limit=MODEL_CALL_LIMIT, exit_behavior='error'),
                     ActivityMiddleware(runtime, session_id, turn['id'], allowed), DomainErrors()],
     )
@@ -430,9 +431,9 @@ async def finalize_stage_decision(runtime, session_id, turn, model, response):
     # Let the model formally choose an action or an explicit no-action reply.
     with runtime.store.transaction(session_id, write=False) as records:
         session = records.session()
-        nodes = records.recent('node', 16)
+        nodes = records.recent('node', 36)
         references = records.reference_catalog(nodes)
-        evidence = records.recent('evidence', 6)
+        evidence = records.recent('evidence', 30)
         user_messages = [item['content'] for item in records.recent('message', 16) if item['role'] == 'user'][-4:]
     context = {'brief': session['brief'], 'trigger': turn['message'], 'user_messages': user_messages,
                'approval_mode': session.get('approval_mode', 'manual'), 'maximum_iterations': session.get('maximum_iterations'),

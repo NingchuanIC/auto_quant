@@ -141,7 +141,10 @@ class LLMHypothesis(HypothesisModule):
         if require_executable:
             request.system_prompt += ("\n每轮因子必须提供完整、受支持的 QLIB_EXPRESSION，"
                                       "禁止 CUSTOM_PYTHON；条件与筛选只能使用允许的 Qlib 算子。"
-                                      "不得自行改变已给出的因子定义。")
+                                      "不得自行改变已给出的因子定义。"
+                                      "若用户在问题中提及基础对照因子或对照组基准特征（例如作为基础对照的 ROC10、ROC20、MA10、MA20 等），"
+                                      "它们属于准备阶段的对照组配置（baseline_factor_ids），切勿放入 factor_specifications 或 formulas；"
+                                      "factor_specifications 仅填写本轮待检验的新增实验因子。")
         request.system_prompt += (
             '\n如果原假设依赖缺失的特征、不支持的算子或标签，或无法确定关键计算口径，'
             '返回唯一字段 blocked，例如 {"blocked":{"reason":"unsupported_feature","detail":"缺少某个字段，无法计算某一步"}}。'

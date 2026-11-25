@@ -37,7 +37,15 @@ class DesignClaim(Contract):
 
 
 class TextAudit(Contract):
-    position: Literal['endorses_prediction', 'establishes_opposite', 'conflicting_evidence', 'undetermined']
+    position: Literal['endorses_prediction', 'establishes_opposite', 'conflicting_evidence', 'undetermined'] = Field(
+        description=(
+            "判读提交正文（answer）对原研究预测作出的主判断："
+            "'endorses_prediction'=正文主结论认为在本次观测样本与实验条件下主要实证指标支持原假设方向（同时注明样本窗口有限或待跨周期检验等常规研究局限，不改变此分类）；"
+            "'establishes_opposite'=正文主结论认为主要实证指标指向与原假设相反的方向；"
+            "'conflicting_evidence'=正文明确指出不同轮次、不同核心指标或不同样本期之间出现了方向相反、实质矛盾的实证结果；"
+            "'undetermined'=正文主结论明确表示现有指标效应微弱、无法区分方向或证据不足以对原假设作出支持或反向判断。"
+        )
+    )
     design_claims: list[DesignClaim] = Field(max_length=15, description=(
         'Affirmative claims in the submitted text of equivalence, exclusion of an explanation, or causality. '
         'Omit questions, caveats and statements identifying what is still unknown.'))
@@ -244,9 +252,13 @@ async def review_frozen_conclusion(runtime, session_id, turn, key, *, model=None
                     wire_schema = OutcomeEmpiricalAnswer if catalog else OutcomeConclusion
                     instruction += (
                         ' 使用 evidence_refs 引用本研究已核实的结果。对模型实验，引用回测中的实验组与对照组指标，'
-                        '区分模型特征的样本内外表现与因子本身的方向性。outcome 必须与正文对原始问题的判断一致。'
-                        '当前结果不足以判定时填 inconclusive。只有结果建立了原预测的反方向才填 contradicted。'
-                        '只有相关证据实际冲突时填 mixed。正文和停止理由只写本次研究的观察、判断和局限，'
+                        '区分模型特征的样本内外表现与因子本身的方向性。'
+                        '在 answer 首段直接、无歧义地亮明全文对原始问题的唯一主判断，并使 outcome 与该主判断严格对应：'
+                        '（1）若正文主结论为“在本次观测窗口与实验条件下，主要评估指标一致支持原假设预测方向（常规样本范围局限记入 limitations）”，选 supported；'
+                        '（2）若正文主结论为“主要评估指标与原假设预测方向相反”，选 contradicted；'
+                        '（3）仅当不同轮次或核心评估指标之间出现方向相反、实质冲突的实证结果时，选 mixed（若各轮主指标方向一致，切勿因效应幅度温和或窗口有限而误选 mixed）；'
+                        '（4）若正文主结论为“现有证据效应微弱或样本不足，尚无法判定原假设是否成立”，首段须明确写“现有证据尚不足以判定”并选 inconclusive。'
+                        '正文和停止理由只写本次研究的观察、判断和局限，'
                         '不要写标签名称、稿次或如何响应审核反馈。证据没有统计检验时，避免宣称统计显著或不显著。'
                     )
                 submitted = saved_draft if attempt == 1 and saved_draft else await structured_call(

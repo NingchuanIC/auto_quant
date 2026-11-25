@@ -69,12 +69,25 @@ def reflection_preflight(action, params):
                 **walk.model_dump(mode='json', include={'development_window', 'windows', 'valid_windows', 'rule'}),
             })
         elif content.get('split') == 'validation' and content.get('sample_purpose') == 'iteration':
-            validation_diagnostics.append({
+            entry = {
                 'report_id': artifact_id,
                 'summary': content.get('summary'),
                 'method': content.get('method'),
                 'status': content.get('status'),
-            })
+            }
+            for extra_key in ('method_id', 'comparison', 'verdict', 'p_value', 'exposures'):
+                if extra_key in content and content[extra_key] is not None:
+                    entry[extra_key] = content[extra_key]
+            if isinstance(content.get('comparisons'), list):
+                entry['comparisons'] = [
+                    {
+                        k: item.get(k)
+                        for k in ('factor', 'before', 'after', 'ic_delta', 'rank_ic_delta', 'mean_explained_variance')
+                        if isinstance(item, dict) and k in item
+                    }
+                    for item in content['comparisons'][:5]
+                ]
+            validation_diagnostics.append(entry)
 
     for report in reports:
         rmeta = report.get('metadata') or {}
@@ -105,10 +118,42 @@ def reflection_preflight(action, params):
     inputs = dict(evaluation=evaluation, factors=hypothesis.factor_specifications,
                   hypothesis=hypothesis, experiment_settings=settings, experiment_history=validation_diagnostics)
     if action.frozen is None or 'review_request' in action.frozen['stage_input']:
-        inp = RegisteredReflectionInput(**inputs, aggregate_sections=observations, review_request=action.research_question, mode=params.mode)
+        if action.frozen is not None:
+            resolved_mode = action.frozen['stage_input'].get('mode')
+        else:
+            resolved_mode = params.mode
+            max_iters = action.session.get('maximum_iterations')
+            if (
+                resolved_mode is None
+                and action.session.get('approval_mode') == 'auto'
+                and isinstance(max_iters, int)
+                and iteration < max_iters
+            ):
+                resolved_mode = 'propose_followup'
+        inp = RegisteredReflectionInput(**inputs, aggregate_sections=observations, review_request=action.research_question, mode=resolved_mode)
     else:
         inp = ReflectionInput(**inputs)
     record_input(action, inp, lineage, iteration)
+
+
+def approve_reflection(action, params, records):
+    stage_input = action.metadata.get('stage_input')
+    if not isinstance(stage_input, dict) or 'review_request' not in stage_input:
+        return
+    if action.frozen is not None:
+        if 'prior_expressions' in action.frozen['stage_input']:
+            stage_input['prior_expressions'] = action.frozen['stage_input']['prior_expressions']
+        else:
+            stage_input.pop('prior_expressions', None)
+        return
+    seen: list[str] = []
+    for artifact in records.items('artifact'):
+        if artifact.get('type') == 'StageHypothesis' and artifact.get('quality') == 'verified':
+            for factor in (artifact.get('content') or {}).get('factor_specifications') or []:
+                expr = factor.get('qlib_expression')
+                if isinstance(expr, str) and expr.strip() and expr not in seen:
+                    seen.append(expr)
+    stage_input['prior_expressions'] = seen
 
 
 async def run_reflection(action, params):
@@ -126,5 +171,5 @@ async def run_reflection(action, params):
 stage = define_stage(
     __file__, description='依据本轮假设、模型回测或聚合报告进行反思，并决定是否提出下轮方案。',
     parameters=ReflectionOptions, module_input=RegisteredReflectionInput, output=ReflectionOutput,
-    preflight=reflection_preflight, execute=run_reflection, worker=False,
+    preflight=reflection_preflight, execute=run_reflection, worker=False, approval_check=approve_reflection,
 )

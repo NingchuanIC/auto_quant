@@ -267,3 +267,79 @@ async def test_isolated_reflection_normalizes_fields_lookback_and_factor_name_id
     assert proposed.factor_id == 'volume_ratio_20'
     assert proposed.required_fields == ['$volume']
     assert proposed.lookback_window == 10
+
+
+@pytest.mark.asyncio
+async def test_auto_mode_reflection_preflight_and_prior_expression_dedup():
+    from app.integrations.qlib.contracts import FactorSpecification
+    from app.modules.hypothesis.contracts import DataRequirement, FormulaDescription, HypothesisOutput
+    from app.modules.reflection.contracts import RegisteredReflectionInput
+    from app.research_v2.capabilities import Action
+    from app.research_v2.stages.reflection.stage import ReflectionOptions, reflection_preflight
+
+    factor_r2 = FactorSpecification(
+        factor_id='vol_cv', factor_name='VolCV15', description='15日成交量变异系数负值', hypothesis='低量能波动',
+        qlib_expression='Mul(-1, Std($volume, 15) / (Mean($volume, 15) + 1e-12))',
+        required_fields=['$volume'], lookback_window=15, implementation_type='QLIB_EXPRESSION',
+    )
+    hyp = HypothesisOutput(
+        hypothesis_id='iteration-2', hypothesis_description='低量能波动',
+        factor_specifications=[factor_r2], required_variables=['$volume'],
+        data_requirements=[DataRequirement(name='$volume', description='成交量', frequency='日', source='本地')],
+        formulas=[FormulaDescription(factor_id='vol_cv', expression='Qlib: ' + factor_r2.qlib_expression,
+                                     variables={'$volume': '成交量'}, explanation='公式')],
+        expected_effect='正向', assumptions=[], rationale='测试', source='DEEPSEEK',
+    )
+    hyp_artifact = {
+        'id': 'hyp-2', 'type': 'StageHypothesis', 'node_stage': 'hypothesis',
+        'content': hyp.model_dump(mode='json'),
+        'metadata': {'iteration': 2, 'stage_lineage': {}, 'stage_input': {'context': {}}},
+    }
+    diag_artifact = {
+        'id': 'diag-2', 'type': 'StageReport', 'node_stage': 'marginal_contribution',
+        'content': {
+            'method_id': 'marginal_contribution', 'split': 'validation', 'sample_purpose': 'iteration',
+            'status': 'complete', 'summary': '验证期增益为正', 'method': '配对比较',
+            'comparison': {'rank_ic_delta': 0.012},
+        },
+        'metadata': {'iteration': 2, 'stage_lineage': {'hypothesis': 'hyp-2'}},
+    }
+    act = Action({'approval_mode': 'auto', 'maximum_iterations': 3, 'market': 'stock'},
+                 [hyp_artifact, diag_artifact], [], None, research_question='反思第2轮')
+    reflection_preflight(act, ReflectionOptions())
+    assert act.metadata['stage_input']['mode'] == 'propose_followup'
+    assert act.metadata['stage_input']['experiment_history'][0]['comparison'] == {'rank_ic_delta': 0.012}
+
+    calls = []
+    r1_expr = 'Mul(-1, Std($volume, 20) / (Mean($volume, 20) + 1e-12))'
+    r3_expr = 'Mul(-1, Std($volume, 10) / (Mean($volume, 10) + 1e-12))'
+
+    class Provider:
+        async def generate(self, request):
+            calls.append(request)
+            if len(calls) == 1:
+                return LLMResponse(request_id=request.request_id, model='test', response={
+                    'hypothesis_assessment': '第2轮表现稳定', 'evidence_summary': '摘要',
+                    'limitations': [], 'rationale': '继续缩短窗口观察',
+                })
+            # First proposal tries to revert to Round 1 expression; second proposal gives a distinct Round 3 expression.
+            expr = r1_expr if len(calls) == 2 else r3_expr
+            name = 'VolCV20' if len(calls) == 2 else 'VolCV10'
+            return LLMResponse(request_id=request.request_id, model='test', response={
+                'original_factor_id': 'vol_cv',
+                'factor_prompt': {
+                    'factor_name': name, 'description': '成交量变异系数负值',
+                    'qlib_expression': expr, 'required_fields': ['$volume'], 'lookback_window': 10,
+                },
+                'rationale': '探索10日窗口',
+            })
+
+    inp = RegisteredReflectionInput(
+        factors=[factor_r2], experiment_history=act.metadata['stage_input']['experiment_history'],
+        review_request='推进第3轮', mode='propose_followup', prior_expressions=[r1_expr, factor_r2.qlib_expression],
+    )
+    out = await LLMReflection(LLMGateway(Provider(), InMemoryEventBus()), isolate_holdout=True).execute(
+        inp, ExecutionContext(run_id='r', iteration_id='iteration-2', correlation_id='c'))
+    assert len(calls) == 3
+    assert out.next_factor_specifications[0].qlib_expression == r3_expr
+

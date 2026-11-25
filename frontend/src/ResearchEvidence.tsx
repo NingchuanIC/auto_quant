@@ -75,6 +75,17 @@ export function ResearchIterationSummary({state, onInspect}: {state: ResearchSta
     .map(artifact => evaluationRecord(state, artifact))
     .sort((a, b) => (a.round ?? Infinity) - (b.round ?? Infinity)) : [];
   const byRound = new Map(evaluations.map(record => [record.round, record]));
+  const reflectionByRound = new Map<number, string>();
+  if (open) {
+    for (const artifact of state.artifacts) {
+      if (artifact.type !== 'StageReflection' || (!demo && artifact.quality !== 'verified')) continue;
+      const round = typeof artifact.metadata?.iteration === 'number' ? artifact.metadata.iteration : null;
+      const text = typeof artifact.content?.hypothesis_assessment === 'string' && artifact.content.hypothesis_assessment.trim()
+        ? artifact.content.hypothesis_assessment.trim()
+        : null;
+      if (round !== null && text) reflectionByRound.set(round, text);
+    }
+  }
   const rows: SummaryRow[] = Object.entries(open ? session.iteration_summaries ?? {} : {})
     .map(([key, summary]) => ({round: Number(key), summary, evaluation: byRound.get(Number(key))}))
     .sort((a, b) => a.round - b.round);
@@ -89,7 +100,7 @@ export function ResearchIterationSummary({state, onInspect}: {state: ResearchSta
         {!demo &&
           <>
             {rows.length > 0 ? <>
-              <p>汇总采用每轮最近一次成功回测的实验组测试期指标，以及最近一次迭代交接的评价。</p>
+              <p>汇总采用每轮最近一次成功回测的实验组测试期指标，以及各轮迭代交接或反思的评价。</p>
               <EvaluationTrends rows={rows} />
               <div className="evidence-scroll" tabIndex={0}>
                 <table className="iteration-summary-table">
@@ -99,7 +110,7 @@ export function ResearchIterationSummary({state, onInspect}: {state: ResearchSta
                   <tbody>{rows.map(({round, summary}) => <tr key={round}>
                     <th scope="row">{roundName(round)}</th>
                     {measures.map(metric => <td key={metric.key}>{formatValue(summary[metric.key], metric.rate)}</td>)}
-                    <td className="iteration-assessment">{summary.assessment ?? '—'}</td>
+                    <td className="iteration-assessment">{summary.assessment ?? reflectionByRound.get(round) ?? '—'}</td>
                   </tr>)}</tbody>
                 </table>
               </div>

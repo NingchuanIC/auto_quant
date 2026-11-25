@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent} from 'react';
 import {Drawer, Dropdown, Input, Modal, type InputRef} from 'antd';
 import {
-  CloseOutlined, DatabaseOutlined, DeleteOutlined, EllipsisOutlined, FileTextOutlined, FilterOutlined, FormOutlined, FundOutlined, HistoryOutlined,
+  CloseOutlined, DatabaseOutlined, DeleteOutlined, EllipsisOutlined, FileTextOutlined, FilterOutlined, FormOutlined, HistoryOutlined,
   KeyOutlined, LogoutOutlined, MenuFoldOutlined, MenuOutlined, MenuUnfoldOutlined,
   RightOutlined, SearchOutlined, SlidersOutlined,
 } from '@ant-design/icons';
@@ -38,7 +38,12 @@ type Props = {
 };
 
 function Brand() {
-  return <><span className="rs-brand-mark"><FundOutlined aria-hidden="true"/></span><strong>AutoQuant</strong></>;
+  return <>
+    <span className="rs-brand-mark" aria-hidden="true">
+      <img src="/logo.png" alt="" width="32" height="32" decoding="async" />
+    </span>
+    <strong>AutoQuant</strong>
+  </>;
 }
 
 function dateLabel(value: string) {

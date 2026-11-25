@@ -200,8 +200,13 @@ class LLMReflection(ReflectionModule):
                 evidence.pop('group_definitions')
                 evidence.pop('control_factors')
             schema = Assessment if input_data.mode else ReflectionChoice
-            observation_system = '依据本次任务与所提供的证据返回符合下列契约的 JSON。\n' + json.dumps(
-                schema.model_json_schema(), ensure_ascii=False)
+            observation_system = (
+                '你是量化研究评审负责人。请全程使用专业、清晰的简体中文撰写所有分析、证据摘要、局限性与理由字段（禁止输出英文段落）；'
+                'control 对照组使用本轮基础对照因子（不含本轮新增实验因子），experiment 实验组在相同对照因子上加入本轮新因子；'
+                '仅使用所提供的本轮指标与验证期诊断，禁止编造未提供的跨轮结果。'
+                '依据本次任务与所提供的证据返回符合下列契约的 JSON。\n'
+                + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+            )
             observation = await ask(observation_system, evidence, schema)
             disposition = input_data.mode or observation.disposition
             if disposition == 'assessment_only':
@@ -233,15 +238,25 @@ class LLMReflection(ReflectionModule):
                   '根据实际结果说明改动位置与原因，不能编造因子单独贡献或结果。仅返回 JSON：'
                   '{"original_factor_id":"原因子ID","factor_prompt":{"factor_name":"符合新表达式的因子名称","description":"改进后的因子含义",'
                   '"qlib_expression":"完整Qlib表达式","required_fields":["表达式字段"]},"rationale":"依据及原因"}。')
+        prior_asts: set[str] = set()
         if self.isolate_holdout:
             # The next experiment can use validation diagnostics, never the observed test returns
             # or a model-generated summary of those returns.
             payload.pop('hypothesis_assessment')
             payload.pop('groups')
             payload['validation_diagnostics'] = input_data.experiment_history
+            prior_exprs = getattr(input_data, 'prior_expressions', None) or []
+            if prior_exprs:
+                payload['prior_expressions'] = prior_exprs
+                for expr in prior_exprs:
+                    try:
+                        prior_asts.add(ast.dump(expression_tree(expr)))
+                    except Exception:
+                        pass
             system = ('你是量化因子研究负责人。提出一项可证伪、可执行的下一轮实验。只参考给出的原始因子及验证期诊断。'
                       '没有验证期证据时，仅依据原因子的经济机制提出探索性变体，标明仍待验证。'
-                      '在相同已知字段中选择一个原因子，写出一个不同的 Qlib 表达式。可以调整窗口、组合历史变换或改进归一化。'
+                      '在相同已知字段中选择一个原因子，写出一个不同的 Qlib 表达式（且不得与 prior_expressions 中任何历史轮次已测过的表达式重复）。'
+                      '可以调整窗口、组合历史变换或改进归一化。'
                       '将可检验的变化和保持固定的条件写入 rationale。禁止声称未提供的测试表现或实盘收益。'
                       '不得使用未来数据。Qlib 算子范围：' + ', '.join(sorted(SUPPORTED_OPERATORS)) +
                       '。仅返回 JSON 对象：{"original_factor_id":"原因子factor_id","factor_prompt":'
@@ -265,7 +280,8 @@ class LLMReflection(ReflectionModule):
             if base:
                 original_fields = {x.lower() for x in FIELD.findall(base.qlib_expression)}
                 if self.isolate_holdout:
-                    changed = ast.dump(expression_tree(base.qlib_expression)) != ast.dump(expression_tree(candidate.qlib_expression))
+                    cand_ast = ast.dump(expression_tree(candidate.qlib_expression))
+                    changed = cand_ast != ast.dump(expression_tree(base.qlib_expression)) and cand_ast not in prior_asts
                     resolved_lookback = candidate.lookback_window if candidate.lookback_window is not None else infer_lookback_window(candidate.qlib_expression, base.lookback_window)
                     allowed = changed and resolved_lookback is not None and set(candidate.required_fields) <= original_fields
                 else:
@@ -273,7 +289,7 @@ class LLMReflection(ReflectionModule):
                     allowed = set(candidate.required_fields) == original_fields and is_small_change(base.qlib_expression, candidate.qlib_expression)
                 if allowed and not name_retains_removed_number(candidate.factor_name, base.qlib_expression, candidate.qlib_expression):
                     break
-            system += ('\n请选取本轮真实因子 ID，使用其已有字段并修改表达式，确保因子名称不保留已移除的旧周期数字且 lookback_window 与新表达式一致。' if self.isolate_holdout else
+            system += ('\n请选取本轮真实因子 ID，使用其已有字段并写出与当前及 prior_expressions 历史轮次均不同的新表达式，确保因子名称不保留已移除的旧周期数字且 lookback_window 与新表达式一致。' if self.isolate_holdout else
                        '\n上次方案未实际修改、超出局部改动范围或名称保留了已修改的旧数字；必须且只能调整一个常数或运算符，名称应与新表达式一致。')
         else:
             raise DeepSeekError('未能生成通过字段、表达式及名称校验的下一轮因子方案' if self.isolate_holdout else
