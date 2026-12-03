@@ -1,5 +1,6 @@
 import type {ApprovalMode, AssetType, CurvePoint} from './api';
 import type {MeasurementEstimate} from './Measurement';
+import {modelAccessBody, type ModelAccess} from './modelAccess';
 
 type Data = Record<string, unknown>;
 export type ResearchError = {code: string; message: string; retryable: boolean; reason?: string};
@@ -136,10 +137,10 @@ export const researchApi = {
   list: () => request<ResearchSession[]>(root),
   deleteSession: (id: string) => request<void>(sessionUrl(id), 'DELETE'),
   modelAccess: () => request<{server_key_configured: boolean; trial_mode?: boolean; compute_slots?: number}>(`${root}/model-access`),
-  create: (hypothesis: string, market: AssetType, deepseek_api_key: string, approval_mode: ApprovalMode,
+  create: (hypothesis: string, market: AssetType, access: ModelAccess, approval_mode: ApprovalMode,
     maximum_iterations?: number, request_id?: string, research_preferences?: string) =>
     request<ResearchSession>(root, 'POST', {hypothesis, market, request_id, approval_mode, maximum_iterations, research_preferences,
-      deepseek_api_key: deepseek_api_key || undefined}),
+      ...modelAccessBody(access)}),
   snapshot: async (id: string): Promise<ResearchState> => {
     const {evidence, evidences, ...snapshot} = await request<ResearchSnapshotResponse>(sessionUrl(id));
     return {...snapshot, evidence: evidence ?? evidences ?? []};
@@ -147,15 +148,15 @@ export const researchApi = {
   updatePolicy: (id: string, approval_mode: ApprovalMode, maximum_iterations?: number) =>
     request<ResearchSession>(`${sessionUrl(id)}/policy`, 'PATCH', {approval_mode, maximum_iterations}),
   status: (id: string, status: 'active' | 'archived') => request(`${sessionUrl(id)}/status/${status}`, 'POST'),
-  message: (id: string, message: string, deepseek_api_key: string, request_id: string) =>
+  message: (id: string, message: string, access: ModelAccess, request_id: string) =>
     request(`${sessionUrl(id)}/messages`, 'POST', {request_id,
-      message, deepseek_api_key: deepseek_api_key || undefined}),
-  retryTurn: (id: string, turnId: string, apiKey: string) =>
-    request(`${sessionUrl(id)}/turns/${encodeURIComponent(turnId)}/retry`, 'POST', {deepseek_api_key: apiKey || undefined}),
+      message, ...modelAccessBody(access)}),
+  retryTurn: (id: string, turnId: string, access: ModelAccess) =>
+    request(`${sessionUrl(id)}/turns/${encodeURIComponent(turnId)}/retry`, 'POST', modelAccessBody(access)),
   cancelTurn: (id: string, turnId: string) => request(`${sessionUrl(id)}/turns/${turnId}/cancel`, 'POST'),
-  decide: (id: string, proposal: Proposal, action: 'approve' | 'reject', feedback: string, key: string) =>
+  decide: (id: string, proposal: Proposal, action: 'approve' | 'reject', feedback: string, access: ModelAccess) =>
     request(`${sessionUrl(id)}/proposals/${proposal.id}/${action}`, 'POST',
-      {version: proposal.version, digest: proposal.digest, deepseek_api_key: key || undefined, feedback}),
+      {version: proposal.version, digest: proposal.digest, ...modelAccessBody(access), feedback}),
   edit: (id: string, proposal: Proposal, parameters: Data, feedback: string) =>
     request(`${sessionUrl(id)}/proposals/${proposal.id}`, 'PUT',
       {version: proposal.version, digest: proposal.digest, parameters, feedback}),

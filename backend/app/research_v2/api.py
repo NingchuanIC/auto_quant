@@ -108,7 +108,8 @@ def router_for(runtime_for, stream_allowed):
 
     @api.post('/{session_id}/turns/{turn_id}/retry', status_code=202)
     async def retry_planning(request: Request, session_id: str, turn_id: str, body: RetryPlanning | None = None):
-        return runtime_for(request).retry_planning(session_id, turn_id, body.deepseek_api_key if body else None)
+        return runtime_for(request).retry_planning(
+            session_id, turn_id, body.model_key() if body else '', use_server_key=bool(body and body.use_server_key))
 
     @api.get('/{session_id}/graph')
     async def graph(request: Request, session_id: str):

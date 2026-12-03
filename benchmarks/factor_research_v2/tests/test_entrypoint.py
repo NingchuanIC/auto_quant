@@ -6,6 +6,7 @@ import pytest
 
 from benchmarks.factor_research_v2 import evaluation, reporting, runner
 from benchmarks.factor_research_v2.common import ROOT, read, write
+from benchmarks.factor_research_v2.model import DEFAULT_MODEL, BenchmarkModel
 
 
 def test_plan_runs_without_product_or_site_packages():
@@ -18,10 +19,22 @@ def test_plan_runs_without_product_or_site_packages():
     assert plan['seed'] == 43 and plan['minutes'] == 60
     assert plan['tasks'][0]['task_id'] == 'D002'
     assert len(plan['tasks']) == 1
+    assert {key: plan[key] for key in DEFAULT_MODEL.receipt()} == DEFAULT_MODEL.receipt()
+
+
+def test_plan_resolves_openai_profile_and_rejects_an_invalid_combination(capsys, monkeypatch):
+    monkeypatch.setattr(runner, 'credential', lambda *_: pytest.fail('Unexpected key access'))
+    assert runner.main(['--provider', 'openai', '--reasoning-effort', 'xhigh']) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan['model'] == 'gpt-5.4-mini'
+    assert plan['provider'] == 'openai' and plan['reasoning_effort'] == 'xhigh'
+    with pytest.raises(SystemExit) as stopped:
+        runner.main(['--provider', 'openai', '--model', 'deepseek-v4-pro'], execute=True)
+    assert stopped.value.code == 2
 
 
 def test_formal_plan_stops_before_preflight_or_model_when_pilot_has_not_passed(monkeypatch):
-    monkeypatch.setattr(runner, 'credential', lambda: pytest.fail('Unexpected key access'))
+    monkeypatch.setattr(runner, 'credential', lambda *_: pytest.fail('Unexpected key access'))
     monkeypatch.setattr(runner, 'preflight', lambda *_: pytest.fail('Unexpected native preflight'))
     with pytest.raises(SystemExit) as stopped:
         runner.main(['--split', 'formal'], execute=True)
@@ -37,11 +50,13 @@ def test_offline_batch_from_launch_to_paired_report(tmp_path, monkeypatch):
     batch = tmp_path / 'fixture'
     monkeypatch.setattr(runner, 'OUTPUT', tmp_path)
     monkeypatch.setattr(runner, 'preflight', lambda requested: 'fixture-data')
-    monkeypatch.setattr(runner, 'credential', lambda: 'fixture-only')
+    profile = BenchmarkModel('openai', 'gpt-5.4-mini', 'medium')
+    monkeypatch.setattr(runner, 'credential', lambda config: 'fixture-only' if config == profile else pytest.fail())
     monkeypatch.setattr(runner, 'rd_source_receipt', lambda: {'head': runner.RD_COMMIT})
 
-    def fake_launch(path, task, method, key, fingerprint, *, hours, seed):
+    def fake_launch(path, task, method, key, fingerprint, *, hours, seed, llm):
         calls.append((task['task_id'], method))
+        assert llm == profile and key == 'fixture-only'
         assert hours == 1 and seed == 43 and path.name == 'seed-43'
         path.mkdir(parents=True)
         write(path / 'task_input.json', runner.public_task(task))
@@ -49,7 +64,7 @@ def test_offline_batch_from_launch_to_paired_report(tmp_path, monkeypatch):
         return 'COMPLETED'
 
     monkeypatch.setattr(runner, 'launch', fake_launch)
-    assert runner.pilot(batch, tasks, methods, hours=1, seed=43) == 0
+    assert runner.pilot(batch, tasks, methods, hours=1, seed=43, llm=profile) == 0
     assert calls == [('D001', 'autoquant'), ('D001', 'rd_agent'),
                      ('D002', 'autoquant'), ('D002', 'rd_agent')]
     assert 'fixture-only' not in (batch / 'task_manifest.json').read_text(encoding='utf8')
@@ -94,13 +109,15 @@ def test_offline_batch_from_launch_to_paired_report(tmp_path, monkeypatch):
                         {task['task_id']: (root / task['task_id'] / 'factors', None) for task in tasks})
     evaluation.evaluate(batch, output)
     result = read(output / 'evaluation_summary.json')
+    assert result['llm'] == profile.receipt()
     assert result['paired']['observed_pairs'] == 2
     assert result['paired']['mean_paired_delta_arr'] == pytest.approx(.02)
     assert not (batch / 'evaluation_summary.json').exists()
     assert result['statuses'] == {'COMPLETED': 4}
 
 
-def test_scaling_comparison_rejects_different_dataset(tmp_path):
+@pytest.mark.parametrize(('field', 'value'), [('dataset_sha256', 'different'), ('reasoning_effort', 'low')])
+def test_scaling_comparison_requires_the_same_data_and_model_settings(tmp_path, field, value):
     receipts = []
     tasks = runner.load_tasks('development_tasks.jsonl')[:1]
     for hours in (.5, 1):
@@ -121,7 +138,7 @@ def test_scaling_comparison_rejects_different_dataset(tmp_path):
     assert [r['budget_minutes'] for r in reporting.compare_budgets(receipts)['results']] == [30, 60]
     path = receipts[1] / 'task_manifest.json'
     changed = read(path)
-    changed['dataset_sha256'] = 'different'
+    changed[field] = value
     write(path, changed)
     with pytest.raises(ValueError, match='same task selection'):
         reporting.compare_budgets(receipts)

@@ -10,6 +10,7 @@ import { BaselinePicker } from './BaselinePicker';
 import { SaveIterationFactors } from './SaveIterationFactors';
 import { ChatWorkspace } from './ChatWorkspace';
 import { ApiKeyDialog } from './ApiKeyDialog';
+import { loadModelAccess, providers, storeModelAccess, type ModelAccess, type ModelConfig } from './modelAccess';
 
 const FactorCards = lazy(() => import('./FactorCards').then(module => ({default: module.FactorCards})));
 const Evaluation = lazy(() => import('./Evaluation').then(module => ({default: module.Evaluation})));
@@ -33,7 +34,7 @@ const labels: Record<string, string> = {
   evaluation:'评估结果', factors:'因子', experiment_history:'实验历史', evidence_summary:'证据摘要', hypothesis_assessment:'假设评估', limitations:'局限', proposed_improvements:'改进建议', proposed_next_hypothesis:'下一轮假设', next_factor_specifications:'下一轮因子规格', decision:'建议决定', uri:'地址', kind:'类型', availability:'可用性', mode:'模式', iteration:'迭代', correlation_id:'关联编号', mock:'模拟', checked:'已检查', trained:'已训练', executed:'已执行', fields:'字段', feature:'特征', model:'模型', dataset:'数据集', record:'记录', qlib_init:'Qlib 初始化', task:'任务', portfolio_analysis:'组合分析配置', config_version:'配置版本', provider_uri:'数据地址', region:'区域', instruments:'标的', market:'市场', data_start_time:'数据开始时间', data_end_time:'数据结束时间', fit_start_time:'拟合开始时间', fit_end_time:'拟合结束时间', handler:'处理器', feature_expressions:'特征表达式', feature_names:'特征名称', label_expressions:'标签表达式', label_names:'标签名称', processors:'处理器列表', train_segment:'训练区间', validation_segment:'验证区间', test_segment:'测试区间', dataset_version:'数据版本', annualized_return:'年化收益', risk_adjusted_return:'风险调整后收益', max_drawdown:'最大回撤'
 };
 const values: Record<string, string> = {
-  DEEPSEEK:'DeepSeek', MOCK:'模拟', PASSED:'通过', FAILED:'失败', SIMULATED:'模拟结果', NOT_VERIFIED:'未验证', REVISE:'修改', ACCEPT:'接受', REJECT:'拒绝', mock_placeholder:'模拟占位引用', day:'日', positive:'正向', qlib:'Qlib', 'Qlib expression':'Qlib 表达式', 'qlib (future only)':'Qlib（未来接入）',
+  DEEPSEEK:'DeepSeek', OPENAI:'OpenAI', MOCK:'模拟', PASSED:'通过', FAILED:'失败', SIMULATED:'模拟结果', NOT_VERIFIED:'未验证', REVISE:'修改', ACCEPT:'接受', REJECT:'拒绝', mock_placeholder:'模拟占位引用', day:'日', positive:'正向', qlib:'Qlib', 'Qlib expression':'Qlib 表达式', 'qlib (future only)':'Qlib（未来接入）',
   'Illustrative 10-period momentum':'示例：10 期动量', 'Illustrative only':'仅用于示例', 'Data availability is not verified':'尚未验证数据可用性', 'Deterministic placeholder; no reasoning performed':'固定的占位结果，未进行推理', 'MOCK: no Qlib or temporal checks executed':'模拟结果：未执行 Qlib 或时间检查', 'MOCK: no real evidence was generated.':'模拟结果：未生成真实证据。', 'Not assessed':'尚未评估', 'No data, training, or backtest':'未使用数据，也未进行训练或回测', 'Review data and temporal validity':'检查数据和时间有效性', 'Review 10-day momentum with additional temporal checks':'通过补充时间检查重新审视 10 日动量', 'Placeholder recommendation for human review':'供人工审核的占位建议', 'No metrics calculated; all values are placeholders':'未计算指标，所有数值均为占位', 'Simulated validation failure':'模拟验证失败'
 };
 function displayValue(value: unknown): React.ReactNode {
@@ -61,7 +62,8 @@ export default function App() {
   const [assetType, setAssetType] = useState<AssetType>('stock');
   const [text, setText] = useState('');
   const [settingsText, setSettingsText] = useState('');
-  const [apiKey, setApiKey] = useState(()=>{try{return sessionStorage.getItem('quant-deepseek-key')??''}catch{return ''}});
+  const [apiKey, setApiKey] = useState<ModelAccess>('');
+  const providerLabel = typeof apiKey === 'string' ? 'DeepSeek' : providers[apiKey.provider].label;
   const [apiDialogOpen, setApiDialogOpen] = useState(false);
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>('manual');
   const [settings, setSettings] = useState(defaultSettings);
@@ -73,8 +75,8 @@ export default function App() {
   const [chatAvailable, setChatAvailable] = useState(false);
   const [workspaceWidth,setWorkspaceWidth]=useState(()=>Math.min(70,Math.max(30,Number(localStorage.getItem('quant-workspace-width'))||42)));
   const workspaceRef=useRef<HTMLElement|null>(null);
-  function saveApiKey(value:string){setApiKey(value);try{sessionStorage.setItem('quant-deepseek-key',value);sessionStorage.setItem('quant-deepseek-key-owner',username||'local')}catch{/* Private browsing can disable storage. */}}
-  function clearApiKey(){setApiKey('');try{sessionStorage.removeItem('quant-deepseek-key');sessionStorage.removeItem('quant-deepseek-key-owner')}catch{/* Private browsing can disable storage. */}}
+  function saveApiKey(value:ModelConfig | ''){setApiKey(value);storeModelAccess(username || 'local', value);}
+  function clearApiKey(){saveApiKey('');}
   function logout(){clearApiKey();fetch('/api/session',{method:'DELETE'}).then(()=>window.location.assign('/'))}
   function resizeWorkspace(event:React.PointerEvent<HTMLDivElement>){
     event.preventDefault();
@@ -103,7 +105,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/session').then(r => r.ok ? r.json() : null).then(data => {const name=data?.username??'';setUsername(name);try{const owner=sessionStorage.getItem('quant-deepseek-key-owner');if(sessionStorage.getItem('quant-deepseek-key')&&owner!==(name||'local')){sessionStorage.removeItem('quant-deepseek-key');sessionStorage.removeItem('quant-deepseek-key-owner');setApiKey('')}}catch{/* Private browsing can disable storage. */}}).catch(() => {});
+    fetch('/api/session').then(r => r.ok ? r.json() : null).then(data => {const name=data?.username??'';setUsername(name);setApiKey(loadModelAccess(name || 'local'));}).catch(() => {});
     try { localStorage.removeItem('quant-research-history-v1'); localStorage.removeItem('quant-research-history-v2'); } catch { /* Storage may be unavailable. */ }
     api.history().then(setHistory).catch(() => {});
   }, []);
@@ -129,7 +131,7 @@ export default function App() {
 
   async function start() {
     if (busy) return;
-    if (!apiKey.trim()) {setApiDialogOpen(true);return;}
+    if (!apiKey) {setApiDialogOpen(true);return;}
     setBusy(true); setError('');
     try {
       const health = await fetch('/api/health').then(response => response.json());
@@ -138,7 +140,7 @@ export default function App() {
       if (!health.separate_hypothesis_settings) throw new Error('新输入方式尚未加载，请在当前研究结束后重启后端。');
       if (!health.factor_sandbox) throw new Error('因子沙盒尚未加载，请在当前研究结束后重启后端。');
       if (assetType === 'future' && !health.asset_types?.includes('future')) throw new Error('后端尚未加载期货适配，请在当前研究结束后重启后端。');
-      const next = await api.start(text.trim(), settingsText.trim(), apiKey.trim(), approvalMode, assetType === 'future' ? futureDefaultSettings : defaultSettings, iterationCount, assetType);
+      const next = await api.start(text.trim(), settingsText.trim(), apiKey, approvalMode, assetType === 'future' ? futureDefaultSettings : defaultSettings, iterationCount, assetType);
       const updated = [{ id: next.run_id, request: next.user_request, asset_type: next.asset_type, createdAt: new Date().toISOString() }, ...history];
       setHistory(updated);
       setEvents([]); setViewIteration(null); manuallySelected.current = false; setSelected('hypothesis'); setRun(next); setText(''); setSettingsText('');
@@ -185,10 +187,10 @@ export default function App() {
   }
 
   return <div className="app">
-    <header><div className="brand"><span className="brand-icon" style={{overflow:'hidden',padding:0}}><img src="/logo.png" alt="" style={{width:'100%',height:'100%',objectFit:'cover',display:'block'}} /></span><strong>量化研究工作台</strong></div><div className="header-actions"><button type="button" onClick={()=>setApiDialogOpen(true)}>DeepSeek API · {apiKey ? '已设置' : '未设置'}</button>{username && <button onClick={logout}>退出 {username}</button>}</div></header>
+    <header><div className="brand"><span className="brand-icon" style={{overflow:'hidden',padding:0}}><img src="/logo.png" alt="" style={{width:'100%',height:'100%',objectFit:'cover',display:'block'}} /></span><strong>量化研究工作台</strong></div><div className="header-actions"><button type="button" onClick={()=>setApiDialogOpen(true)}>{providerLabel} API · {apiKey ? '已设置' : '未设置'}</button>{username && <button onClick={logout}>退出 {username}</button>}</div></header>
     {!run ? page === '#features' ? <AvailableFeatures /> : page === '#factors' ? <FactorSandbox /> : <main className="home"><div className="home-content">
       <div className="intro-icon">✳</div><h1>开始一项新研究</h1><p className="subtitle">输入你的研究想法，系统将按步骤处理并展示每个阶段的结果。</p>
-      <div className="start-card"><AssetSelector value={assetType} onChange={setAssetType} /><label htmlFor="request">研究假设（可选）</label><textarea id="request" value={text} onChange={e => setText(e.target.value)} placeholder="例如：研究10日价格动量作为预测因子的效果；留空使用此示例。" /><label htmlFor="settings-request" className="key-label">实验设置（可选）</label><textarea id="settings-request" value={settingsText} onChange={e => setSettingsText(e.target.value)} placeholder="例如：使用 XGBoost，股票池选择中证500。" /><p className="settings-hint">{assetType === 'future' ? '留空时使用 LightGBM、期货主力开发池及默认日期。' : '留空时使用默认设置：LightGBM、测试250及已检查的训练、验证和测试区间。'}</p><div className="start-api-setting"><span>DeepSeek API · {apiKey ? "已在当前标签页设置" : "尚未设置"}</span><button type="button" onClick={()=>setApiDialogOpen(true)}>{apiKey ? "更改 / 清除" : "设置 API Key"}</button></div><fieldset className="approval-options"><legend>审批方式</legend><label><input type="radio" name="approval-mode" checked={approvalMode === 'auto'} onChange={() => setApprovalMode('auto')} /> 自动审批</label><label><input type="radio" name="approval-mode" checked={approvalMode === 'manual'} onChange={() => setApprovalMode('manual')} /> 人工审批</label></fieldset>{approvalMode === 'auto' && <fieldset className="iteration-options"><legend>自动迭代次数</legend>{[3,5].map(n=><label key={n}><input type="radio" checked={iterationChoice===String(n)} onChange={()=>{setIterationChoice(n===3?'3':'5');setIterationCount(n)}}/>{n} 次</label>)}<label><input type="radio" checked={iterationChoice==='custom'} onChange={()=>{setIterationChoice('custom');setIterationCount(2)}}/>自定义</label>{iterationChoice==='custom' && <input aria-label="自定义迭代次数" type="number" min="1" max={username ? 5 : 100} value={iterationCount} onChange={e=>setIterationCount(Number(e.target.value))}/>}</fieldset>}<div className="start-footer"><span>假设和结果摘要会发送至 DeepSeek；{assetType === 'future' ? '期货结果为研究性模拟。' : '实验使用 Qlib 股票数据。'}</span><button className="primary" disabled={busy || (approvalMode === 'auto' && (!Number.isInteger(iterationCount) || iterationCount<1 || iterationCount>(username ? 5 : 100)))} onClick={start}>开始新研究 <span>→</span></button></div></div>
+      <div className="start-card"><AssetSelector value={assetType} onChange={setAssetType} /><label htmlFor="request">研究假设（可选）</label><textarea id="request" value={text} onChange={e => setText(e.target.value)} placeholder="例如：研究10日价格动量作为预测因子的效果；留空使用此示例。" /><label htmlFor="settings-request" className="key-label">实验设置（可选）</label><textarea id="settings-request" value={settingsText} onChange={e => setSettingsText(e.target.value)} placeholder="例如：使用 XGBoost，股票池选择中证500。" /><p className="settings-hint">{assetType === 'future' ? '留空时使用 LightGBM、期货主力开发池及默认日期。' : '留空时使用默认设置：LightGBM、测试250及已检查的训练、验证和测试区间。'}</p><div className="start-api-setting"><span>{providerLabel} API · {apiKey ? "已在当前标签页设置" : "尚未设置"}</span><button type="button" onClick={()=>setApiDialogOpen(true)}>{apiKey ? "更改 / 清除" : "设置 API Key"}</button></div><fieldset className="approval-options"><legend>审批方式</legend><label><input type="radio" name="approval-mode" checked={approvalMode === 'auto'} onChange={() => setApprovalMode('auto')} /> 自动审批</label><label><input type="radio" name="approval-mode" checked={approvalMode === 'manual'} onChange={() => setApprovalMode('manual')} /> 人工审批</label></fieldset>{approvalMode === 'auto' && <fieldset className="iteration-options"><legend>自动迭代次数</legend>{[3,5].map(n=><label key={n}><input type="radio" checked={iterationChoice===String(n)} onChange={()=>{setIterationChoice(n===3?'3':'5');setIterationCount(n)}}/>{n} 次</label>)}<label><input type="radio" checked={iterationChoice==='custom'} onChange={()=>{setIterationChoice('custom');setIterationCount(2)}}/>自定义</label>{iterationChoice==='custom' && <input aria-label="自定义迭代次数" type="number" min="1" max={username ? 5 : 100} value={iterationCount} onChange={e=>setIterationCount(Number(e.target.value))}/>}</fieldset>}<div className="start-footer"><span>假设和结果摘要会发送至 {providerLabel}；{assetType === 'future' ? '期货结果为研究性模拟。' : '实验使用 Qlib 股票数据。'}</span><button className="primary" disabled={busy || (approvalMode === 'auto' && (!Number.isInteger(iterationCount) || iterationCount<1 || iterationCount>(username ? 5 : 100)))} onClick={start}>开始新研究 <span>→</span></button></div></div>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="available-features"><a className="features-toggle" href="#factors"><span>◇</span> 因子沙盒 <span className="features-toggle-arrow">查看 →</span></a><a className="features-toggle" href="#features"><span>◫</span> 查看可用 Feature <span className="features-toggle-arrow">查看 →</span></a></div>
       <section className="history"><div className="section-heading"><div><h2>历史研究</h2><p>查看已保存的研究过程。</p></div><span>{history.length} 项</span></div>
@@ -213,7 +215,7 @@ export default function App() {
         {!['experiment','evaluation','reflection'].includes(selected) && (detail ? <>
           {selected === 'hypothesis' && <Suspense fallback={<div className="waiting-card">正在加载因子详情…</div>}><FactorCards value={detail.output} /></Suspense>}
           {selected === 'preparation' && <PreparationCards value={detail.output} />}
-          <details className="detail-card detail-collapsible"><summary><span><strong>详细信息</strong><small>查看输入、输出和执行信息</small></span><span className="details-toggle">展开 <b>⌄</b></span></summary><div className="detail-content"><section className="detail-section"><h3>研究内容</h3><p>{run.iteration_request || run.user_request}</p></section><div className="detail-source"><span className="mock-badge">{selected === 'hypothesis' && (detail.metadata as {mode?: string}).mode === 'DEEPSEEK' ? 'DeepSeek 生成' : selected === 'preparation' && (detail.metadata as {mode?: string}).mode === 'REAL' ? '实际准备' : '模拟结果'}</span></div>{(['input','output','metadata'] as const).map(key => <section className="detail-section" key={key}><h3>{{input:'输入',output:'输出',metadata:'执行信息'}[key]}</h3>{displayValue(detail[key])}</section>)}</div></details>
+          <details className="detail-card detail-collapsible"><summary><span><strong>详细信息</strong><small>查看输入、输出和执行信息</small></span><span className="details-toggle">展开 <b>⌄</b></span></summary><div className="detail-content"><section className="detail-section"><h3>研究内容</h3><p>{run.iteration_request || run.user_request}</p></section><div className="detail-source"><span className="mock-badge">{selected === 'hypothesis' && (detail.metadata as {mode?: string}).mode === 'OPENAI' ? 'OpenAI 生成' : selected === 'hypothesis' && (detail.metadata as {mode?: string}).mode === 'DEEPSEEK' ? 'DeepSeek 生成' : selected === 'preparation' && (detail.metadata as {mode?: string}).mode === 'REAL' ? '实际准备' : '模拟结果'}</span></div>{(['input','output','metadata'] as const).map(key => <section className="detail-section" key={key}><h3>{{input:'输入',output:'输出',metadata:'执行信息'}[key]}</h3>{displayValue(detail[key])}</section>)}</div></details>
         </> : selected === 'preparation' && run.run_status === 'WAITING_FOR_SETTINGS' ? null : <div className="waiting-card"><span>{state === 'failed' ? '!' : '◷'}</span><h3>{state === 'failed' ? '此阶段未能完成' : state === 'running' ? '正在处理这个阶段' : '等待前面的阶段完成'}</h3><p>{state === 'failed' ? '请根据上方错误信息调整后，返回开始页面重试。' : '完成后，处理结果会自动显示在这里。'}</p></div>)}
         {!chatAvailable && run.pending_approval && run.approval_stage === 'reflection' && <div className="approval"><h2>本轮研究已完成</h2><p>你可以继续研究下一轮假设，或结束本次研究。</p><div className="actions"><button className="primary" disabled={busy} onClick={()=>approve('ACCEPT')}>继续下一次迭代</button><button disabled={busy} onClick={()=>approve('FINISH')}>结束研究</button></div></div>}
         {!chatAvailable && run.pending_approval && run.approval_stage !== 'reflection' && <div className="approval"><h2>人工审批 · {stages.find(stage => stage.id === run.approval_stage)?.name ?? '当前阶段'}</h2><p>接受后继续下一阶段；填写改进意见后可重新开始一轮；拒绝将标记研究失败。</p><textarea className="feedback-input" value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="改进意见（选择改进时必填）" /><div className="actions"><button className="primary" disabled={busy} onClick={() => approve('ACCEPT')}>接受</button><button disabled={busy} onClick={() => approve('REVISE')}>改进</button><button disabled={busy} onClick={() => approve('REJECT')}>拒绝</button></div></div>}

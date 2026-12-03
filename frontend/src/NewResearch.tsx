@@ -5,12 +5,13 @@ import {
   LineChartOutlined, RiseOutlined, SettingOutlined, StockOutlined, SwapOutlined,
 } from '@ant-design/icons';
 import type {ApprovalMode, AssetType} from './api';
+import type {ModelAccess} from './modelAccess';
 import {researchApi, type ResearchSession} from './researchApi';
 import {ExperimentRegister, ResearchTotals} from './ExperimentRegister';
 import './newResearch.css';
 
 type Props = {
-  apiKey: string; canResearch: boolean; owner: string; trialMode?: boolean; computeSlots?: number;
+  apiKey: ModelAccess; canResearch: boolean; owner: string; trialMode?: boolean; computeSlots?: number;
   sessions: ResearchSession[]; loading: boolean; historyError: string;
   onCreated: (session: ResearchSession) => void;
   onRefresh: () => void;

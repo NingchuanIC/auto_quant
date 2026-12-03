@@ -9,6 +9,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.removeItem('quant-deepseek-key');
   sessionStorage.removeItem('quant-deepseek-key-owner');
+  sessionStorage.removeItem('quant-model-access:local');
   window.location.hash = '';
 });
 
@@ -228,7 +229,9 @@ test('configures the key only from the sidebar and keeps the draft and settings 
     if (url === '/api/session') data = {};
     if (url === '/api/research/sessions' && init?.method === 'POST') {
       const body = JSON.parse(String(init.body));
-      expect(body).toMatchObject({hypothesis, deepseek_api_key: 'test-key', approval_mode: 'auto', maximum_iterations: 2});
+      expect(body).toMatchObject({hypothesis, approval_mode: 'auto', maximum_iterations: 2,
+        llm: {provider: 'openai', model: 'gpt-5.4-mini', reasoning_effort: 'high', api_key: 'test-key'}});
+      expect(body).not.toHaveProperty('deepseek_api_key');
       expect(body).not.toHaveProperty('title');
       data = session;
     }
@@ -250,7 +253,11 @@ test('configures the key only from the sidebar and keeps the draft and settings 
   expect(screen.queryByRole('dialog')).toBeNull();
   const sidebar = screen.getByRole('complementary', {name: '侧边栏'});
   fireEvent.click(within(sidebar).getByRole('button', {name: 'API Key'}));
-  fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('API Key'), {target: {value: 'test-key'}});
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.change(dialog.getByLabelText('提供商'), {target: {value: 'openai'}});
+  fireEvent.change(dialog.getByLabelText('模型'), {target: {value: 'gpt-5.4-mini'}});
+  fireEvent.change(dialog.getByLabelText('推理强度'), {target: {value: 'high'}});
+  fireEvent.change(dialog.getByLabelText('API Key'), {target: {value: 'test-key'}});
   fireEvent.click(screen.getByRole('button', {name: '保存到当前标签页'}));
   expect((within(form).getByRole('textbox', {name: '研究假设'}) as HTMLTextAreaElement).value).toBe(hypothesis);
   expect((within(form).getByRole('spinbutton', {name: '最大迭代轮次'}) as HTMLInputElement).value).toBe('2');

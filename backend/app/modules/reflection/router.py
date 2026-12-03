@@ -14,6 +14,6 @@ class ReflectionRouter:
     async def execute(self, input_data, context):
         key = self.keys.get(context.run_id)
         if not key:
-            raise DeepSeekError('缺少 DeepSeek API Key，无法生成研究分析')
+            raise DeepSeekError('缺少 API Key，无法生成研究分析')
         provider = self.provider_factory(key)
         return await LLMReflection(LLMGateway(provider, self.events)).execute(input_data, context)

@@ -7,6 +7,7 @@ import ResearchSidebar from './ResearchSidebar';
 import {workbenchTheme} from './theme';
 import type {ApprovalMode, AssetType} from './api';
 import {ApiKeyDialog} from './ApiKeyDialog';
+import {loadModelAccess, storeModelAccess, type ModelAccess, type ModelConfig} from './modelAccess';
 import {ApprovalCard} from './stages/ApprovalCard';
 import {stageUI} from './stages/registry';
 const StageCatalog = lazy(() => import('./stages/StageCatalog'));
@@ -38,7 +39,7 @@ const goTo = (hash: string) => { window.location.hash = hash; };
 const marketName = (market?: AssetType) => market === 'future' ? '普通期货' : 'A 股';
 const showError = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-type ResearchAccess = {apiKey: string; canResearch: boolean};
+type ResearchAccess = {apiKey: ModelAccess; canResearch: boolean};
 
 function useSessionHistory(home: boolean) {
   const [sessions, setSessions] = useState<ResearchSession[]>([]);
@@ -534,7 +535,7 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
 
 export default function ResearchWorkbench() {
   const [hash, setHash] = useHash();
-  const [key, setKey] = useState('');
+  const [key, setKey] = useState<ModelAccess>('');
   const [modelAccess, setModelAccess] = useState<Awaited<ReturnType<typeof researchApi.modelAccess>>>({server_key_configured: false});
   const [owner, setOwner] = useState('local');
   const [keyDialog, setKeyDialog] = useState(false);
@@ -545,28 +546,17 @@ export default function ResearchWorkbench() {
         if (!live) return;
         const account = user?.username || 'local';
         setOwner(account);
-        try {
-          if (sessionStorage.getItem('quant-deepseek-key-owner') === account)
-            setKey(sessionStorage.getItem('quant-deepseek-key') ?? '');
-        } catch { /* Private browsing may disable storage. */ }
+        setKey(loadModelAccess(account));
       });
     researchApi.modelAccess().then(access => { if (live) setModelAccess(access); })
       .catch(() => { /* A browser key can still be supplied directly. */ });
     return () => { live = false; };
   }, []);
-  function save(value: string) {
+  function save(value: ModelConfig | '') {
     setKey(value);
-    try {
-      if (value) {
-        sessionStorage.setItem('quant-deepseek-key', value);
-        sessionStorage.setItem('quant-deepseek-key-owner', owner);
-      } else {
-        sessionStorage.removeItem('quant-deepseek-key');
-        sessionStorage.removeItem('quant-deepseek-key-owner');
-      }
-    } catch { /* Private browsing may disable storage. */ }
+    storeModelAccess(owner, value);
   }
-  const access: ResearchAccess = {apiKey: key, canResearch: !!key.trim() || modelAccess.server_key_configured === true};
+  const access: ResearchAccess = {apiKey: key, canResearch: Boolean(key) || modelAccess.server_key_configured === true};
   const [baseHash, search] = hash.split('?', 2);
   const inSession = baseHash.startsWith('#research/');
   const sourceId = inSession ? baseHash.slice(10) : null;

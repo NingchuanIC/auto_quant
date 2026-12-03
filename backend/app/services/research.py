@@ -8,7 +8,8 @@ from app.core.events import InMemoryEventBus, Event
 from app.orchestration.graph import build_graph
 from app.modules.hypothesis.router import HypothesisRouter
 from app.modules.reflection.router import ReflectionRouter
-from app.llm.providers.deepseek import DeepSeekProvider
+from app.llm.config import ModelConfig, provider_name
+from app.llm.providers.deepseek import ChatCompletionProvider, DeepSeekProvider
 from app.modules.preparation import RealPreparation
 from app.integrations.qlib.preparation import QlibPreparationBackend
 from app.integrations.qlib.experiment import QlibExperimentBackend
@@ -27,7 +28,8 @@ class ResearchService:
         self.compute_queue = compute_queue
         def queued(module): return QueuedModule(module, compute_queue) if compute_queue and module else module
         # Keys stay in memory; the stage routers receive only a provider factory.
-        provider_factory = lambda key: DeepSeekProvider(key)
+        def provider_factory(key):
+            return ChatCompletionProvider(key) if isinstance(key, ModelConfig) else DeepSeekProvider(key)
         self.graph = build_graph(
             self.events,
             delay=delay,
@@ -101,7 +103,7 @@ class ResearchService:
         state['created_at'] = datetime.now(timezone.utc).isoformat()
         if api_key: self.keys[run_id] = api_key
         self.locks[run_id] = asyncio.Lock()
-        self.events.emit(run_id, "RUN_STARTED", "Research run started", payload={"hypothesis_mode": "DEEPSEEK" if api_key else "MOCK"})
+        self.events.emit(run_id, "RUN_STARTED", "Research run started", payload={"hypothesis_mode": provider_name(api_key).upper() if api_key else "MOCK"})
         self.save_history(state)
         self.schedule(self._invoke(run_id, state))
         return state

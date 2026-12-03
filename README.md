@@ -91,6 +91,7 @@ npm --prefix frontend run build
 | 文档 | 内容 |
 |---|---|
 | [评估报告与迭代汇总](docs/research-evaluation/README.md) | 单次评估证据、跨轮比较口径与前端验证 |
+| [因子 Benchmark](docs/FACTOR_RESEARCH_BENCHMARK_V2.md) | 独立运行入口、复现命令、V2 Pilot 与历史报告索引 |
 | [环境配置](docs/setup.md) | 安装、开发启动、模型依赖、故障处理 |
 | [数据交付](docs/data-distribution.md) | ZIP 校验、外部路径、原始数据与个人状态 |
 | [V2 架构与迁移记录](docs/agent-v2-migration.md) | 运行链路、契约、扩展方式与测试记录 |

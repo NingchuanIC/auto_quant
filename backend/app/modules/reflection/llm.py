@@ -187,7 +187,7 @@ class LLMReflection(ReflectionModule):
                         raise ValueError('未提供跨轮对照结果')
                     return result
                 except (ValidationError, ValueError) as err:
-                    if attempt == 2: raise DeepSeekError('DeepSeek 多次返回的研究分析格式无效，请重试') from None
+                    if attempt == 2: raise DeepSeekError('模型多次返回的研究分析格式无效，请重试') from None
                     detail = str(err).splitlines()[0][:160]
                     system += f'\n上次输出格式错误或声称了没有提供证据的跨轮比较（{detail}）；仅使用本轮实验组与基础对照组数据，严格按要求返回 JSON 对象。'
         registered = isinstance(input_data, RegisteredReflectionInput)
@@ -294,7 +294,7 @@ class LLMReflection(ReflectionModule):
                        '\n上次方案未实际修改、超出局部改动范围或名称保留了已修改的旧数字；必须且只能调整一个常数或运算符，名称应与新表达式一致。')
         else:
             raise DeepSeekError('未能生成通过字段、表达式及名称校验的下一轮因子方案' if self.isolate_holdout else
-                                'DeepSeek 未能生成使用原字段且恰好修改一处的局部因子方案')
+                                '模型未能生成使用原字段且恰好修改一处的局部因子方案')
         next_factor = base.model_copy(update={'factor_name': candidate.factor_name, 'description': candidate.description,
                                                'qlib_expression': candidate.qlib_expression,
                                                'required_fields': candidate.required_fields,

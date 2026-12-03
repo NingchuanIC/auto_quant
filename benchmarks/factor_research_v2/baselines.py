@@ -1,4 +1,4 @@
-"""Direct DeepSeek controls for the V2 factor discovery experiment."""
+"""Direct model controls for the V2 factor discovery experiment."""
 
 import asyncio
 from datetime import datetime, timedelta
@@ -10,7 +10,7 @@ from app.cli.official_qlib import apply_matrix, load_profile
 from app.integrations.qlib.expressions import UnsafeExpression, compile_expression
 from app.integrations.qlib.official_workflow import train
 from app.llm.gateway import LLMRequest
-from app.llm.providers.deepseek import DeepSeekProvider
+from app.llm.providers.deepseek import ChatCompletionProvider, DeepSeekProvider
 
 from .artifacts import read_alpha20
 from .common import write
@@ -28,7 +28,7 @@ PROMPT = (
 def validate_reply(reply, fields):
     if (set(reply) != {'decision', 'expression', 'reason'} or not isinstance(reply['reason'], str)
             or not reply['reason'].strip() or reply['decision'] not in ('propose', 'reject', 'stop')):
-        raise ValueError('Invalid direct DeepSeek candidate response.')
+        raise ValueError('Invalid direct model candidate response.')
     expression = reply['expression']
     if reply['decision'] != 'propose':
         if expression is not None:
@@ -67,7 +67,7 @@ def run(output, method, task, key, *, provider, started, hours, model, seed, wor
     output.mkdir()
     baseline = read_alpha20()
     deadline = datetime.fromisoformat(started) + timedelta(hours=hours)
-    provider_client = DeepSeekProvider(key)
+    provider_client = DeepSeekProvider(key) if isinstance(key, str) else ChatCompletionProvider(key)
     direct = method == 'vanilla_llm'
     control = None
     selected = None

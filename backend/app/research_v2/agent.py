@@ -19,8 +19,9 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_core.callbacks import AsyncCallbackHandler
 from langchain_core.tools import ToolException, tool
 from langgraph.errors import GraphRecursionError
+import openai
 
-from app.llm.deepseek_network import configure_deepseek_httpx_client
+from app.llm.chat_model import build_chat_model
 
 from .capabilities import SKILLS, check_expression, inspect_dataset
 from .contracts import FactorInput, ProposalDraft, ResearchConclusion, ResearchError, ResearchTitle, StageDecision
@@ -380,20 +381,8 @@ class ModelUsage(AsyncCallbackHandler):
 
 def research_model(key, *, callbacks=None):
     if not key:
-        raise ResearchError('MISSING_MODEL_KEY', '请配置 DeepSeek API Key 后发送消息继续。', retryable=True)
-    from app.llm.settings import api_root, model_id, output_limit, temperature
-
-    configured_temperature = temperature()
-    options = {} if configured_temperature is None else {'temperature': configured_temperature}
-    model = ChatAnthropic(
-        model=model_id(), anthropic_api_key=key,
-        base_url=f'{api_root()}/anthropic', thinking={'type': 'disabled'},
-        max_tokens=output_limit(8192), timeout=120, max_retries=3, callbacks=callbacks, **options,
-    )
-    async_client = getattr(getattr(model, '_async_client', None), '_client', None)
-    if async_client is not None:
-        configure_deepseek_httpx_client(async_client)
-    return model
+        raise ResearchError('MISSING_MODEL_KEY', '请配置 API Key 后发送消息继续。', retryable=True)
+    return build_chat_model(key, callbacks=callbacks)
 
 
 async def run_agent(runtime, session_id, turn, key, model_override=None):
@@ -475,13 +464,13 @@ async def plan_research(runtime, session_id, turn, model, history, preferences):
         if reply('').proposal is None and reply('').conclusion is None:
             raise ResearchError('AGENT_STEP_LIMIT', '本轮规划达到步数上限，尚未生成有效提案。可缩小研究范围后重试。',
                                 retryable=True) from None
-    except (AuthenticationError, PermissionDeniedError):
-        raise ResearchError('MODEL_AUTH_FAILED', 'DeepSeek 拒绝访问。请检查 API Key 和模型访问权限。',
+    except (AuthenticationError, PermissionDeniedError, openai.AuthenticationError, openai.PermissionDeniedError):
+        raise ResearchError('MODEL_AUTH_FAILED', '模型服务拒绝访问。请检查 API Key 和模型访问权限。',
                             retryable=True) from None
-    except RateLimitError:
-        raise ResearchError('MODEL_RATE_LIMIT', 'DeepSeek 请求触发限流。稍后可以重试。', retryable=True) from None
-    except (APIConnectionError, AnthropicConnectionError):
-        raise ResearchError('MODEL_CONNECTION_FAILED', '无法连接 DeepSeek。请检查网络后重试。', retryable=True) from None
+    except (RateLimitError, openai.RateLimitError):
+        raise ResearchError('MODEL_RATE_LIMIT', '模型服务触发限流。请检查额度或稍后重试。', retryable=True) from None
+    except (APIConnectionError, AnthropicConnectionError, openai.APIConnectionError):
+        raise ResearchError('MODEL_CONNECTION_FAILED', '无法连接模型服务。请检查网络后重试。', retryable=True) from None
     response = reply(answer[:8000])
     if not response.content and response.conclusion:
         response.content = response.conclusion.answer

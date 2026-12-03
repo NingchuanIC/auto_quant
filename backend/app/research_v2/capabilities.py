@@ -18,6 +18,7 @@ from app.integrations.qlib.expressions import UnsafeExpression, validate_express
 from app.integrations.qlib.feature_catalog import available_fields, list_available_features
 from app.integrations.qlib.labels import label_expression, label_description
 from app.integrations.qlib.preparation import LABEL_EXPRESSION
+from app.llm.config import ModelKey
 from app.modules.evaluation.contracts import EvaluationInput
 from app.modules.experiment.contracts import ExperimentInput
 from app.modules.hypothesis.contracts import HypothesisOutput
@@ -129,7 +130,7 @@ class Action:
     events: object = None
     proposal_id: str = ''
     research_question: str = ''
-    model_key: str = field(default='', repr=False)
+    model_key: ModelKey = field(default='', repr=False)
 
 
 @dataclass

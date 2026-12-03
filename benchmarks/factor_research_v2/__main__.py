@@ -6,7 +6,7 @@ import sys
 COMMANDS = {
     'plan': 'Show the frozen task and method selection without running research.',
     'ready': 'Validate the local research data and native RD-Agent checkout.',
-    'run': 'Run a new research batch. Requires DeepSeek credentials.',
+    'run': 'Run a new research batch with OpenAI or DeepSeek credentials.',
     'evaluate': 'Replay and evaluate a finished batch without model calls.',
     'verify': 'Verify registered inputs and optionally check archived results.',
     'selection': 'Prepare or score the fixed candidate pool.',

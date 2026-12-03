@@ -78,6 +78,7 @@ def check_return_direction(expression: str, source_text: str) -> None:
 class LLMHypothesis(HypothesisModule):
     def __init__(self, gateway: LLMGateway):
         self.gateway = gateway
+        self.source = getattr(getattr(gateway, 'provider', None), 'name', 'DeepSeek').upper()
 
     async def execute(self, input_data: HypothesisInput, context: ExecutionContext) -> HypothesisOutput:
         asset_type = input_data.context.get('asset_type', 'stock')
@@ -121,7 +122,7 @@ class LLMHypothesis(HypothesisModule):
                                              variables={field: '因子使用的已注册数据字段' for field in factor.required_fields},
                                              explanation='直接展示反思阶段提出的完整 Qlib 表达式。') for factor in factors],
                 expected_effect='待实验验证', assumptions=['沿用上一轮实验设置；因子表达式需通过数据与模型检查。'],
-                rationale='使用反思阶段基于已观察结果提出的局部改进。', source='DEEPSEEK',
+                rationale='使用反思阶段基于已观察结果提出的局部改进。', source=self.source,
                 experiment_settings={'label_horizon_days': horizon} if horizon != 1 else {},
             )
         guidance = feature_guidance(asset_type)
@@ -219,4 +220,4 @@ class LLMHypothesis(HypothesisModule):
                     requirement.description = label_description(configured)
         # Ignore unrelated experiment settings returned in the hypothesis-only response.
         data = parsed.model_dump(exclude={"label_horizon_days", "experiment_settings", "model_interpretation", "data_interpretation"})
-        return HypothesisOutput(hypothesis_id=context.iteration_id, **data, **settings, source="DEEPSEEK")
+        return HypothesisOutput(hypothesis_id=context.iteration_id, **data, **settings, source=self.source)

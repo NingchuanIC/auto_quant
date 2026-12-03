@@ -8,6 +8,7 @@ import re
 
 from .common import DIRECTORY, ROOT, read, sha
 from .data_view import sha256_file
+from .model import read_model_receipt
 
 
 def verify_inputs():
@@ -30,6 +31,8 @@ def read_batch(batch, results=None):
     report = read((results or batch) / 'evaluation_summary.json')
     if not launch or not report or sha(launch['tasks']) != launch.get('tasks_sha256'):
         raise ValueError(f'Missing or changed batch receipts in {batch}.')
+    if 'llm' in report and report['llm'] != read_model_receipt(launch):
+        raise ValueError(f'Evaluation model settings do not match the launch receipt in {batch}.')
     expected = {(task['task_id'], method, launch['seed'])
                 for task in launch['tasks'] for method in launch['methods']}
     actual = [(row['task_id'], row['method'], row['random_seed']) for row in report['results']]
@@ -63,18 +66,19 @@ def verify_batch(batch, results=None):
             raise ValueError(f'Invalid Holdout matrix receipt for {folder}.')
         receipts += 1
     return {'batch': batch.name, 'evaluated_libraries': receipts, 'pilot_passed': report['pilot_passed'],
-            'execution_states': report['statuses']}
+            'execution_states': report['statuses'], 'llm': read_model_receipt(launch)}
 
 
 def compare_budgets(batches):
     readouts = [read_batch(path) for path in batches]
-    protocol = ('tasks_sha256', 'methods', 'dataset_sha256', 'seed', 'model', 'temperature',
-                'max_tokens', 'thinking', 'threads', 'workers', 'rd_agent_commit')
+    protocol = ('tasks_sha256', 'methods', 'dataset_sha256', 'seed', 'threads', 'workers', 'rd_agent_commit')
     first, first_report = readouts[0]
+    llm = read_model_receipt(first)
     budgets = set()
     rows = []
     for path, (launch, report) in zip(batches, readouts, strict=True):
         if (any(launch[key] != first[key] for key in protocol)
+                or read_model_receipt(launch) != llm
                 or report['holdout_window'] != first_report['holdout_window']):
             raise ValueError('Scaling batches must use the same task selection, methods, seed and protocol.')
         budget = launch['budget_hours_per_method']
@@ -88,7 +92,7 @@ def compare_budgets(batches):
                          'holdout_delta_arr': result['holdout']['final_minus_alpha20'].get('ARR'),
                          'holdout_delta_ir': result['holdout']['final_minus_alpha20'].get('IR'),
                          'usage': (result.get('native') or {}).get('usage')})
-    return {'seed': first['seed'], 'holdout_window': first_report['holdout_window'], 'results': rows}
+    return {'seed': first['seed'], 'holdout_window': first_report['holdout_window'], 'llm': llm, 'results': rows}
 
 
 def main(command, argv):

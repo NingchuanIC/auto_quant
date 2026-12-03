@@ -2,9 +2,10 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, SecretStr, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from app.contracts.base import Contract
+from app.llm.config import ModelAccessRequest
 from app.modules.experiment.contracts import ExperimentOutput
 from app.modules.preparation.contracts import PreparationSettings
 from .conclusion_evidence import MeasurementBasis
@@ -28,12 +29,11 @@ class ResearchPolicy(Contract):
         return self
 
 
-class CreateSession(ResearchPolicy):
+class CreateSession(ResearchPolicy, ModelAccessRequest):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
     hypothesis: str | None = Field(default=None, min_length=1, max_length=4000)
     research_preferences: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ''
     market: Market = 'stock'
-    deepseek_api_key: SecretStr | None = Field(default=None, max_length=512)
     request_id: UUID | None = None
     approval_mode: ApprovalMode = 'auto'
 
@@ -59,14 +59,13 @@ class ResearchTitle(Contract):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48, pattern=r'^[^\r\n]+$')]
 
 
-class Message(Contract):
+class Message(ModelAccessRequest):
     request_id: RequestID
     message: str = Field(min_length=1, max_length=4000)
-    deepseek_api_key: SecretStr | None = Field(default=None, max_length=512)
 
 
-class RetryPlanning(Contract):
-    deepseek_api_key: SecretStr | None = Field(default=None, max_length=512)
+class RetryPlanning(ModelAccessRequest):
+    pass
 
 
 class ReviseConclusion(RetryPlanning):
@@ -130,11 +129,10 @@ class StageDecision(Contract):
         return self
 
 
-class Decision(Contract):
+class Decision(ModelAccessRequest):
     version: int = Field(ge=1)
     digest: str = Field(min_length=64, max_length=64)
     feedback: str = Field(default='', max_length=2000)
-    deepseek_api_key: SecretStr | None = Field(default=None, max_length=512)
 
 
 class EditProposal(Decision):

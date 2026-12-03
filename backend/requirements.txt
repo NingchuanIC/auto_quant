@@ -13,3 +13,4 @@ numpy<2
 pandas<3
 deepagents>=0.7.35,<0.8
 langchain-anthropic>=1.7.10,<2
+langchain-openai>=1.7.4,<2

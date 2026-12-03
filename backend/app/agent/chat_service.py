@@ -4,6 +4,7 @@ import json
 from uuid import UUID
 from langchain_core.messages import HumanMessage, convert_to_messages
 from app.agent.runtime import build_agent
+from app.llm.config import ModelConfig
 
 
 def split_content(content):
@@ -40,6 +41,10 @@ async def run_turn(store, conversation_id, request_id, message, key, research, f
     before = set(research.runs)
     answer, reasoning, tools, references = '', '', [], []
     context = store.load_agent_context(conversation_id)
+    model_tag = f'{key.provider}:{key.model}:{key.reasoning_effort}' if isinstance(key, ModelConfig) else None
+    if context and context[0].response_metadata.get('autoquant_model') != model_tag:
+        # Provider-native thinking and tool messages are only portable within the same configuration.
+        context = None
     input_messages = [*(context if context is not None else convert_to_messages(prior)), HumanMessage(content=message)]
     completed_messages = list(input_messages)
     succeeded = False
@@ -98,7 +103,13 @@ async def run_turn(store, conversation_id, request_id, message, key, research, f
     if len(created) == 1 and not run_id:
         store.bind(conversation_id, created[0])
         run_id = created[0]
-    if succeeded: store.save_agent_context(conversation_id, completed_messages)
+    if succeeded:
+        if model_tag and completed_messages:
+            first = completed_messages[0]
+            completed_messages[0] = first.model_copy(update={
+                'response_metadata': {**first.response_metadata, 'autoquant_model': model_tag},
+            })
+        store.save_agent_context(conversation_id, completed_messages)
     store.append(conversation_id, 'assistant', answer, reasoning=reasoning or None,
                  tools=tools, references=references)
     response = {'conversation_id': conversation_id, 'run_id': run_id, 'message': answer,

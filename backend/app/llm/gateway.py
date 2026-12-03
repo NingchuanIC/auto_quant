@@ -37,7 +37,7 @@ class LLMGateway:
     def __init__(self, provider: LLMProvider, events: EventBus): self.provider, self.events = provider, events
     async def generate(self, request: LLMRequest) -> LLMResponse:
         is_mock = isinstance(self.provider, MockLLMProvider)
-        metadata = {"model": request.model, "mock": is_mock}
+        metadata = {"model": getattr(self.provider, 'configured_model', None) or request.model, "mock": is_mock}
         headless = os.environ.get("AUTOQUANT_HEADLESS") == "1"
         if headless:
             from app.cli.artifacts import redact

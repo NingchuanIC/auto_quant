@@ -8,6 +8,8 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, JSONResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,6 +19,7 @@ from app.services.factor_library import FactorLibrary
 from app.contracts.research import PreparationSettings
 from app.core.config import STATE_ROOT, CHARTS_ROOT, FRONTEND_DIST
 from app.integrations.qlib.feature_catalog import list_available_features
+from app.llm.config import ModelAccessRequest
 from app.agent.conversation import ConversationStore
 from app.research_v2.api import demo_router_for, router_for
 from app.research_v2.contracts import ResearchError
@@ -143,7 +146,7 @@ if TRIAL_MODE:
             current_library.reset(library_token)
             current_service.reset(service_token)
 
-class StartRun(BaseModel):
+class StartRun(ModelAccessRequest, extra='ignore'):
     asset_type: Literal['stock', 'future'] = 'stock'
     research_request: str = Field(default="", max_length=4000)
     experiment_settings_request: str = Field(default="", max_length=4000)
@@ -174,7 +177,7 @@ class SaveIterationFactor(BaseModel):
 class ConversationCreate(BaseModel):
     run_id: str | None = None
 
-class ChatTurn(BaseModel):
+class ChatTurn(ModelAccessRequest, extra='ignore'):
     request_id: str = Field(min_length=8, max_length=100)
     message: str = Field(min_length=1, max_length=4000)
     deepseek_api_key: SecretStr | None = None
@@ -314,8 +317,10 @@ async def start_chat_turn(request: Request, conversation_id: str, body: ChatTurn
         state = await selected_service.state(run_id)
         available = {state['iteration_number'], *(item['iteration_number'] for item in state.get('iteration_history', []))}
         if body.view_iteration not in available: raise ValueError('当前研究没有该迭代记录')
-    key = body.deepseek_api_key.get_secret_value().strip() if body.deepseek_api_key else selected_service.keys.get(run_id or '', '')
-    if not key: raise ValueError('请提供 DeepSeek API Key')
+    key = body.model_key()
+    if not key and not body.use_server_key:
+        key = selected_service.keys.get(run_id or '', '')
+    if not key: raise ValueError('请提供 API Key')
     previous = store.lookup_turn(conversation_id, body.request_id)
     if previous is not None: return {'request_id': body.request_id, 'completed': True}
     prior = [{'role': m['role'], 'content': m['content']} for m in conversation['messages'][-20:]]
@@ -372,6 +377,16 @@ async def chat_turn_events(request: Request, conversation_id: str, request_id: s
     return StreamingResponse(generate(), media_type='text/event-stream',
                              headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    # Validators can attach the entire request object to an error, including a secret.
+    if not isinstance(exc.body, dict) or not {'llm', 'deepseek_api_key'}.intersection(exc.body):
+        return await request_validation_exception_handler(request, exc)
+    errors = [{name: value for name, value in error.items() if name not in ('input', 'ctx')}
+              for error in exc.errors()]
+    return await request_validation_exception_handler(request, RequestValidationError(errors))
+
+
 @app.exception_handler(ValueError)
 async def invalid(request: Request, exc: ValueError): return JSONResponse(status_code=400, content={"error": {"code": "invalid_request", "message": str(exc)}})
 @app.exception_handler(KeyError)
@@ -420,8 +435,8 @@ async def create_run(body: StartRun):
             existing = await service.state(existing_id)
             if existing.get('run_status') not in ('COMPLETED', 'FAILED', 'CANCELLED'):
                 raise RuntimeError('每个账号同时只能有一项未完成研究')
-    key = body.deepseek_api_key.get_secret_value().strip() if body.deepseek_api_key else None
-    if body.deepseek_api_key and not key: raise ValueError("API Key 不能为空")
+    key = body.model_key()
+    if body.deepseek_api_key is not None and not key: raise ValueError("API Key 不能为空")
     if body.preparation_settings.asset_type != body.asset_type: raise ValueError('研究类型与实验设置不一致')
     return await service.start(body.research_request.strip(), body.maximum_iterations, api_key=key, approval_mode=body.approval_mode, preparation_settings=body.preparation_settings, require_preparation_confirmation=body.require_preparation_confirmation, experiment_settings_request=body.experiment_settings_request.strip(), asset_type=body.asset_type)
 @app.get('/api/runs')

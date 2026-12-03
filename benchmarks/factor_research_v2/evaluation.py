@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 from .common import CORE_METHODS, DIRECTORY, METHODS, OUTPUT, RD_PYTHON, RD_SOURCE, RESEARCH, ROOT
+from .model import read_model_receipt
 from .runner import clean_environment
 from .scoring import paired_arr, score
 from .common import FIELDS, add_backend_path, public_task, read, reference_module, sha, write
@@ -415,6 +416,7 @@ def evaluate(batch, destination):
                          'effective_discoveries': sum(row['effective_discovery'] is True for row in normal)}
     write(destination / 'evaluation_summary.json', {
         'holdout_window': window, 'scope': 'formal' if phase == 'formal' else 'development_replay_of_previous_holdout_window',
+        'llm': read_model_receipt(manifest),
         'statuses': dict(Counter(row['holdout']['execution_status'] for row in results)),
         'pilot_passed': pilot_passed, 'paired': paired, 'rates': rates, 'results': results,
     })

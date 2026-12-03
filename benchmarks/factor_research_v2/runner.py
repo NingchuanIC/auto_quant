@@ -18,9 +18,8 @@ from uuid import uuid4
 from .common import (CONFIG, CORE_METHODS, DIRECTORY, EMBEDDING, FIELDS, INPUTS, METHODS, OUTPUT,
                      RD_COMMIT, RD_PYTHON, RD_SOURCE, RESEARCH, ROOT, SEED, THREADS, WORKERS,
                      add_backend_path, public_task, read, reference_module, sha, write)
+from .model import DEFAULT_MODEL, MODELS, BenchmarkModel
 
-MODEL = 'deepseek-flash'
-BASE_URL = 'https://api.deepseek.com'
 CATEGORIES = {
     'price_and_momentum': 4, 'volume_and_liquidity': 4, 'volatility_and_risk_adjustment': 4,
     'price_volume_interaction': 5, 'conditional_factors': 5, 'redundancy_and_negative_controls': 5, 'invalid': 3,
@@ -53,7 +52,7 @@ def load_tasks(filename):
     return rows
 
 
-def clean_environment(seed=SEED):
+def clean_environment(seed=SEED, llm=DEFAULT_MODEL):
     system = {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
               'PROGRAMDATA', 'COMSPEC', 'PATHEXT', 'SYSTEMDRIVE', 'NUMBER_OF_PROCESSORS',
               'PROCESSOR_ARCHITECTURE', 'CONDA_PREFIX', 'HOMEDRIVE', 'HOMEPATH'}
@@ -62,9 +61,14 @@ def clean_environment(seed=SEED):
                PYTHON_DOTENV_DISABLED='1',
                OMP_NUM_THREADS=str(THREADS), MKL_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1',
                PYTHONPATH=os.pathsep.join((str(ROOT), str(ROOT / 'backend'))), MLFLOW_ALLOW_FILE_STORE='true',
-               MLFLOW_DISABLE_AGENT_HINT='1', QUANT_DEEPSEEK_MODEL=MODEL, QUANT_DEEPSEEK_API_BASE=BASE_URL,
-               QUANT_DEEPSEEK_TEMPERATURE='0.2', QUANT_DEEPSEEK_MAX_TOKENS='8192',
-               QUANT_DEEPSEEK_THINKING='disabled')
+               MLFLOW_DISABLE_AGENT_HINT='1')
+    if llm.provider == 'deepseek':
+        env.update(QUANT_DEEPSEEK_MODEL=llm.model, QUANT_DEEPSEEK_API_BASE=llm.base_url,
+                   QUANT_DEEPSEEK_MAX_TOKENS=str(llm.max_tokens), QUANT_DEEPSEEK_THINKING=llm.thinking)
+        if llm.temperature is not None:
+            env['QUANT_DEEPSEEK_TEMPERATURE'] = str(llm.temperature)
+    else:
+        env['QUANT_OPENAI_MAX_TOKENS'] = str(llm.max_tokens)
     return env
 
 
@@ -109,7 +113,7 @@ def rd_source_receipt():
             'local_overlays': {name: sha256_file(RD_SOURCE / name) for name in paths if name}}
 
 
-def autoquant(path, task, key, fingerprint, started, hours, seed):
+def autoquant(path, task, key, fingerprint, started, hours, seed, llm):
     from app.cli.config import LaunchOptions, configure_process, freeze_options, read_yaml, select_protocol
 
     run = path / 'research'
@@ -126,23 +130,24 @@ def autoquant(path, task, key, fingerprint, started, hours, seed):
                             verified_sha256=fingerprint)
     frozen['guided_task'] = task
     os.environ.update(AUTOQUANT_CACHE_DATA_SHA256=fingerprint, AUTOQUANT_HEADLESS_FIELDS=','.join(FIELDS))
-    manifest = {'run_id': str(uuid4()), 'budget_started_at': started, 'mock_llm': False}
+    manifest = {'run_id': str(uuid4()), 'budget_started_at': started, 'mock_llm': False, **llm.receipt()}
     run.mkdir()
     write(run / 'manifest.json', manifest)
     write(run / 'config.yaml', frozen)  # JSON is a subset of YAML.
-    result = asyncio.run(HeadlessResearchRunner(run, frozen, manifest, server_key=key).execute())
+    result = asyncio.run(HeadlessResearchRunner(run, frozen, manifest, server_key=llm.model_key(key)).execute())
     return {'COMPLETED': 0, 'BLOCKED': 2, 'BUDGET_EXHAUSTED': 3}.get(result.status, 1)
 
 
-def rd_agent(path, key, hours, seed):
+def rd_agent(path, key, hours, seed, llm):
     native = path / 'native'
     native.mkdir()
     os.chdir(native)
     sys.path.insert(0, str(RD_SOURCE))
+    # The pinned overlay uses RD_BENCH_DEEPSEEK to enable JSON mode and usage receipts.
     os.environ.update(
         PYTHONPATH=os.pathsep.join(map(str, (ROOT / 'backend', ROOT, RD_SOURCE))),
-        LITELLM_CHAT_MODEL='openai/' + MODEL, LITELLM_CHAT_OPENAI_BASE_URL=BASE_URL,
-        LITELLM_CHAT_STREAM='false', LITELLM_CHAT_TEMPERATURE='0.2', LITELLM_CHAT_MAX_TOKENS='8192',
+        LITELLM_CHAT_MODEL='openai/' + llm.model, LITELLM_CHAT_OPENAI_BASE_URL=llm.base_url,
+        LITELLM_CHAT_STREAM='false', LITELLM_CHAT_MAX_TOKENS=str(llm.max_tokens),
         LITELLM_LOG_LLM_CHAT_CONTENT='false', LOG_LLM_CHAT_CONTENT='false', LITELLM_LOCAL_MODEL_COST_MAP='true',
         MAX_RETRY='3', RD_BENCH_DEEPSEEK='1', RD_BENCH_WALL_CLOCK='1', RD_BENCH_RUN_ROOT=str(native),
         RD_BENCH_RUN_ID=path.parents[3].name, WORKSPACE_PATH=str(native / 'workspaces'),
@@ -152,23 +157,27 @@ def rd_agent(path, key, hours, seed):
         MULTI_PROC_N='1', STEP_SEMAPHORE='1', ENABLE_MLFLOW='true', MLFLOW_TRACKING_URI=(native / 'mlruns').as_uri(),
         HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1',
     )
-    from rdagent.oai.backend.litellm import LITELLM_SETTINGS
+    if llm.temperature is not None:
+        os.environ['LITELLM_CHAT_TEMPERATURE'] = str(llm.temperature)
+    from rdagent.oai.backend import litellm as backend
     from .rd_agent_guided import main
     from .native import native_transport
+    from .rd_chat import rd_chat_transport
 
     # RD-Agent takes the credential through its existing client settings.
-    LITELLM_SETTINGS.chat_openai_api_key = key
-    with native_transport(native / 'workspaces', RESEARCH / 'qlib_cn', THREADS, WORKERS, seed):
+    backend.LITELLM_SETTINGS.chat_openai_api_key = key
+    with rd_chat_transport(backend, llm, key), native_transport(
+            native / 'workspaces', RESEARCH / 'qlib_cn', THREADS, WORKERS, seed):
         return main(path / 'task_input.json', hours)
 
 
-def worker(path, method, fingerprint, started, hours, seed):
+def worker(path, method, fingerprint, started, hours, seed, llm):
     add_backend_path()
     import psutil
 
     key = sys.stdin.readline().strip()
     if not key:
-        raise ValueError('Missing DeepSeek credential.')
+        raise ValueError(f'Missing {llm.key_env} credential.')
     process = psutil.Process()
     cpus = process.cpu_affinity()[:THREADS]
     if len(cpus) != THREADS:
@@ -177,17 +186,17 @@ def worker(path, method, fingerprint, started, hours, seed):
     random.seed(seed)
     logging.basicConfig(level=logging.WARNING)
     if method == 'rd_agent':
-        return rd_agent(path, key, hours, seed)
+        return rd_agent(path, key, hours, seed, llm)
     task = read(path / 'task_input.json')
     if method == 'autoquant':
-        return autoquant(path, task, key, fingerprint, started, hours, seed)
+        return autoquant(path, task, key, fingerprint, started, hours, seed, llm)
     from .baselines import run
 
-    return run(path / 'research', method, task, key, provider=RESEARCH / 'qlib_cn',
-               started=started, hours=hours, model=MODEL, seed=seed, threads=THREADS, workers=WORKERS)
+    return run(path / 'research', method, task, llm.model_key(key), provider=RESEARCH / 'qlib_cn',
+               started=started, hours=hours, model=llm.model, seed=seed, threads=THREADS, workers=WORKERS)
 
 
-def launch(path, task, method, key, fingerprint, *, hours, seed):
+def launch(path, task, method, key, fingerprint, *, hours, seed, llm):
     add_backend_path()
     from app.services.worker_job import WorkerJob
 
@@ -198,11 +207,11 @@ def launch(path, task, method, key, fingerprint, *, hours, seed):
     print(f'{task["task_id"]} {method} started ({hours * 60:.2f} min)', flush=True)
     python = RD_PYTHON if method == 'rd_agent' else sys.executable
     command = [str(python), '-B', '-u', '-m', 'benchmarks.factor_research_v2.runner', '_worker', str(path), method, fingerprint,
-               started.isoformat(), str(hours), str(seed)]
+               started.isoformat(), str(hours), str(seed), llm.provider, llm.model, llm.reasoning_effort]
     job = WorkerJob()
     try:
         with (path / 'worker.log').open('xb') as stream, subprocess.Popen(
-            command, cwd=path, env=clean_environment(seed), stdin=subprocess.PIPE, stdout=stream, stderr=subprocess.STDOUT
+            command, cwd=path, env=clean_environment(seed, llm), stdin=subprocess.PIPE, stdout=stream, stderr=subprocess.STDOUT
         ) as child:
             try:
                 job.assign(child.pid)
@@ -227,19 +236,18 @@ def launch(path, task, method, key, fingerprint, *, hours, seed):
     return outcome
 
 
-def credential():
-    key = os.environ.pop('DEEPSEEK_API_KEY', '').strip()
+def credential(llm):
+    key = os.environ.pop(llm.key_env, '').strip()
     if not key:
         if not sys.stdin.isatty():
-            raise ValueError('Provide DEEPSEEK_API_KEY or run from a terminal for hidden input.')
-        print('Waiting for hidden DeepSeek API key input.', flush=True)
-        key = getpass.getpass('DeepSeek API key: ').strip()
-    if not key or not key.isascii():
-        raise ValueError('Missing or invalid DeepSeek credential.')
+            raise ValueError(f'Provide {llm.key_env} or run from a terminal for hidden input.')
+        key = getpass.getpass(f'{llm.provider} API key: ').strip()
+    if not 0 < len(key) <= 512 or any(not 33 <= ord(char) <= 126 for char in key):
+        raise ValueError(f'Missing or invalid {llm.key_env} credential.')
     return key
 
 
-def pilot(root, tasks, methods, hours, seed, *, split='development', window=None):
+def pilot(root, tasks, methods, hours, seed, *, split='development', window=None, llm=DEFAULT_MODEL):
     from filelock import FileLock
 
     with FileLock(str(OUTPUT / 'native.lock'), timeout=0):
@@ -247,13 +255,13 @@ def pilot(root, tasks, methods, hours, seed, *, split='development', window=None
             raise FileExistsError(root)
         print('Verifying local research inputs.', flush=True)
         fingerprint = preflight(methods)
-        key = credential()
+        key = credential(llm)
         root.mkdir(exist_ok=False)
         write(root / 'task_manifest.json', {
             'benchmark': 'factor-research-v2', 'tasks': tasks, 'tasks_sha256': sha(tasks), 'methods': methods,
             'seed': seed, 'split': split, 'holdout_window': window,
             'budget_hours_per_method': hours, 'dataset_sha256': fingerprint,
-            'model': MODEL, 'temperature': 0.2, 'max_tokens': 8192, 'thinking': 'disabled',
+            **llm.receipt(),
             'rd_agent_commit': RD_COMMIT if 'rd_agent' in methods else None, 'threads': THREADS, 'workers': WORKERS, 'mock_llm': False,
         })
         if 'rd_agent' in methods:
@@ -262,7 +270,7 @@ def pilot(root, tasks, methods, hours, seed, *, split='development', window=None
         for task in tasks:
             for method in methods:
                 path = root / 'methods' / method / task['task_id'] / f'seed-{seed}'
-                outcome = launch(path, task, method, key, fingerprint, hours=hours, seed=seed)
+                outcome = launch(path, task, method, key, fingerprint, hours=hours, seed=seed, llm=llm)
                 outcomes[f'{task["task_id"]}/{method}'] = outcome
                 write(root / 'pilot_status.json', outcomes)
         return int(any(state not in ('COMPLETED', 'BUDGET_EXHAUSTED') for state in outcomes.values()))
@@ -276,7 +284,15 @@ def main(argv=None, *, execute=False):
     parser.add_argument('--method', nargs='+', choices=METHODS)
     parser.add_argument('--minutes', type=int, choices=(30, 60, 180, 360), default=30)
     parser.add_argument('--seed', type=int, choices=range(42, 47), default=SEED)
+    parser.add_argument('--provider', choices=MODELS, default=DEFAULT_MODEL.provider)
+    parser.add_argument('--model', help='Defaults to deepseek-flash or gpt-5.4-mini for the selected provider.')
+    parser.add_argument('--reasoning-effort', default=DEFAULT_MODEL.reasoning_effort,
+                        help='DeepSeek: none/low/high/max. OpenAI: none/low/medium/high/xhigh.')
     args = parser.parse_args(argv)
+    try:
+        llm = BenchmarkModel(args.provider, args.model or MODELS[args.provider][0], args.reasoning_effort)
+    except ValueError as exc:
+        parser.error(str(exc))
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}', args.batch):
         parser.error('Invalid batch ID.')
     formal = args.split == 'formal'
@@ -311,16 +327,17 @@ def main(argv=None, *, execute=False):
     if not execute:
         print(json.dumps({'batch': args.batch, 'tasks': [public_task(task) for task in tasks],
                           'split': args.split, 'methods': methods, 'minutes': args.minutes,
-                          'seed': args.seed, 'holdout_window': window},
+                          'seed': args.seed, 'holdout_window': window, **llm.receipt()},
                          ensure_ascii=False, indent=2))
         return 0
     OUTPUT.mkdir(parents=True, exist_ok=True)
     return pilot(OUTPUT / args.batch, tasks, methods, args.minutes / 60, args.seed,
-                 split=args.split, window=window)
+                 split=args.split, window=window, llm=llm)
 
 
 if __name__ == '__main__':
     if sys.argv[1:2] != ['_worker']:
         raise SystemExit('Use python -m benchmarks.factor_research_v2.')
-    path, method, fingerprint, started, hours, seed = sys.argv[2:]
-    raise SystemExit(worker(Path(path), method, fingerprint, started, float(hours), int(seed)))
+    path, method, fingerprint, started, hours, seed, provider, model, effort = sys.argv[2:]
+    raise SystemExit(worker(Path(path), method, fingerprint, started, float(hours), int(seed),
+                            BenchmarkModel(provider, model, effort)))

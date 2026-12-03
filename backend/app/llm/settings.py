@@ -1,4 +1,4 @@
-"""Shared model settings for DeepSeek calls across research entry points."""
+"""Process-level model settings across research entry points."""
 
 import os
 
@@ -13,6 +13,10 @@ def api_root():
 
 def output_limit(default):
     return int(os.environ.get('QUANT_DEEPSEEK_MAX_TOKENS', default))
+
+
+def openai_output_limit():
+    return int(os.environ.get('QUANT_OPENAI_MAX_TOKENS', 16000))
 
 
 def thinking_mode(default):

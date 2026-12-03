@@ -122,6 +122,6 @@ test('event recovery retries the checkpoint once without resending the original 
   fireEvent.change(draft, {target: {value: '保留我的草稿'}});
   fireEvent.click(retry);
   await waitFor(() => expect(screen.queryByRole('button', {name: '从断点继续'})).toBeNull());
-  expect(writes).toEqual([{url: base + '/turns/failed-event/retry', body: {}}]);
+  expect(writes).toEqual([{url: base + '/turns/failed-event/retry', body: {llm: null}}]);
   expect(draft.value).toBe('保留我的草稿');
 });

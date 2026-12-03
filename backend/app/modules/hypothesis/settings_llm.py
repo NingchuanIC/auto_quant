@@ -59,5 +59,5 @@ async def parse_experiment_settings(gateway: LLMGateway, text: str, context: Exe
             return result.model_dump(exclude={"unsupported_requirements"}, exclude_none=True)
         except ValidationError:
             if attempt == 2:
-                raise DeepSeekError("DeepSeek 返回的实验设置格式无效，请重试") from None
+                raise DeepSeekError("模型返回的实验设置格式无效，请重试") from None
     raise AssertionError("unreachable")

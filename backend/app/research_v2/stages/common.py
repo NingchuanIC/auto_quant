@@ -5,7 +5,7 @@ from app.contracts.base import Contract
 from app.integrations.qlib.contracts import FactorSpecification
 from app.integrations.qlib.expressions import UnsafeExpression, validate_expression
 from app.llm.gateway import LLMGateway
-from app.llm.providers.deepseek import DeepSeekProvider
+from app.llm.providers.deepseek import ChatCompletionProvider
 from app.modules.reflection.contracts import ReflectionOutput
 from pydantic import Field
 
@@ -59,8 +59,8 @@ def handoff_from_reflection(source):
 
 def gateway(action):
     if not action.model_key:
-        raise ResearchError('MISSING_MODEL_KEY', '此阶段需要 DeepSeek API Key', retryable=True)
-    return LLMGateway(DeepSeekProvider(action.model_key), action.events)
+        raise ResearchError('MISSING_MODEL_KEY', '此阶段需要 API Key', retryable=True)
+    return LLMGateway(ChatCompletionProvider(action.model_key), action.events)
 
 
 def has_both_groups(groups):

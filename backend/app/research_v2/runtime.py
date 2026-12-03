@@ -8,11 +8,13 @@ from pathlib import Path
 from uuid import uuid4
 
 from anthropic import APIStatusError
+from openai import APIStatusError as OpenAIStatusError
 from pydantic import ValidationError
 
 from app.contracts.base import ExecutionContext
 from app.core.config import ARTIFACT_ROOT
 from app.integrations.qlib.experiment import ExperimentCancelled
+from app.llm.config import ModelKey, provider_name
 from app.services.compute_queue import ComputeQueue
 
 from .capabilities import Action, SKILLS, dataset
@@ -93,7 +95,7 @@ class WorkerEvents:
 
 
 class ResearchRuntime:
-    def __init__(self, store, library, *, queue=None, registry=None, agent=None, server_key=''):
+    def __init__(self, store, library, *, queue=None, registry=None, agent=None, server_key: ModelKey = ''):
         from .agent import run_agent
 
         self.store, self.library = store, library
@@ -105,7 +107,7 @@ class ResearchRuntime:
         self.turns = {}
         self.keys = {}
         self.closing = False
-        self.server_key = server_key.strip()
+        self.server_key = server_key.strip() if isinstance(server_key, str) else server_key
         self._restore()
 
     def _restore(self):
@@ -142,14 +144,15 @@ class ResearchRuntime:
         await asyncio.gather(*tasks, return_exceptions=True)
         self.keys.clear()
 
-    def remember_key(self, session_id, key):
-        if key.strip():
-            self.keys[session_id] = key.strip()
+    def remember_key(self, session_id, key: ModelKey, *, use_server_key=False):
+        if key:
+            self.keys[session_id] = key
+        elif use_server_key:
+            self.keys.pop(session_id, None)
 
-    def require_model_key(self, supplied):
-        key = supplied.get_secret_value().strip() if supplied else ''
-        if not key and not self.server_key and self.agent is self.provider_agent:
-            raise ResearchError('MISSING_MODEL_KEY', '请先配置 DeepSeek API Key，再开始研究。', 428, retryable=True)
+    def require_model_key(self, key: ModelKey, session_id=None):
+        if not (key or self.keys.get(session_id) or self.server_key) and self.agent is self.provider_agent:
+            raise ResearchError('MISSING_MODEL_KEY', '请先配置 API Key，再开始研究。', 428, retryable=True)
         return key
 
     @staticmethod
@@ -173,10 +176,12 @@ class ResearchRuntime:
             return records.session()
 
     def create_session(self, body):
-        key = self.require_model_key(body.deepseek_api_key)
+        key = self.require_model_key(body.model_key())
         policy = self._policy(body)
         if body.hypothesis is None:
-            return self.store.create(body.title, body.market, research_preferences=body.research_preferences, **policy)
+            session = self.store.create(body.title, body.market, research_preferences=body.research_preferences, **policy)
+            self.remember_key(session['id'], key)
+            return session
         session_id = str(body.request_id) if body.request_id else identifier()
         with self.store.transaction(session_id) as records:
             try:
@@ -322,18 +327,19 @@ class ResearchRuntime:
                 self._record_approval(records, proposal, 'rejected', body.feedback)
                 if body.feedback:
                     self._observe(records, f'提案 {proposal_id} 被用户拒绝。请读取审批反馈再决定下一步。')
-        self.remember_key(session_id, body.deepseek_api_key.get_secret_value() if body.deepseek_api_key else '')
+        self.remember_key(session_id, body.model_key(), use_server_key=body.use_server_key)
         self._maybe_observe(session_id)
         return proposal
 
-    def _approve_pending(self, records, proposal, key, *, source, feedback=''):
+    def _approve_pending(self, records, proposal, key, *, source, feedback='', use_server_key=False):
         self._pending(proposal)
         capability, _, action = self._validate(records, self._proposal_draft(proposal), proposal['preflight'],
                                                proposal_id=proposal['id'])
         session_id = records.session_id
         is_bundle = capability.capability_id == 'stage.report' and 'sections' in action.metadata.get('stage_input', {})
-        if capability.requires_model and not is_bundle and not (key or self.keys.get(session_id) or self.server_key):
-            raise ResearchError('MISSING_MODEL_KEY', '此研究阶段需要已配置的 DeepSeek API Key。', 428, retryable=True)
+        cached_key = '' if use_server_key else self.keys.get(session_id)
+        if capability.requires_model and not is_bundle and not (key or cached_key or self.server_key):
+            raise ResearchError('MISSING_MODEL_KEY', '此研究阶段需要已配置的 API Key。', 428, retryable=True)
         if (capability.version != proposal['capability_version'] or action.metadata != proposal['preflight']
                 or {a['id']: a['version'] for a in action.artifacts} != proposal['input_versions']):
             raise ResearchError('STALE_PROPOSAL', '能力、行情或输入版本已变化，请编辑提案并重新审批', 409)
@@ -370,14 +376,15 @@ class ResearchRuntime:
         return execution
 
     def approve(self, session_id, proposal_id, body):
-        key = body.deepseek_api_key.get_secret_value().strip() if body.deepseek_api_key else ''
+        key = body.model_key()
         with self.store.transaction(session_id) as records:
             proposal = self._decision_proposal(records, proposal_id, body, allow_approved_after_stop=True)
             if proposal['status'] == 'approved':
                 execution = records.get('execution', proposal['execution_id'])
             else:
-                execution = self._approve_pending(records, proposal, key, source='manual', feedback=body.feedback)
-        self.remember_key(session_id, key)
+                execution = self._approve_pending(records, proposal, key, source='manual', feedback=body.feedback,
+                                                  use_server_key=body.use_server_key)
+        self.remember_key(session_id, key, use_server_key=body.use_server_key)
         if execution['status'] == 'queued':
             self._schedule(session_id, execution['id'])
         return execution
@@ -399,7 +406,8 @@ class ResearchRuntime:
     def _schedule(self, session_id, execution_id):
         if self.closing or execution_id in self.jobs:
             return
-        task = asyncio.create_task(self._execute(session_id, execution_id), name=f'research:{session_id}')
+        key = self.keys.get(session_id) or self.server_key
+        task = asyncio.create_task(self._execute(session_id, execution_id, key), name=f'research:{session_id}')
         self.jobs[execution_id] = task
         task.add_done_callback(lambda done: self._done(self.jobs, execution_id, done))
 
@@ -460,7 +468,7 @@ class ResearchRuntime:
         reason = f' 失败原因：{error}。' if status == 'failed' and error else ''
         self._observe(records, f'{node["capability_id"]} 执行 {execution["id"]} 状态为 {status}。{output}{reason} 请根据实际结果决定下一步。')
 
-    async def _execute(self, session_id, execution_id):
+    async def _execute(self, session_id, execution_id, model_key=None):
         async def operation():
             with self.store.transaction(session_id) as records:
                 execution = records.get('execution', execution_id)
@@ -483,7 +491,7 @@ class ResearchRuntime:
             action.context = ExecutionContext(run_id=worker_id, iteration_id=f'iteration-{action.metadata.get("iteration", 1)}',
                                               correlation_id=proposal['id'])
             action.events = WorkerEvents(self.store, session_id, execution_id, node['id'])
-            action.model_key = self.keys.get(session_id) or self.server_key
+            action.model_key = model_key if model_key is not None else self.keys.get(session_id) or self.server_key
             async with asyncio.timeout(capability.timeout_seconds):
                 check_files = any(artifact['files'] for artifact in action.artifacts)
                 if check_files:
@@ -688,7 +696,7 @@ class ResearchRuntime:
                 raise ResearchError('AGENT_BUSY', '当前决策仍在进行，可先停止决策', 409)
             if not body.message.strip():
                 raise ResearchError('INVALID_MESSAGE', '请输入研究目标或问题')
-            key = self.require_model_key(body.deepseek_api_key)
+            key = self.require_model_key(body.model_key())
             for proposal in records.items('proposal'):
                 if proposal['status'] == 'pending':
                     records.put('proposal', {**proposal, 'status': 'superseded'}, update=True)
@@ -696,7 +704,7 @@ class ResearchRuntime:
             if session['brief'] is None:
                 records.update_session(brief=body.message)
             turn = self._start_turn(records, body.request_id, body.message, 'user')
-        self.remember_key(session_id, key)
+        self.remember_key(session_id, key, use_server_key=body.use_server_key)
         self._launch_turn(session_id, turn)
         return turn
 
@@ -719,8 +727,7 @@ class ResearchRuntime:
                     or any(e['status'] in ('queued', 'running') for e in records.items('execution'))
                     or any(not o['consumed'] for o in records.items('observation'))):
                 raise ResearchError('RESEARCH_BUSY', '请等待当前决策、审批、执行及观察处理完成', 409)
-            if body.deepseek_api_key or not self.keys.get(session_id):
-                self.remember_key(session_id, self.require_model_key(body.deepseek_api_key))
+            key = self.require_model_key(body.model_key(), None if body.use_server_key else session_id)
             frozen = freeze_conclusion_inputs(records)
             evidence_sha256 = checksum(frozen)
             checkpoint = previous_reader_checkpoint(records, body.base_turn_id, evidence_sha256)
@@ -733,6 +740,7 @@ class ResearchRuntime:
             records.put('turn', turn, update=True)
             records.event('conclusion.revision_requested', {'turn_id': turn_id, 'base_turn_id': body.base_turn_id,
                           'evidence_sha256': turn['evidence_sha256'], 'evidence_ids': [e['id'] for e in frozen['evidence']]})
+        self.remember_key(session_id, key, use_server_key=body.use_server_key)
         self._launch_turn(session_id, turn)
         return {k: v for k, v in turn.items() if k not in ('frozen', 'reader_checkpoint')}
 
@@ -781,7 +789,7 @@ class ResearchRuntime:
             records.put('observation', {**item, 'consumed': True, 'turn_id': turn['id']}, update=True)
         return turn
 
-    def retry_planning(self, session_id, turn_id, supplied_key=None):
+    def retry_planning(self, session_id, turn_id, supplied_key: ModelKey = '', *, use_server_key=False):
         with self.store.transaction(session_id) as records:
             session = self._active(records)
             previous = records.get('turn', turn_id)
@@ -806,9 +814,9 @@ class ResearchRuntime:
                     raise ResearchError('NO_PLANNING_CHECKPOINT', '无法核对原用户请求的收尾断点', 409)
             elif not batch or '\n'.join(item['message'] for item in batch) != previous['message']:
                 raise ResearchError('NO_PLANNING_CHECKPOINT', '无法核对原决策的触发事件', 409)
-            if supplied_key or not self.keys.get(session_id):
-                self.remember_key(session_id, self.require_model_key(supplied_key))
+            key = self.require_model_key(supplied_key, None if use_server_key else session_id)
             turn = self._start_observation_turn(records, batch, previous)
+        self.remember_key(session_id, key, use_server_key=use_server_key)
         self._launch_turn(session_id, turn)
         return turn
 
@@ -864,7 +872,8 @@ class ResearchRuntime:
         self._launch_turn(session_id, turn)
 
     def _launch_turn(self, session_id, turn):
-        task = asyncio.create_task(self._run_turn(session_id, turn), name=f'research:{session_id}')
+        key = self.keys.get(session_id) or self.server_key
+        task = asyncio.create_task(self._run_turn(session_id, turn, key), name=f'research:{session_id}')
         self.turns[turn['id']] = task
         task.add_done_callback(lambda done: self._done(self.turns, turn['id'], done))
 
@@ -887,8 +896,7 @@ class ResearchRuntime:
         measurement_check = audit_measurement_basis(records, decision.outcome, refs, decision.measurement_basis)
         return decision.model_copy(update={'evidence_refs': list(dict.fromkeys(refs))}), measurement_check
 
-    async def _run_turn(self, session_id, turn):
-        key = self.keys.get(session_id) or self.server_key
+    async def _run_turn(self, session_id, turn, key):
         execution = None
         revision = turn['source'] == 'conclusion_revision'
         closing = turn.get('closeout_checkpoint')
@@ -965,7 +973,7 @@ class ResearchRuntime:
         except Exception as exc:
             if isinstance(exc, ResearchError):
                 error = exc
-            elif isinstance(exc, APIStatusError):
+            elif isinstance(exc, (APIStatusError, OpenAIStatusError)):
                 status = exc.status_code
                 diagnostic = {'name': 'model_provider_error', 'http_status': status}
                 request_id = getattr(exc, 'request_id', None)
@@ -973,12 +981,12 @@ class ResearchRuntime:
                         and all(c.isalnum() or c in '-_.' for c in request_id)):
                     diagnostic['request_id'] = request_id
                 self.activity(session_id, turn['id'], diagnostic)
-                error = ResearchError('MODEL_PROVIDER_HTTP_ERROR', f'DeepSeek 返回 HTTP {status}',
+                error = ResearchError('MODEL_PROVIDER_HTTP_ERROR', f'{provider_name(key)} 返回 HTTP {status}',
                                       retryable=True, reason=f'HTTP_{status}')
             elif isinstance(exc, TimeoutError):
                 error = ResearchError('AGENT_TIMEOUT', '本轮规划超时。可缩小请求范围后重试。', retryable=True)
             else:
-                error = ResearchError('MODEL_TOOL_CALL_FAILURE', 'DeepSeek 决策失败。请检查 API Key、网络和模型工具调用。', retryable=True)
+                error = ResearchError('MODEL_TOOL_CALL_FAILURE', f'{provider_name(key)} 决策失败。请检查 API Key、网络和模型工具调用。', retryable=True)
             if not isinstance(exc, ResearchError):
                 logger.warning('Agent failure type for %s: %s', turn['id'], type(exc).__name__)
             with self.store.transaction(session_id) as records:

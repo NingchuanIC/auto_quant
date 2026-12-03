@@ -7,7 +7,10 @@
 
 # Market data and durable private state are delivered separately.
 /datasets/
+/external/RD-Agent/
 /.runtime/
+/runs/
+/backend/runs/
 /data/
 /data_future/
 /cache/
