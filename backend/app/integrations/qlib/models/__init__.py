@@ -2,7 +2,7 @@
 from functools import partial
 
 
-def create_tabular_model(settings, input_dim):
+def create_tabular_model(settings, input_dim, *, seed=42):
     if settings.model == 'LinearModel':
         from qlib.contrib.model.linear import LinearModel
         return LinearModel(estimator=settings.linear_estimator, alpha=settings.linear_alpha,
@@ -12,7 +12,7 @@ def create_tabular_model(settings, input_dim):
         from qlib.contrib.model.pytorch_nn import DNNModelPytorch
         scheduler = partial(ReduceLROnPlateau, mode='min', factor=0.5, patience=10,
                             threshold=0.0001, threshold_mode='rel', cooldown=0, min_lr=0.00001, eps=1e-8)
-        return DNNModelPytorch(GPU=-1, seed=42, lr=settings.mlp_learning_rate,
+        return DNNModelPytorch(GPU=-1, seed=seed, lr=settings.mlp_learning_rate,
                                max_steps=settings.mlp_max_steps, batch_size=settings.mlp_batch_size,
                                early_stop_rounds=settings.mlp_early_stop_rounds,
                                eval_steps=settings.mlp_eval_steps, optimizer=settings.mlp_optimizer,

@@ -1,0 +1,334 @@
+diff --git a/rdagent/app/qlib_rd_loop/factor.py b/rdagent/app/qlib_rd_loop/factor.py
+index b4e4ed1..277d86c 100755
+--- a/rdagent/app/qlib_rd_loop/factor.py
++++ b/rdagent/app/qlib_rd_loop/factor.py
+@@ -3,6 +3,9 @@ Factor workflow with session control
+ """
+ 
+ import asyncio
++import json
++import os
++from datetime import datetime, timedelta, timezone
+ from pathlib import Path
+ from typing import Any
+ 
+@@ -12,6 +15,7 @@ from rdagent.app.qlib_rd_loop.conf import FACTOR_PROP_SETTING
+ from rdagent.components.workflow.rd_loop import RDLoop
+ from rdagent.core.exception import FactorEmptyError
+ from rdagent.log import rdagent_logger as logger
++from rdagent.log.timer import RD_Agent_TIMER_wrapper
+ 
+ 
+ class FactorRDLoop(RDLoop):
+@@ -43,11 +47,30 @@ def main(
+         dotenv run -- python rdagent/app/qlib_rd_loop/factor.py $LOG_PATH/__session__/1/0_propose  --step_n 1   # `step_n` is a optional paramter
+ 
+     """
+-    if path is None:
+-        model_loop = FactorRDLoop(FACTOR_PROP_SETTING)
+-    else:
+-        model_loop = FactorRDLoop.load(path, checkout=checkout)
+-    asyncio.run(model_loop.run(step_n=step_n, loop_n=loop_n, all_duration=all_duration))
++    budget_file = None
++    if os.environ.get("RD_BENCH_WALL_CLOCK") == "1":
++        if path is not None or all_duration is None:
++            raise ValueError("The benchmark clock requires a fresh budgeted run")
++        started = datetime.now(timezone.utc)
++        budget_file = Path("benchmark_budget.json")
++        timer = RD_Agent_TIMER_wrapper.timer
++        timer.reset(all_duration)
++        if timer.all_duration is None or not timedelta(0) < timer.all_duration <= timedelta(hours=6):
++            raise ValueError("Benchmark duration must be positive and at most six hours")
++        budget = {"started_at_utc": started.isoformat(), "deadline_utc": (started + timer.all_duration).isoformat()}
++        with budget_file.open("x", encoding="utf-8") as receipt:
++            json.dump(budget, receipt, indent=2)
++    try:
++        if path is None:
++            model_loop = FactorRDLoop(FACTOR_PROP_SETTING)
++        else:
++            model_loop = FactorRDLoop.load(path, checkout=checkout)
++        asyncio.run(model_loop.run(step_n=step_n, loop_n=loop_n, all_duration=all_duration))
++    finally:
++        if budget_file is not None:
++            ended = datetime.now(timezone.utc)
++            budget.update(ended_at_utc=ended.isoformat(), elapsed_seconds=(ended - started).total_seconds())
++            budget_file.write_text(json.dumps(budget, indent=2) + "\n", encoding="utf-8")
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/rdagent/components/coder/factor_coder/factor.py b/rdagent/components/coder/factor_coder/factor.py
+index 398e966..e1f6622 100644
+--- a/rdagent/components/coder/factor_coder/factor.py
++++ b/rdagent/components/coder/factor_coder/factor.py
+@@ -1,6 +1,8 @@
+ from __future__ import annotations
+ 
++import os
+ import subprocess
++import sys
+ import uuid
+ from pathlib import Path
+ from typing import Tuple, Union
+@@ -147,7 +149,9 @@ class FactorFBWorkspace(FBWorkspace):
+             source_data_path.mkdir(exist_ok=True, parents=True)
+             code_path = self.workspace_path / f"factor.py"
+ 
+-            self.link_all_files_in_folder_to_workspace(source_data_path, self.workspace_path)
++            sandbox = os.environ.get("RD_BENCH_FACTOR_SANDBOX")
++            if not sandbox:
++                self.link_all_files_in_folder_to_workspace(source_data_path, self.workspace_path)
+ 
+             execution_feedback = self.FB_EXECUTION_SUCCEEDED
+             execution_success = False
+@@ -160,13 +164,18 @@ class FactorFBWorkspace(FBWorkspace):
+                 execution_code_path.write_text((Path(__file__).parent / "factor_execution_template.txt").read_text())
+ 
+             try:
+-                subprocess.check_output(
+-                    f"{FACTOR_COSTEER_SETTINGS.python_bin} {execution_code_path}",
+-                    shell=True,
+-                    cwd=self.workspace_path,
+-                    stderr=subprocess.STDOUT,
+-                    timeout=FACTOR_COSTEER_SETTINGS.file_based_execution_timeout,
+-                )
++                timeout = FACTOR_COSTEER_SETTINGS.file_based_execution_timeout
++                if sandbox:
++                    subprocess.check_output(
++                        [sys.executable, sandbox, str(execution_code_path), str(source_data_path),
++                         str(self.workspace_path / "result.h5"), str(timeout), "--factor-name=" + self.target_task.factor_name],
++                        cwd=self.workspace_path, stderr=subprocess.STDOUT, timeout=2 * timeout + 60,
++                    )
++                else:
++                    subprocess.check_output(
++                        f"{FACTOR_COSTEER_SETTINGS.python_bin} {execution_code_path}",
++                        shell=True, cwd=self.workspace_path, stderr=subprocess.STDOUT, timeout=timeout,
++                    )
+                 execution_success = True
+             except subprocess.CalledProcessError as e:
+                 import site
+diff --git a/rdagent/log/timer.py b/rdagent/log/timer.py
+index a130541..0d88cae 100644
+--- a/rdagent/log/timer.py
++++ b/rdagent/log/timer.py
+@@ -1,3 +1,4 @@
++import os
+ import re
+ from datetime import datetime, timedelta
+ 
+@@ -48,6 +49,8 @@ class RDAgentTimer:
+         return None
+ 
+     def add_duration(self, duration: timedelta) -> None:
++        if os.environ.get("RD_BENCH_WALL_CLOCK") == "1":
++            return
+         if self.started and self.target_time is not None:
+             logger.info(f"Adding {duration} to the timer. Currently {self.remain_time()} remains.")
+             self.target_time = self.target_time + duration
+diff --git a/rdagent/oai/backend/litellm.py b/rdagent/oai/backend/litellm.py
+index 9c9861a..ae53622 100644
+--- a/rdagent/oai/backend/litellm.py
++++ b/rdagent/oai/backend/litellm.py
+@@ -1,4 +1,7 @@
+ import copyreg
++import os
++from functools import lru_cache
++from pathlib import Path
+ from typing import Any, Literal, cast
+ 
+ import numpy as np
+@@ -39,11 +42,44 @@ class LiteLLMSettings(LLMSettings):
+ 
+ 
+ LITELLM_SETTINGS = LiteLLMSettings()
+-logger.info(f"{LITELLM_SETTINGS}")
+-logger.log_object(LITELLM_SETTINGS.model_dump(), tag="LITELLM_SETTINGS")
++logger.log_object(
++    LITELLM_SETTINGS.model_dump(exclude={
++        name for name in type(LITELLM_SETTINGS).model_fields
++        if "key" in name or "token" in name or name == "chat_model_map"
++    }),
++    tag="LITELLM_SETTINGS",
++)
+ ACC_COST = 0.0
+ 
+ 
++@lru_cache(maxsize=1)
++def _local_embedding_runtime(model_root):
++    import onnxruntime as ort
++    from tokenizers import Tokenizer
++
++    root = Path(model_root)
++    tokenizer = Tokenizer.from_file(str(root / "tokenizer.json"))
++    tokenizer.enable_truncation(max_length=512)
++    tokenizer.enable_padding(pad_id=tokenizer.token_to_id("[PAD]"), pad_token="[PAD]")
++    options = ort.SessionOptions()
++    options.intra_op_num_threads = 1
++    options.inter_op_num_threads = 1
++    model = ort.InferenceSession(str(root / "model_optimized.onnx"), sess_options=options,
++                                 providers=["CPUExecutionProvider"])
++    return tokenizer, model
++
++
++def _local_embedding(model_root, texts):
++    tokenizer, model = _local_embedding_runtime(model_root)
++    rows = tokenizer.encode_batch(texts)
++    attributes = {"input_ids": "ids", "attention_mask": "attention_mask", "token_type_ids": "type_ids"}
++    feed = {item.name: np.asarray([getattr(row, attributes[item.name]) for row in rows], dtype=np.int64)
++            for item in model.get_inputs()}
++    hidden = model.run(["last_hidden_state"], feed)[0]
++    pooled = hidden[:, 0, :]
++    return (pooled / np.maximum(np.linalg.norm(pooled, axis=1, keepdims=True), 1e-12)).tolist()
++
++
+ class LiteLLMAPIBackend(APIBackend):
+     """LiteLLM implementation of APIBackend interface"""
+ 
+@@ -67,6 +103,9 @@ class LiteLLMAPIBackend(APIBackend):
+         """
+         Call the embedding function
+         """
++        local_model = os.environ.get("RD_BENCH_LOCAL_EMBEDDING")
++        if local_model:
++            return _local_embedding(local_model, input_content_list) if input_content_list else []
+         model_name = LITELLM_SETTINGS.embedding_model
+         logger.info(f"{LogColors.GREEN}Using emb model{LogColors.END} {model_name}", tag="debug_litellm_emb")
+         if LITELLM_SETTINGS.log_llm_chat_content:
+@@ -93,7 +132,8 @@ class LiteLLMAPIBackend(APIBackend):
+         """
+         Call the chat completion function
+         """
+-        if json_mode and supports_response_schema(model=LITELLM_SETTINGS.chat_model):
++        benchmark_transport = os.environ.get("RD_BENCH_DEEPSEEK", "") == "1"
++        if json_mode and (benchmark_transport or supports_response_schema(model=LITELLM_SETTINGS.chat_model)):
+             kwargs["response_format"] = {"type": "json_object"}
+         elif not supports_response_schema(model=LITELLM_SETTINGS.chat_model) and "response_format" in kwargs:
+             logger.warning(
+@@ -124,6 +164,10 @@ class LiteLLMAPIBackend(APIBackend):
+                         else:
+                             reasoning_effort = None
+                     break
++        if benchmark_transport:
++            kwargs["api_base"] = LITELLM_SETTINGS.chat_openai_base_url
++            kwargs["api_key"] = LITELLM_SETTINGS.chat_openai_api_key
++            kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+         response = completion(
+             model=model,
+             messages=messages,
+@@ -156,6 +200,16 @@ class LiteLLMAPIBackend(APIBackend):
+         else:
+             content = str(response.choices[0].message.content)
+             finish_reason = response.choices[0].finish_reason
++            if benchmark_transport:
++                usage = response.usage
++                logger.log_object({
++                    "actual_model": response.model,
++                    "input_tokens": usage.prompt_tokens if usage else None,
++                    "output_tokens": usage.completion_tokens if usage else None,
++                    "input_cache_hit_tokens": getattr(usage, "prompt_cache_hit_tokens", None),
++                    "input_cache_miss_tokens": getattr(usage, "prompt_cache_miss_tokens", None),
++                    "api_cost": getattr(response, "_hidden_params", {}).get("response_cost"),
++                }, tag="benchmark_provider_usage")
+             finish_reason_str = (
+                 f"({LogColors.RED}Finish reason: {finish_reason}{LogColors.END})"
+                 if finish_reason and finish_reason != "stop"
+diff --git a/rdagent/scenarios/qlib/experiment/workspace.py b/rdagent/scenarios/qlib/experiment/workspace.py
+index d796240..475fe1e 100644
+--- a/rdagent/scenarios/qlib/experiment/workspace.py
++++ b/rdagent/scenarios/qlib/experiment/workspace.py
+@@ -1,8 +1,10 @@
++import os
+ import re
+ from pathlib import Path
+ from typing import Any
+ 
+ import pandas as pd
++import yaml
+ 
+ from rdagent.components.coder.model_coder.conf import MODEL_COSTEER_SETTINGS
+ from rdagent.core.experiment import FBWorkspace
+@@ -26,6 +28,17 @@ class QlibFBWorkspace(FBWorkspace):
+         qtde.prepare()
+ 
+         # Run the Qlib backtest
++        if run_id := os.environ.get("RD_BENCH_RUN_ID"):
++            if qlib_config_name not in {"conf_baseline.yaml", "conf_combined_factors.yaml"}:
++                raise ValueError("The factor benchmark allows only the frozen LightGBM templates")
++            src = self.workspace_path / qlib_config_name
++            workflow = yaml.safe_load(src.read_text(encoding="utf-8"))
++            workflow["qlib_init"].update(kernels=1, expression_cache=None, dataset_cache=None)
++            workflow["data_handler_config"]["end_time"] = "2020-08-01"
++            workflow["task"]["model"]["kwargs"]["seed"] = int(os.environ["PYTHONHASHSEED"])
++            qlib_config_name = f"benchmark-{qlib_config_name}"
++            (self.workspace_path / qlib_config_name).write_text(yaml.safe_dump(workflow), encoding="utf-8")
++            logger.log_object({"run": run_id, "workflow": qlib_config_name}, tag="benchmark_qrun_started")
+         execute_qlib_log = qtde.check_output(
+             local_path=str(self.workspace_path),
+             entry=f"qrun {qlib_config_name}",
+diff --git a/rdagent/utils/env.py b/rdagent/utils/env.py
+index c265e0b..2219ffd 100644
+--- a/rdagent/utils/env.py
++++ b/rdagent/utils/env.py
+@@ -466,7 +466,10 @@ class LocalEnv(Env[ASpecificLocalConf]):
+         if self.conf.extra_volumes is not None:
+             for lp, rp in self.conf.extra_volumes.items():
+                 volumes[lp] = rp
+-            cache_path = "/tmp/sample" if "/sample/" in "".join(self.conf.extra_volumes.keys()) else "/tmp/full"
++            if os.environ.get("RD_BENCH_WALL_CLOCK") == "1":
++                cache_path = str(Path.cwd() / ".docker-cache")
++            else:
++                cache_path = "/tmp/sample" if "/sample/" in "".join(self.conf.extra_volumes.keys()) else "/tmp/full"
+             Path(cache_path).mkdir(parents=True, exist_ok=True)
+             volumes[cache_path] = T("scenarios.data_science.share:scen.cache_path").r()
+         for lp, rp in running_extra_volume.items():
+@@ -867,6 +870,8 @@ class DockerEnv(Env[DockerConf]):
+         env["PYTHONWARNINGS"] = "ignore"
+         env["TF_CPP_MIN_LOG_LEVEL"] = "2"
+         env["PYTHONUNBUFFERED"] = "1"
++        if os.environ.get("RD_BENCH_WALL_CLOCK") == "1":
++            env["PYTHONHASHSEED"] = os.environ.get("PYTHONHASHSEED", "42")
+         client = docker.from_env()
+ 
+         volumes = {}
+@@ -886,6 +891,12 @@ class DockerEnv(Env[DockerConf]):
+         volumes = normalize_volumes(cast(dict[str, str | dict[str, str]], volumes), self.conf.mount_path)
+ 
+         log_output = ""
++        benchmark = {}
++        if run_id := os.environ.get("RD_BENCH_RUN_ID"):
++            benchmark = {"labels": {"autoquant.benchmark.run": run_id},
++                         "nano_cpus": int(float(os.environ["RD_BENCH_CPUS"]) * 1_000_000_000),
++                         "cpuset_cpus": os.environ["RD_BENCH_CPUSET"],
++                         "memswap_limit": self.conf.mem_limit, "pids_limit": 256}
+         container: docker.models.containers.Container | None = None  # type: ignore[no-any-unimported]
+ 
+         try:
+@@ -901,6 +912,7 @@ class DockerEnv(Env[DockerConf]):
+                 shm_size=self.conf.shm_size,
+                 mem_limit=self.conf.mem_limit,  # Set memory limit
+                 cpu_count=self.conf.cpu_count,  # Set CPU limit
++                **benchmark,
+                 **self._gpu_kwargs(client),
+             )
+             assert container is not None  # Ensure container was created successfully
+@@ -944,9 +956,19 @@ class QTDockerEnv(DockerEnv):
+         """
+         Download image & data if it doesn't exist
+         """
+-        super().prepare()
+         qlib_data_path = next(iter(self.conf.extra_volumes.keys()))
+-        if not (Path(qlib_data_path) / "qlib_data" / "cn_data").exists():
++        mount = self.conf.extra_volumes[qlib_data_path]
++        pinned = isinstance(mount, dict) and mount.get("mode") == "ro" and (
++            Path(qlib_data_path) / "dataset_manifest.json"
++        ).is_file()
++        if os.environ.get("RD_BENCH_RUN_ID"):
++            if not pinned:
++                raise ValueError("The benchmark requires its local read-only research snapshot")
++            docker.from_env().images.get(self.conf.image)
++            logger.info("Using the verified local benchmark image and dataset mount.")
++            return
++        super().prepare()
++        if not pinned and not (Path(qlib_data_path) / "qlib_data" / "cn_data").exists():
+             logger.info("We are downloading!")
+             cmd = "python -m qlib.run.get_data qlib_data --target_dir ~/.qlib/qlib_data/cn_data --region cn --interval 1d --delete_old False"
+             self.check_output(entry=cmd)

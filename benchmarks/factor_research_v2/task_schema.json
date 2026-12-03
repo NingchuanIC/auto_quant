@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task_id", "category", "input", "allowed_fields", "reference"],
+  "properties": {
+    "task_id": {"type": "string", "pattern": "^[DF][0-9]{3}$"},
+    "category": {"enum": ["price_and_momentum", "volume_and_liquidity", "volatility_and_risk_adjustment", "price_volume_interaction", "conditional_factors", "redundancy_and_negative_controls", "invalid"]},
+    "input": {"type": "string", "minLength": 1, "maxLength": 3000},
+    "allowed_fields": {"const": ["open", "close", "high", "low", "volume", "factor"]},
+    "reference": {"type": ["string", "null"]}
+  },
+  "if": {"properties": {"category": {"const": "invalid"}}},
+  "then": {"properties": {"reference": {"type": "null"}}},
+  "else": {"properties": {"reference": {"type": "string", "minLength": 1}}}
+}

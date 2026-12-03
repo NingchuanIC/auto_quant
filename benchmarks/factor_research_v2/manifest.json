@@ -1,0 +1,67 @@
+{
+  "version": "factor-research-v2",
+  "formal_status": "blocked_by_unsuccessful_development_pilot",
+  "task_files": {
+    "development_tasks.jsonl": "e6f5537354ae745abc2eecb273b8f9fa1d257c30e76de4d2df589bf1a90fec15",
+    "tasks.jsonl": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "counts": {
+    "development": 3,
+    "formal": 0
+  },
+  "target_formal_categories": {
+    "price_and_momentum": 4,
+    "volume_and_liquidity": 4,
+    "volatility_and_risk_adjustment": 4,
+    "price_volume_interaction": 5,
+    "conditional_factors": 5,
+    "redundancy_and_negative_controls": 5,
+    "invalid": 3
+  },
+  "common_evaluation": {
+    "profile": "rd_agent_common",
+    "pilot_holdout_window": [
+      "2023-01-01",
+      "2024-12-31"
+    ],
+    "proposed_formal_holdout_window": [
+      "2025-09-30",
+      "2026-09-14"
+    ],
+    "formal_holdout_window_status": "data_audited_pending_prior_use_review_and_position_audit",
+    "primary_metric": "mean_paired_holdout_delta_arr",
+    "primary_exclusions": [
+      "invalid",
+      "redundancy_and_negative_controls"
+    ],
+    "paired_on": [
+      "task_id",
+      "random_seed"
+    ],
+    "missing_pair_policy": "report observed and scheduled counts; do not impute",
+    "deltas": "treatment minus stated control",
+    "positive_discovery": "selected_count > 0 and final ARR > Alpha20 ARR"
+  },
+  "selection_pool_sha256": "75541e7f608d361815944126c4b54d90726c2500f30c5149d2f96d625779b390",
+  "development_pilot": {
+    "batch": "development-pilot-01",
+    "evaluation_summary": "runs/factor_research_v2/development-pilot-01/evaluation_summary.json",
+    "evaluation_summary_sha256": "a85b21377a48c30828c85e1dade4be550f51e3fbf57382390bdc94a0095275fc",
+    "passed": false,
+    "execution_successes": 5,
+    "scheduled_method_tasks": 6,
+    "blocking_run": "D001/autoquant",
+    "blocking_status": "MODEL_STAGE_FAILED"
+  },
+  "rd_agent_checkout": {
+    "head": "4ccd7fcdf65d1041fc356f277cc2610762724bc8",
+    "local_overlays": {
+      "rdagent/app/qlib_rd_loop/factor.py": "0a5498b976092ae4875c2177c51f179cf68b16b3c6ebaca0c60882fcedc65086",
+      "rdagent/components/coder/factor_coder/factor.py": "618cfbff63ae5662d1de74aa47da74e4e75707993c0e14d483fd90138d1171aa",
+      "rdagent/log/timer.py": "caa2b5caa5ea4a628417adf7979c4ff5fdda8a1fe016f2c42c2c7a2983a40513",
+      "rdagent/oai/backend/litellm.py": "10c7ccaf8829d0db028aefd33eeeb89dfcfc7cf62174e1d0bb4666b2cf55c65a",
+      "rdagent/scenarios/qlib/experiment/workspace.py": "4a32070c550f8e2ddae4b377b9826743e9c235fdbcd2cdddc230f6a0cf3dee12",
+      "rdagent/utils/env.py": "c0cb1b9c57eb5eae3df86a9b9d48fd90d8c9f64a621159f58fa7fcda202b1c9a"
+    }
+  }
+}

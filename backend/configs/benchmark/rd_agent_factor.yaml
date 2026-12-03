@@ -1,0 +1,64 @@
+profile: rd_agent_factor
+protocol_version: rd-agent-factor-v0.7.0-autoquant-1
+reference_release: v0.7.0
+reference_commit: 4ccd7fcdf65d1041fc356f277cc2610762724bc8
+dataset_market: csi300
+settings:
+  asset_type: stock
+  market: csi300
+  model: LightGBM
+  label_horizon_days: 1
+  train_start: '2008-01-01'
+  train_end: '2014-12-31'
+  valid_start: '2015-01-01'
+  valid_end: '2016-12-31'
+  test_start: '2017-01-01'
+  test_end: '2020-08-01'
+  instrument_limit: null
+  max_depth: 8
+  num_leaves: 210
+  learning_rate: 0.2
+  num_boost_round: 1000
+  early_stopping_rounds: 50
+worker:
+  seed: 42
+  rd_agent_template: true
+  native_label_boundaries: true
+  num_threads: 20
+  portfolio:
+    topk: 50
+    n_drop: 5
+    account: 100000000
+    benchmark: SH000300
+    deal_price: close
+    open_cost: 0.0005
+    close_cost: 0.0015
+    min_cost: 5
+    limit_threshold: 0.095
+    restrict_to_prediction_instruments: false
+factor_policy: cumulative
+acceptance:
+  metric: IC
+  minimum: 0
+  min_delta: 0
+alpha20:
+  RESI5: Resi($close, 5)/$close
+  WVMA5: Std(Abs($close/Ref($close, 1)-1)*$volume, 5)/(Mean(Abs($close/Ref($close, 1)-1)*$volume, 5)+1e-12)
+  RSQR5: Rsquare($close, 5)
+  KLEN: ($high-$low)/$open
+  RSQR10: Rsquare($close, 10)
+  CORR5: Corr($close, Log($volume+1), 5)
+  CORD5: Corr($close/Ref($close, 1), Log($volume/Ref($volume, 1)+1), 5)
+  CORR10: Corr($close, Log($volume+1), 10)
+  ROC60: Ref($close, 60)/$close
+  RESI10: Resi($close, 10)/$close
+  VSTD5: Std($volume, 5)/($volume+1e-12)
+  RSQR60: Rsquare($close, 60)
+  CORR60: Corr($close, Log($volume+1), 60)
+  WVMA60: Std(Abs($close/Ref($close, 1)-1)*$volume, 60)/(Mean(Abs($close/Ref($close, 1)-1)*$volume, 60)+1e-12)
+  STD5: Std($close, 5)/$close
+  RSQR20: Rsquare($close, 20)
+  CORD60: Corr($close/Ref($close, 1), Log($volume/Ref($volume, 1)+1), 60)
+  CORD10: Corr($close/Ref($close, 1), Log($volume/Ref($volume, 1)+1), 10)
+  CORR20: Corr($close, Log($volume+1), 20)
+  KLOW: (Less($open, $close)-$low)/$open

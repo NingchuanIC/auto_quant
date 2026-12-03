@@ -1,0 +1,13 @@
+{
+  "version": "hypothesis-to-alpha-v1",
+  "task_files": {
+    "tasks.jsonl": "e57141ba56d6d9afc352760d3c8e7d2e45a0c2ba30b001cc284e6293b6c1f5e4",
+    "development_tasks.jsonl": "d3f37792409810b9964d1c6257ad760e478872fb79bff5e0f8b886d8d1c5dce3",
+    "evaluation_tasks.jsonl": "d75595ff7ca8f0b6040700bb3a9a28c83cb519369a82d13a4355eff04187ddfc"
+  },
+  "pilot_budget_hours": {
+    "explicit_factor": 0.75,
+    "open_hypothesis": 1.0,
+    "invalid": 0.75
+  }
+}

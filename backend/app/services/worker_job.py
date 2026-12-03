@@ -1,4 +1,5 @@
 """Keep trial workers in a Windows job that kills them when the server exits."""
+import asyncio
 import ctypes
 import os
 from ctypes import wintypes
@@ -17,7 +18,7 @@ class EXTENDED_LIMIT(ctypes.Structure):
 
 
 class WorkerJob:
-    def __init__(self):
+    def __init__(self, *, max_processes=None):
         if os.name != 'nt': raise RuntimeError('试用版进程保护目前只支持 Windows')
         self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         self.kernel.CreateJobObjectW.restype = wintypes.HANDLE
@@ -31,8 +32,16 @@ class WorkerJob:
         if not self.handle: raise ctypes.WinError(ctypes.get_last_error())
         info = EXTENDED_LIMIT()
         info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if max_processes is not None:
+            if max_processes < 1:
+                self.close()
+                raise ValueError('The process limit must be positive')
+            info.BasicLimitInformation.LimitFlags |= 0x8  # JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+            info.BasicLimitInformation.ActiveProcessLimit = max_processes
         if not self.kernel.SetInformationJobObject(self.handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
-            raise ctypes.WinError(ctypes.get_last_error())
+            error = ctypes.WinError(ctypes.get_last_error())
+            self.close()
+            raise error
 
     def assign(self, pid):
         handle = self.kernel.OpenProcess(0x0100 | 0x0001, False, pid)
@@ -43,8 +52,14 @@ class WorkerJob:
         finally:
             self.kernel.CloseHandle(handle)
 
+    def close(self):
+        if self.handle:
+            self.kernel.CloseHandle(self.handle)
+            self.handle = None
 
-job = WorkerJob() if os.environ.get('QUANT_TRIAL_MODE') == '1' else None
+
+job = WorkerJob() if (os.environ.get('QUANT_TRIAL_MODE') == '1' or
+                      (os.name == 'nt' and os.environ.get('AUTOQUANT_HEADLESS') == '1')) else None
 
 
 async def protect(process):
@@ -56,3 +71,30 @@ async def protect(process):
             except ProcessLookupError: pass
             await process.wait()
             raise RuntimeError('无法启用子进程退出保护，已拒绝执行') from None
+
+
+async def launch_worker(*args, **kwargs):
+    if os.environ.get('AUTOQUANT_HEADLESS') == '1' and 'env' not in kwargs:
+        kwargs['env'] = {name: value for name, value in os.environ.items() if name != 'DEEPSEEK_API_KEY'}
+
+    async def start():
+        process = await asyncio.create_subprocess_exec(*args, **kwargs)
+        await protect(process)
+        return process
+
+    spawning = asyncio.create_task(start())
+    try:
+        return await asyncio.shield(spawning)
+    except asyncio.CancelledError:
+        # Cancellation may arrive before the caller can add the process to its registry.
+        try:
+            process = await spawning
+        except Exception:
+            process = None
+        if process and process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            await process.communicate()
+        raise

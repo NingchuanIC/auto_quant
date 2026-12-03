@@ -24,7 +24,7 @@ from app.modules.hypothesis.contracts import HypothesisOutput
 from app.modules.preparation.contracts import PreparationInput, PreparationOutput, PreparationSettings
 from app.modules.preparation.settings import default_preparation_settings
 from app.services.factor_library import FIELD
-from app.services.worker_job import protect
+from app.services.worker_job import launch_worker
 
 from .contracts import (
     AnalyzeInput, BranchEnd, BranchRecord, EmptyInput, FactorCheck, FactorInput, FitDiagnostics,
@@ -58,7 +58,10 @@ def dataset(market, pool=None, fields=()):
     if pool and ((market == 'future') != (pool == 'main_dev')):
         raise ResearchError('INCOMPATIBLE_DATASET', '标的池与研究市场不一致')
     calendar = root / 'qlib_cn' / 'calendars' / 'day.txt'
-    paths = [calendar, root / 'features' / 'catalog.json']
+    native_root = root / 'qlib_cn' / 'features'
+    native = (native_root / 'sh000300' / 'close.day.bin').is_file()
+    feature_root = native_root if native else root / 'features'
+    paths = [calendar, feature_root / 'catalog.json']
     if pool:
         paths.append(root / 'qlib_cn' / 'instruments' / f'{pool}.txt')
     try:
@@ -67,13 +70,15 @@ def dataset(market, pool=None, fields=()):
             digest.update(path.read_bytes())
         dates = [date.fromisoformat(line.strip()) for line in calendar.read_text().splitlines() if line.strip()]
         for name in sorted(set(fields)):
-            folder = root / 'features' / f'{name.lstrip("$")}.day'
-            entries = sorted(folder.glob('*.bin'))
+            field = name.lstrip('$')
+            entries = sorted(feature_root.glob(f'*/{field}.day.bin') if native
+                             else (feature_root / f'{field}.day').glob('*.bin'))
             if not entries:
                 raise ResearchError('UNSUPPORTED_FIELD', f'本地缺少 {name} 的行情文件')
             for path in entries:
                 stat = path.stat()
-                digest.update(f'{name}/{path.name}:{stat.st_size}:{stat.st_mtime_ns}\n'.encode())
+                key = path.relative_to(feature_root).as_posix() if native else path.name
+                digest.update(f'{name}/{key}:{stat.st_size}:{stat.st_mtime_ns}\n'.encode())
         if not dates:
             raise ValueError('empty calendar')
     except (OSError, ValueError) as exc:
@@ -92,7 +97,7 @@ def inspect_dataset(market):
         except ResearchError:
             continue
         available.append(metadata)
-    defaults = default_preparation_settings(market, pools[0])
+    defaults = default_preparation_settings(market)
     return {'pools': available, 'fields': list_available_features(market), 'frequency': 'day',
             'label': LABEL_EXPRESSION,
             'label_options': [{'label_horizon_days': value, 'expression': label_expression(value), 'description': label_description(value)}
@@ -236,13 +241,12 @@ async def run_worker(operation, action, payload):
         'experiment_check': '正在计算冻结预测的配对检验',
     }
     action.events.emit(action.context.run_id, 'ANALYSIS_PROGRESS', descriptions[operation])
-    process = await asyncio.create_subprocess_exec(
+    process = await launch_worker(
         sys.executable, '-X', 'utf8', '-u', '-m', 'app.research_v2.analysis_worker',
         cwd=Path(__file__).resolve().parents[2], stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
     )
     try:
-        await protect(process)
         stdout, _ = await process.communicate((json.dumps(
             {'operation': operation, 'market': action.session['market'], **payload}, ensure_ascii=False,
         ) + '\n').encode('utf-8'))

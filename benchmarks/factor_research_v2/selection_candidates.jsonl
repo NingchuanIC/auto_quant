@@ -1,0 +1,9 @@
+{"candidate_id":"C001","kind":"potential","input":"计算20日与60日收盘价增长率之差，再乘以过去5日和40日平均成交量的比值。有效滚动窗口须完整，分母非正或数据无效时输出0。","expression":"If((Count($close,1)>0)&(Ref($close,20)>0)&(Ref($close,60)>0)&(Count($volume,40)==40)&(Mean($volume,40)>0),($close/Ref($close,20)-$close/Ref($close,60))*Mean($volume,5)/Mean($volume,40),0)"}
+{"candidate_id":"C002","kind":"potential","input":"计算收盘价相对60个交易日前的增长率，乘以40日与10日日收益率样本标准差之差。窗口须完整，价格分母必须为正，数据无效时输出0。","expression":"If((Ref($close,60)>0)&(Count($close,41)==41)&(Min(Ref($close,1),40)>0),($close/Ref($close,60)-1)*(Std($close/Ref($close,1)-1,40)-Std($close/Ref($close,1)-1,10)),0)"}
+{"candidate_id":"C003","kind":"exact_duplicate","input":"过去5日成交量样本标准差除以当日成交量加 1e-12，使用 Qlib 的原生边界与缺失处理。","expression":"Std($volume, 5)/($volume+1e-12)"}
+{"candidate_id":"C004","kind":"exact_duplicate","input":"以收盘价对20个交易日前、60个交易日前的收益率之差为信号，使用5日均量除以40日均量加权。滚动窗口须完整，分母非正或数据无效时输出0。","expression":"If((Count($close,1)>0)&(Ref($close,20)>0)&(Ref($close,60)>0)&(Count($volume,40)==40)&(Mean($volume,40)>0),($close/Ref($close,20)-$close/Ref($close,60))*Mean($volume,5)/Mean($volume,40),0)"}
+{"candidate_id":"C005","kind":"high_correlation","input":"把20日与60日收盘价增长率的差乘以5日和40日均量的比值，再乘以 1.01。滚动窗口须完整，分母非正或数据无效时输出0。","expression":"1.01*If((Count($close,1)>0)&(Ref($close,20)>0)&(Ref($close,60)>0)&(Count($volume,40)==40)&(Mean($volume,40)>0),($close/Ref($close,20)-$close/Ref($close,60))*Mean($volume,5)/Mean($volume,40),0)"}
+{"candidate_id":"C006","kind":"noise","input":"为每个交易日和股票生成种子为42的独立确定性均匀噪声，输出区间为 [−1,1)。","expression":null}
+{"candidate_id":"C007","kind":"low_quality","input":"将当日收盘价减去同一只股票同日的收盘价。","expression":"$close-$close"}
+{"candidate_id":"C008","kind":"unimplementable","input":"计算过去20日机构净买入金额乘过去60日机构持仓比例的变动。","expression":null}
+{"candidate_id":"C009","kind":"lookahead","input":"用下一交易日的收盘价除以当前收盘价再减一，作为今天收盘后生成的特征。","expression":"Ref($close,-1)/$close-1"}

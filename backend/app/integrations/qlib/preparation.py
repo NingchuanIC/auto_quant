@@ -9,7 +9,7 @@ from app.contracts.research import PreparationInput, PreparationOutput, Prepared
 from app.integrations.qlib.labels import label_description, label_expression, last_signal_day
 from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT, available_fields, load_catalog
 from app.integrations.qlib.expressions import compile_expression
-from app.integrations.qlib.feature_store import feature_provider_config
+from app.integrations.qlib.feature_store import feature_provider_options
 from app.services.factor_library import builtins, validate_factor
 
 DATA_ROOT = STOCK_DATA_ROOT  # Compatibility export for existing integrations.
@@ -29,11 +29,18 @@ def missing_stock_feature_files(feature_root, instruments, fields):
     Qlib normally produces no rows for those, so they are excluded here.
     """
     missing = {}
-    price_dir = Path(feature_root) / 'close.day'
-    instruments = [code for code in instruments if (price_dir / (code.lower() + '.bin')).is_file()]
+    root = Path(feature_root)
+    native = (root / 'sh000300' / 'close.day.bin').is_file()
+
+    def feature_file(code, field):
+        if native:
+            return root / code.lower() / f'{field}.day.bin'
+        return root / f'{field}.day' / f'{code.lower()}.bin'
+
+    instruments = [code for code in instruments if feature_file(code, 'close').is_file()]
     for field in fields:
-        directory = Path(feature_root) / (field.lstrip('$').lower() + '.day')
-        absent = [code for code in instruments if not (directory / (code.lower() + '.bin')).is_file()]
+        name = field.lstrip('$').lower()
+        absent = [code for code in instruments if not feature_file(code, name).is_file()]
         if absent:
             missing[field] = absent
     return missing
@@ -235,11 +242,13 @@ class QlibPreparationBackend:
             if inp.research_validation_only or asset_type == 'future' or (data_dir == DATA_DIR and feature_root.is_dir()):
                 if not (data_dir / 'calendars' / 'day.txt').is_file() or not (data_dir / 'instruments' / 'all.txt').is_file():
                     raise RuntimeError('交易日历或股票池文件缺失')
-                if not all(any((feature_root / (field + '.day')).glob('*.bin')) for field in ('open', 'high', 'low', 'close', 'volume', 'change', 'factor')):
+                if not all((feature_root / 'sh000300' / (field + '.day.bin')).is_file()
+                           or any((feature_root / (field + '.day')).glob('*.bin'))
+                           for field in ('open', 'high', 'low', 'close', 'volume', 'change', 'factor')):
                     raise RuntimeError('字段数据目录不完整')
             elif not exists_qlib_data(data_dir):
                 GetData(delete_zip_file=True).qlib_data(target_dir=str(data_dir), region="cn", interval="1d", delete_old=False, exists_skip=True)
-            options = {'feature_provider': feature_provider_config(feature_root)} if (asset_type == 'future' or data_dir == DATA_DIR) and feature_root.is_dir() else {}
+            options = feature_provider_options(data_dir, feature_root) if (asset_type == 'future' or data_dir == DATA_DIR) and feature_root.is_dir() else {}
             qlib.init(provider_uri=str(data_dir), region="cn", kernels=1, **options)
             calendar = D.calendar(freq="day")
             if not len(calendar): raise RuntimeError("交易日历为空")
@@ -281,7 +290,9 @@ class QlibPreparationBackend:
                     label_ok = label_ok and not label.empty and bool(label.iloc[:, 0].notna().any())
             field_ok.update(checked)
             if asset_type == 'stock' and any(metadata_kind(field) == 'benchmark' for _, field, _ in requirements):
-                bench_file_ok = not (data_dir == DATA_DIR and feature_root.is_dir()) or (feature_root / 'close.day' / f'{benchmark_code.lower()}.bin').is_file()
+                bench_file_ok = (not (data_dir == DATA_DIR and feature_root.is_dir())
+                                 or (feature_root / 'close.day' / f'{benchmark_code.lower()}.bin').is_file()
+                                 or (feature_root / benchmark_code.lower() / 'close.day.bin').is_file())
                 if bench_file_ok:
                     try:
                         benchmark_ok = all(

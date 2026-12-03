@@ -408,10 +408,19 @@ def build_agent(research, factors, api_key: str, allowed_run: str | None, user_m
         model = model_override
     else:
         from app.llm.deepseek_network import configure_deepseek_httpx_client
-        model = ChatAnthropic(model='deepseek-flash', anthropic_api_key=api_key,
-                              base_url='https://api.deepseek.com/anthropic',
-                              thinking={'type': 'enabled', 'budget_tokens': 10000},
-                              max_tokens=16000, timeout=120, max_retries=3)
+        from app.llm.settings import api_root, model_id, output_limit, temperature, thinking_mode
+
+        max_tokens = output_limit(16000)
+        mode = thinking_mode('enabled')
+        thinking = {'type': mode}
+        options = {}
+        if mode == 'enabled':
+            thinking['budget_tokens'] = min(10000, max_tokens - 1)
+        elif temperature() is not None:
+            options['temperature'] = temperature()
+        model = ChatAnthropic(model=model_id(), anthropic_api_key=api_key,
+                              base_url=f'{api_root()}/anthropic', thinking=thinking,
+                              max_tokens=max_tokens, timeout=120, max_retries=3, **options)
         async_client = getattr(getattr(model, '_async_client', None), '_client', None)
         if async_client is not None:
             configure_deepseek_httpx_client(async_client)

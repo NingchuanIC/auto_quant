@@ -4,6 +4,7 @@ import re
 import httpx
 from app.llm.deepseek_network import configure_deepseek_httpx_client
 from app.llm.gateway import LLMRequest, LLMResponse
+from app.llm.settings import api_root, output_limit, temperature, thinking_mode
 
 TRANSIENT_STATUSES = {408, 409, 429, 500, 502, 503, 504}
 TRANSIENT_FINISH_REASONS = {"insufficient_system_resource", "aborted"}
@@ -39,9 +40,15 @@ class DeepSeekProvider:
         body = {
             "model": request.model,
             "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": request.user_prompt}],
-            "response_format": {"type": "json_object"}, "thinking": {"type": "enabled"},
+            "response_format": {"type": "json_object"}, "thinking": {"type": thinking_mode("enabled")},
             "reasoning_effort": "high", "max_tokens": 60000, "stream": False,
         }
+        body["max_tokens"] = output_limit(body["max_tokens"])
+        if body["thinking"]["type"] == "disabled":
+            del body["reasoning_effort"]
+            configured_temperature = temperature()
+            if configured_temperature is not None:
+                body["temperature"] = configured_temperature
         try:
             async with httpx.AsyncClient(timeout=360, transport=self._transport, trust_env=True) as client:
                 if self._transport is None:
@@ -49,7 +56,7 @@ class DeepSeekProvider:
                 response: httpx.Response | None = None
                 for attempt in range(3):
                     try:
-                        response = await client.post("https://api.deepseek.com/chat/completions", headers={"Authorization": f"Bearer {self._api_key}"}, json=body)
+                        response = await client.post(f"{api_root()}/chat/completions", headers={"Authorization": f"Bearer {self._api_key}"}, json=body)
                     except (httpx.TimeoutException, httpx.HTTPError):
                         if attempt == 2:
                             raise
@@ -100,7 +107,14 @@ class DeepSeekProvider:
             if not content: raise DeepSeekError("DeepSeek 返回了空内容，请重试")
             parsed = _parse_json_object(content)
             usage = result.get("usage") or {}
-            return LLMResponse(request_id=request.request_id, response=parsed, model=result.get("model", request.model), input_tokens=usage.get("prompt_tokens", 0), output_tokens=usage.get("completion_tokens", 0), mock=False)
+            return LLMResponse(
+                request_id=request.request_id, response=parsed, model=result.get("model", request.model),
+                input_tokens=usage.get("prompt_tokens", 0), output_tokens=usage.get("completion_tokens", 0),
+                input_cache_hit_tokens=usage.get("prompt_cache_hit_tokens"),
+                input_cache_miss_tokens=usage.get("prompt_cache_miss_tokens"),
+                usage_reported=all(isinstance(usage.get(key), int) for key in ("prompt_tokens", "completion_tokens")),
+                mock=False,
+            )
         except DeepSeekError:
             raise
         except httpx.TimeoutException:

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task_id", "category", "input", "allowed_fields", "baseline", "expected_output", "evaluation_rubric"],
+  "properties": {
+    "task_id": {"type": "string", "pattern": "^[HD][0-9]{3}$"},
+    "category": {"enum": ["explicit_factor", "open_hypothesis", "invalid"]},
+    "input": {"type": "string", "minLength": 1, "maxLength": 3000},
+    "allowed_fields": {"const": ["open", "close", "high", "low", "volume", "factor"]},
+    "baseline": {"const": "rd_agent_alpha20"},
+    "expected_output": {"enum": ["reference_factor", "validated_factor_or_rejection", "evidence_based_rejection"]},
+    "evaluation_rubric": {"type": "object"}
+  }
+}

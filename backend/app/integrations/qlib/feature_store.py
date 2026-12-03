@@ -18,3 +18,9 @@ def feature_provider_config(feature_root):
     return {'class': 'LocalFeatureProvider', 'module_path': 'qlib.data.data', 'kwargs': {
         'backend': {'class': 'FieldFirstFeatureStorage', 'module_path': 'app.integrations.qlib.feature_store',
                     'kwargs': {'feature_root': str(feature_root)}}}}
+
+
+def feature_provider_options(provider, feature_root):
+    if (Path(provider) / 'features' / 'sh000300' / 'close.day.bin').is_file():
+        return {}
+    return {'feature_provider': feature_provider_config(feature_root)}

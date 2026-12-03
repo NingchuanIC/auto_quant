@@ -1,0 +1,6 @@
+profile: qlib_alpha360_lightgbm
+protocol_version: qlib-v0.9.7-lightgbm-alpha360
+qlib_version: '0.9.7'
+reference_commit: da920b7f954f48ab1bb64117c976710de198373e
+workflow: upstream/qlib-v0.9.7/workflow_config_lightgbm_Alpha360.yaml
+workflow_sha256: 84cf98f54703ae9bc5257e2a0c07ff6307712ec40266c83ee45cbc28149b6a08
