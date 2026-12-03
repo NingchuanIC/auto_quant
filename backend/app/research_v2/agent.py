@@ -16,6 +16,7 @@ from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededErr
 from langchain_anthropic import ChatAnthropic
 from langchain_anthropic.chat_models import AnthropicConnectionError
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.callbacks import AsyncCallbackHandler
 from langchain_core.tools import ToolException, tool
 from langgraph.errors import GraphRecursionError
 
@@ -102,7 +103,12 @@ class ActivityMiddleware(AgentMiddleware):
             skill = path.strip('/').split('/')[0]
             if skill in SKILLS:
                 activity['skill'] = skill
-        self.runtime.activity(self.session_id, self.turn_id, {**activity, 'status': 'started'})
+        headless = os.environ.get('AUTOQUANT_HEADLESS') == '1'
+        request_activity = {**activity, 'status': 'started'}
+        if headless:
+            from app.cli.artifacts import redact
+            request_activity['_trace'] = redact({'tool_call_id': request.tool_call['id'], 'arguments': args})
+        self.runtime.activity(self.session_id, self.turn_id, request_activity)
         try:
             response = await handler(request)
         except Exception:
@@ -119,6 +125,8 @@ class ActivityMiddleware(AgentMiddleware):
                     activity['error'] = result.get('error')
                 else:
                     activity['resolved'] = proposal_references(result)
+        if headless and isinstance(response, ToolMessage):
+            activity['_trace'] = redact({'tool_call_id': request.tool_call['id'], 'output': text_content(response.content)})
         self.runtime.activity(self.session_id, self.turn_id, {**activity, 'status': status})
         return response
 
@@ -143,6 +151,12 @@ def build_agent(runtime, session_id, turn, model):
             session = records.session()
             # Planning uses the evidence tools. Dashboard history includes test-window results.
             session.pop('iteration_summaries', None)
+            # Detailed contracts and evidence remain available by ID through their tools.
+            if os.environ.get('AUTOQUANT_HEADLESS') == '1':
+                summary['evidence'] = [{key: row[key] for key in ('id', 'artifact_id', 'quality') if key in row}
+                                       for row in summary['evidence']]
+                return {'session': session, 'summary': summary, 'capabilities': [
+                    row['id'] for row in runtime.registry.catalog(session['market'])]}
             return {'session': session, 'summary': summary, 'capabilities': runtime.registry.catalog(session['market'])}
 
     @tool
@@ -153,10 +167,13 @@ def build_agent(runtime, session_id, turn, model):
             return [{**node, 'outputs': ref['outputs']} for node, ref in zip(nodes, records.reference_catalog(nodes))]
 
     @tool
-    def get_artifact(artifact_id: str) -> dict:
+    def get_artifact(artifact_id: str, include_stage_input: bool = False) -> dict:
         """Read a committed artifact's metadata, compact result and producer. No matrices or raw data."""
         with scope() as records:
-            return public_artifact(records.get('artifact', records.reference_id('artifact', artifact_id, 'artifact_id')))
+            artifact = public_artifact(records.get('artifact', records.reference_id('artifact', artifact_id, 'artifact_id')))
+            if os.environ.get('AUTOQUANT_HEADLESS') == '1' and not include_stage_input:
+                artifact['metadata'] = {k: v for k, v in artifact.get('metadata', {}).items() if k != 'stage_input'}
+            return artifact
 
     @tool
     def get_evidence(evidence_id: str) -> dict:
@@ -184,14 +201,22 @@ def build_agent(runtime, session_id, turn, model):
             return records.get('proposal', records.reference_id('proposal', proposal_id, 'proposal_id'))
 
     @tool
-    def list_available_capabilities(capability_id: str | None = None) -> list:
-        """Discover registered capabilities, or request the concrete input/output schemas for one ID."""
+    def list_available_capabilities(capability_id: str | None = None, full_schema: bool = False) -> list:
+        """Discover capabilities and proposal inputs. Request full_schema for complete module and output contracts."""
         with scope() as records:
             market = records.session()['market']
         if capability_id:
             capability = runtime.registry.get(capability_id)
-            return [capability.describe()] if market in capability.compatible_markets else []
-        return runtime.registry.catalog(market)
+            if market not in capability.compatible_markets:
+                return []
+            if os.environ.get('AUTOQUANT_HEADLESS') == '1' and not full_schema:
+                return [{'id': capability_id, 'description': capability.description,
+                         'parameters': capability.input_schema.model_json_schema(), 'output': capability.artifact_type}]
+            return [capability.describe()]
+        catalog = runtime.registry.catalog(market)
+        if os.environ.get('AUTOQUANT_HEADLESS') == '1' and not full_schema:
+            return [{k: row[k] for k in ('id', 'description', 'output')} for row in catalog]
+        return catalog
 
     @tool
     def inspect_local_dataset() -> dict:
@@ -214,9 +239,11 @@ def build_agent(runtime, session_id, turn, model):
             return {'fields': check_expression(factor, records.session()['market']), 'syntax_valid': True}
 
     @tool
-    def validate_action_inputs(action: ProposalDraft) -> dict:
+    def validate_action_inputs(action: ProposalDraft, include_stage_input: bool = False) -> dict:
         """Check parameters, input artifact IDs, dependencies and local dataset contract without submitting a proposal."""
         preview = runtime.preview(session_id, action)
+        if os.environ.get('AUTOQUANT_HEADLESS') == '1' and not include_stage_input:
+            preview = {**preview, 'preflight': {k: v for k, v in preview['preflight'].items() if k != 'stage_input'}}
         return {**proposal_references(preview), **{key: preview[key] for key in
                 ('parameters', 'input_versions', 'expected_outputs', 'preflight')}}
 
@@ -256,6 +283,16 @@ def build_agent(runtime, session_id, turn, model):
              get_execution_result, get_action_status, list_available_capabilities, inspect_local_dataset,
              inspect_baseline_factors, validate_factor_expression, validate_action_inputs,
              update_research_plan, propose_research_action, conclude_research]
+    if hasattr(runtime, 'benchmark_history'):
+        @tool
+        def get_benchmark_history(offset: int = 0) -> dict:
+            """Read up to five earlier research tasks from this benchmark run."""
+            if offset < 0:
+                raise ToolException('历史偏移必须非负')
+            history = runtime.benchmark_history
+            return {'total': len(history), 'tasks': history[offset:offset + 5]}
+
+        tools.append(get_benchmark_history)
 
     def safe_tool_error(exc):
         if isinstance(exc, ResearchError):
@@ -314,13 +351,44 @@ def build_agent(runtime, session_id, turn, model):
     return graph, lambda answer: AgentReply(answer, draft, plan, conclusion)
 
 
-def research_model(key):
+class ModelUsage(AsyncCallbackHandler):
+    """Record request metadata only, including calls outside the tool graph."""
+    def __init__(self, runtime, session_id, turn_id):
+        self.runtime, self.session_id, self.turn_id = runtime, session_id, turn_id
+
+    async def on_chat_model_start(self, serialized, messages, *, run_id, **kwargs):
+        from app.cli.artifacts import redact
+        public = [[{'role': message.type, 'content': text_content(message.content)} for message in batch]
+                  for batch in messages]
+        self.runtime.activity(self.session_id, self.turn_id, {
+            'name': 'llm_request_started', 'request_id': str(run_id), '_trace': redact({'messages': public})})
+
+    async def on_llm_end(self, response, *, run_id, **kwargs):
+        from app.cli.artifacts import redact
+        messages = [item.message for group in response.generations for item in group
+                    if isinstance(getattr(item, 'message', None), AIMessage)]
+        usage = next((message.usage_metadata for message in messages), None)
+        provider_model = next((item for message in messages
+                               if (item := message.response_metadata.get('model_name')
+                                   or message.response_metadata.get('model'))), None)
+        public = [{'content': text_content(message.content), 'tool_calls': message.tool_calls} for message in messages]
+        self.runtime.activity(self.session_id, self.turn_id, {
+            'name': 'llm_request_completed', 'request_id': str(run_id), 'usage': usage,
+            'provider_model': provider_model,
+            '_trace': redact({'responses': public})})
+
+
+def research_model(key, *, callbacks=None):
     if not key:
         raise ResearchError('MISSING_MODEL_KEY', '请配置 DeepSeek API Key 后发送消息继续。', retryable=True)
+    from app.llm.settings import api_root, model_id, output_limit, temperature
+
+    configured_temperature = temperature()
+    options = {} if configured_temperature is None else {'temperature': configured_temperature}
     model = ChatAnthropic(
-        model=os.environ.get('QUANT_RESEARCH_MODEL', 'deepseek-flash'), anthropic_api_key=key,
-        base_url='https://api.deepseek.com/anthropic', thinking={'type': 'disabled'},
-        max_tokens=8192, timeout=120, max_retries=3,
+        model=model_id(), anthropic_api_key=key,
+        base_url=f'{api_root()}/anthropic', thinking={'type': 'disabled'},
+        max_tokens=output_limit(8192), timeout=120, max_retries=3, callbacks=callbacks, **options,
     )
     async_client = getattr(getattr(model, '_async_client', None), '_client', None)
     if async_client is not None:
@@ -329,12 +397,13 @@ def research_model(key):
 
 
 async def run_agent(runtime, session_id, turn, key, model_override=None):
-    model = model_override or research_model(key)
+    callbacks = [ModelUsage(runtime, session_id, turn['id'])] if os.environ.get('AUTOQUANT_HEADLESS') == '1' else None
+    model = model_override or (research_model(key, callbacks=callbacks) if callbacks else research_model(key))
     with runtime.store.transaction(session_id, write=False) as records:
         session = records.session()
         history = records.recent('message', 17)
     naming = None
-    if not session['title'] and session['brief'] and turn['source'] == 'user':
+    if not callbacks and not session['title'] and session['brief'] and turn['source'] == 'user':
         naming = asyncio.create_task(name_session(runtime, session_id, turn['id'], session['brief'], model))
     try:
         reply = await plan_research(runtime, session_id, turn, model, history, session.get('research_preferences'))

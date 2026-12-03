@@ -68,6 +68,6 @@ def has_both_groups(groups):
 
 
 def settings_from_hypothesis(artifact, hypothesis, market):
-    defaults = default_preparation_settings(market, 'main_dev' if market == 'future' else 'test250')
+    defaults = default_preparation_settings(market)
     prior = artifact['metadata']['stage_input'].get('context', {}).get('previous_settings')
     return merge_experiment_settings(prior or defaults.model_dump(mode='json'), hypothesis.experiment_settings)

@@ -8,6 +8,7 @@ from app.contracts.base import Contract, ExecutionContext
 from app.modules.hypothesis.contracts import HypothesisInput, HypothesisOutput, DataRequirement, FormulaDescription
 from app.integrations.qlib.contracts import FactorSpecification
 from app.llm.gateway import LLMGateway, LLMRequest
+from app.llm.settings import model_id
 from app.llm.providers.deepseek import DeepSeekError
 from app.modules.hypothesis import HypothesisModule
 from app.integrations.qlib.feature_catalog import feature_guidance, available_fields
@@ -136,7 +137,7 @@ class LLMHypothesis(HypothesisModule):
         system += "\ncontext.user_input 是用户原话；proposed_interpretation 是提案的解读。解读里的公式与原话冲突时，按用户原话重新推导，最新的明确澄清优先。"
         system += "\n若用户只给出方向，请在已支持的数据与操作中选择合理、可证伪的一种定义，把自主选择的窗口、口径及其原因记入 assumptions。保留全部显式约束。缺少必要数据或没有忠实的可检验定义时才返回 blocked。"
         system += "\n允许的 Qlib 算子：" + ", ".join(sorted(SUPPORTED_OPERATORS)) + "。"
-        request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name="hypothesis", model="deepseek-flash", system_prompt=system, user_prompt=json.dumps(hypothesis_input, ensure_ascii=False), temperature=0.2)
+        request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name="hypothesis", model=model_id(), system_prompt=system, user_prompt=json.dumps(hypothesis_input, ensure_ascii=False), temperature=0.2)
         require_executable = True
         if require_executable:
             request.system_prompt += ("\n每轮因子必须提供完整、受支持的 QLIB_EXPRESSION，"

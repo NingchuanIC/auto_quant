@@ -7,6 +7,7 @@ from pydantic import Field, ValidationError
 
 from app.contracts.base import Contract
 from app.llm.gateway import LLMRequest
+from app.llm.settings import model_id
 
 from .contracts import ResearchError, ShortText
 
@@ -67,7 +68,7 @@ async def generate_report(gateway, inp: ReportInput, context) -> ReportOutput:
                + '\nmetric 请逐字选用以下键：' + ', '.join(valid_metrics))
     for _ in range(2):
         request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name='report',
-                             model='deepseek-flash', system_prompt=system,
+                             model=model_id(), system_prompt=system,
                              user_prompt=json.dumps(inp.model_dump(mode='json'), ensure_ascii=False), temperature=0.2)
         response = await gateway.generate(request)
         try:

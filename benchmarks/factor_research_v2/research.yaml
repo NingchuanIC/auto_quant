@@ -1,0 +1,9 @@
+profile: rd_agent_factor
+protocol: rd_agent_reproduction
+dataset_root: ../../.runtime/rd-agent-final-alignment/research-stock
+dataset_version: chenditc-2026-12-01-research-2020-08-04
+dataset_sha256: daa82732be10ef51ab0d970bc0b802a535e7888323637f9df424be1edec5c3bc
+allowed_fields: [open, close, high, low, volume, factor]
+budget_hours: 6
+seed: 42
+max_iterations: 100

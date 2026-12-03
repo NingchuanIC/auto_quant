@@ -5,7 +5,9 @@ from app.core.config import STOCK_DATA_ROOT
 
 
 def default_preparation_settings(asset_type: str = 'stock', market: str | None = None) -> PreparationSettings:
-    pool = market or ('main_dev' if asset_type == 'future' else 'test250')
+    native = (STOCK_DATA_ROOT / 'qlib_cn/dataset_manifest.json').is_file()
+    stock_default = 'csi300' if native else 'test250'
+    pool = market or ('main_dev' if asset_type == 'future' else stock_default)
     if asset_type == 'future':
         return PreparationSettings(asset_type='future', market=pool)
 

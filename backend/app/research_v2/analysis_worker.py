@@ -5,7 +5,7 @@ import os
 import sys
 
 from app.core.config import FUTURE_DATA_ROOT, MLRUNS_ROOT, STOCK_DATA_ROOT
-from app.integrations.qlib.feature_store import feature_provider_config
+from app.integrations.qlib.feature_store import feature_provider_options
 from app.research_v2.contracts import ResearchError
 
 
@@ -16,9 +16,9 @@ def init_qlib(market):
     os.environ.setdefault('MLFLOW_ALLOW_FILE_STORE', 'true')
     qlib.init(
         provider_uri=str(root / 'qlib_cn'), region='cn', kernels=1,
-        feature_provider=feature_provider_config(root / 'features'),
         exp_manager={'class': 'MLflowExpManager', 'module_path': 'qlib.workflow.expm',
                      'kwargs': {'uri': MLRUNS_ROOT.as_uri(), 'default_exp_name': 'research'}},
+        **feature_provider_options(root / 'qlib_cn', root / 'features'),
     )
     return qlib.__version__
 

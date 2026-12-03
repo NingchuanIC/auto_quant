@@ -81,6 +81,10 @@ class WorkerEvents:
             execution = records.get('execution', self.execution_id)
             if execution['status'] != 'running':
                 return
+            if '_trace' in payload:
+                trace = payload.pop('_trace')
+                records.put('trace', {'id': identifier(), 'execution_id': self.execution_id, 'created_at': now(),
+                                      'type': event_type, 'request_id': payload.get('request_id'), 'content': trace})
             if event_type.endswith('PROGRESS'):
                 execution['progress'] = payload
                 records.put('execution', execution, update=True)
@@ -1012,4 +1016,10 @@ class ResearchRuntime:
     def activity(self, session_id, turn_id, payload):
         with self.store.transaction(session_id) as records:
             if records.session()['active_turn'] == turn_id:
+                if '_trace' in payload:
+                    payload = dict(payload)
+                    trace = payload.pop('_trace')
+                    records.put('trace', {'id': identifier(), 'turn_id': turn_id, 'created_at': now(),
+                                          'type': payload['name'], 'request_id': payload.get('request_id'),
+                                          'content': trace})
                 records.event('agent.activity', {'turn_id': turn_id, **payload})

@@ -8,6 +8,7 @@ from app.contracts.base import Contract, ExecutionContext
 from app.modules.reflection.contracts import RegisteredReflectionInput, ReflectionInput, ReflectionMode, ReflectionOutput
 from app.modules.reflection import ReflectionModule
 from app.llm.gateway import LLMGateway, LLMRequest
+from app.llm.settings import model_id
 from app.llm.providers.deepseek import DeepSeekError
 from app.integrations.qlib.feature_catalog import available_fields
 from app.integrations.qlib.expressions import validate_expression, SUPPORTED_OPERATORS
@@ -176,7 +177,7 @@ class LLMReflection(ReflectionModule):
         async def ask(system, payload, schema):
             for attempt in range(3):
                 request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name='reflection',
-                                     model='deepseek-flash', system_prompt=system,
+                                     model=model_id(), system_prompt=system,
                                      user_prompt=json.dumps(payload, ensure_ascii=False), temperature=0.2)
                 response = await self.gateway.generate(request)
                 try:

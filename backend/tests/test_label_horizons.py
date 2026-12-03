@@ -116,10 +116,7 @@ def test_evaluation_reuses_trained_horizon_and_exports_matching_provenance(monke
 
     async def spawn(*args, **kwargs): return Process()
 
-    async def protect(_): pass
-
-    monkeypatch.setattr(evaluation.asyncio, 'create_subprocess_exec', spawn)
-    monkeypatch.setattr(evaluation, 'protect', protect)
+    monkeypatch.setattr(evaluation, 'launch_worker', spawn)
     evaluator = QlibEvaluationBackend(None)
     result = asyncio.run(evaluator.execute(inp, ctx))
     assert result.metadata['label_horizon_days'] == horizon

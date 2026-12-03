@@ -64,6 +64,11 @@ def future_simulation(payload, tracking, charts):
 
 def main():
     payload=json.loads(sys.stdin.readline())
+    if 'official_workflow' in payload:
+        from app.integrations.qlib.official_workflow import evaluate
+
+        emit('result', **evaluate(payload['official_workflow'], payload['trained']))
+        return
     run_id = str(UUID(payload['run_id']))
     iteration_id = payload['iteration_id']
     if not iteration_id.startswith('iteration-') or not iteration_id[10:].isdigit(): raise ValueError('Invalid iteration ID')
@@ -75,18 +80,24 @@ def main():
     from app.integrations.qlib.preparation import DATA_DIR
     from app.core.config import FUTURE_DATA_ROOT, MLRUNS_ROOT, CHARTS_ROOT
     from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT
-    from app.integrations.qlib.feature_store import feature_provider_config
+    from app.integrations.qlib.feature_store import feature_provider_options
     tracking = MLRUNS_ROOT
     charts = CHARTS_ROOT / run_id
     charts.mkdir(parents=True, exist_ok=True)
     settings=payload['settings']
     is_future = settings.get('asset_type', 'stock') == 'future'
     data_dir = FUTURE_DATA_ROOT / 'qlib_cn' if is_future else DATA_DIR
-    qlib.init(provider_uri=str(data_dir), region='cn', kernels=1, feature_provider=feature_provider_config(FUTURE_FEATURE_ROOT if is_future else FEATURE_ROOT), exp_manager={'class':'MLflowExpManager','module_path':'qlib.workflow.expm','kwargs':{'uri':tracking.as_uri(),'default_exp_name':'research'}})
+    from app.integrations.qlib.run_protocol import current_protocol
+    protocol = current_protocol()
+    qlib.init(provider_uri=str(data_dir), region='cn', kernels=protocol.data_workers if protocol else 1,
+              exp_manager={'class':'MLflowExpManager','module_path':'qlib.workflow.expm','kwargs':{'uri':tracking.as_uri(),'default_exp_name':'research'}},
+              **feature_provider_options(data_dir, FUTURE_FEATURE_ROOT if is_future else FEATURE_ROOT))
     if is_future:
         future_simulation(payload, tracking, charts)
         return
     if payload.get('isolate_recorder'):
+        from app.integrations.qlib.recorder_store import ensure_experiment
+        ensure_experiment(tracking, f'analysis-{run_id}')
         isolated = []
         for group in payload['groups']:
             source = R.get_recorder(experiment_id=group['experiment_id'], recorder_id=group['recorder_id'])
@@ -104,6 +115,17 @@ def main():
         backtest_end = str(cal[-2].date())
     benchmark='SH000905' if settings['market']=='csi500' else 'SH000300'
     config={'strategy':{'class':'TopkDropoutStrategy','module_path':'qlib.contrib.strategy.signal_strategy','kwargs':{'signal':'<PRED>','topk':50,'n_drop':5}},'executor':{'class':'SimulatorExecutor','module_path':'qlib.backtest.executor','kwargs':{'time_per_step':'day','generate_portfolio_metrics':True}},'backtest':{'start_time':settings['test_start'],'end_time':backtest_end,'account':100000000,'benchmark':benchmark,'exchange_kwargs':{'freq':'day','limit_threshold':0.095,'deal_price':'close','open_cost':0.0005,'close_cost':0.0015,'min_cost':5}}}
+    restrict_instruments = True
+    if 'portfolio' in payload:
+        from app.integrations.qlib.run_protocol import PortfolioSettings
+
+        portfolio = PortfolioSettings.model_validate(payload['portfolio'])
+        benchmark = portfolio.benchmark or benchmark
+        config['strategy']['kwargs'].update(topk=portfolio.topk, n_drop=portfolio.n_drop)
+        config['backtest'].update(account=portfolio.account, benchmark=benchmark)
+        config['backtest']['exchange_kwargs'].update(portfolio.model_dump(
+            include={'limit_threshold', 'deal_price', 'open_cost', 'close_cost', 'min_cost'}))
+        restrict_instruments = portfolio.restrict_to_prediction_instruments
     groups=[]; series={}; common_codes=None; common_index=None
     for group in payload['groups']:
         group_name=group['group']
@@ -120,7 +142,8 @@ def main():
             if common_codes is None: common_codes=codes
             elif codes != common_codes: raise ValueError('实验组与对照组的预测标的范围不一致，无法公平比较')
             group_config=copy.deepcopy(config)
-            group_config['backtest']['exchange_kwargs']['codes']=codes
+            if restrict_instruments:
+                group_config['backtest']['exchange_kwargs']['codes']=codes
             SigAnaRecord(recorder).generate()
             PortAnaRecord(recorder, group_config, risk_analysis_freq='day').generate()
             report=recorder.load_object('portfolio_analysis/report_normal_1day.pkl')
@@ -144,6 +167,8 @@ def main():
             if not any(row['cumulative_return'] is not None for row in records): raise ValueError(f'{group_name} 回测收益不可用')
             series[group_name]=records
             groups.append({'group':group_name,'metrics':metrics,'recorder_id':group['recorder_id'],'experiment_id':group['experiment_id'],'artifacts':['sig_analysis/ic.pkl','sig_analysis/ric.pkl','portfolio_analysis/report_normal_1day.pkl','portfolio_analysis/port_analysis_1day.pkl']})
+            if 'portfolio' in payload:
+                groups[-1]['evaluation_window'] = [str(report.index.min().date()), str(report.index.max().date())]
             emit('progress',group=group_name,message='回测完成')
     path=charts / f'{iteration_id}.json'
     path.write_text(json.dumps(series,ensure_ascii=False,allow_nan=False),encoding='utf-8')
