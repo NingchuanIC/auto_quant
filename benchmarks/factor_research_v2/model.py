@@ -10,6 +10,8 @@ EFFORTS = {
     'deepseek': ('none', 'low', 'high', 'max'),
     'openai': ('none', 'low', 'medium', 'high', 'xhigh'),
 }
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
+OPENAI_MAX_OUTPUT_TOKENS = 128_000
 
 
 @dataclass(frozen=True)
@@ -17,6 +19,7 @@ class BenchmarkModel:
     provider: str = 'deepseek'
     model: str = 'deepseek-flash'
     reasoning_effort: str = 'none'
+    max_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
 
     def __post_init__(self):
         if self.provider not in MODELS:
@@ -27,6 +30,10 @@ class BenchmarkModel:
             raise ValueError(f'{self.provider} reasoning effort must be one of: {", ".join(EFFORTS[self.provider])}.')
         if self.model == 'gpt-6.2-sol' and self.reasoning_effort == 'none':
             raise ValueError('gpt-6.2-sol does not support reasoning effort none.')
+        if not 1 <= self.max_tokens <= OPENAI_MAX_OUTPUT_TOKENS:
+            raise ValueError(f'Maximum output tokens must be between 1 and {OPENAI_MAX_OUTPUT_TOKENS}.')
+        if self.provider == 'deepseek' and self.max_tokens != DEFAULT_MAX_OUTPUT_TOKENS:
+            raise ValueError('The output-token limit override is available for OpenAI batches only.')
 
     @property
     def base_url(self):
@@ -35,10 +42,6 @@ class BenchmarkModel:
     @property
     def key_env(self):
         return f'{self.provider.upper()}_API_KEY'
-
-    @property
-    def max_tokens(self):
-        return 8192
 
     @property
     def temperature(self):

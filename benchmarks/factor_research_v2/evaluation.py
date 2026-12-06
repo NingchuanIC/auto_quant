@@ -84,8 +84,21 @@ def reference_bundles(root, tasks, window, *, holdout, split):
     return bundles
 
 
-def freeze_seed(run, output, method, seed):
-    """Keep the first factor in the first completed evaluation, before later selection."""
+def formal_seed_candidate(batches, task_id):
+    # A completed experiment can contain unrelated or derived proposals. Only explicit
+    # original labels establish submission identity for the formal benchmark.
+    labels = {'originalseed', 'originalseedfactor', 'seedfactororiginal',
+              'seedfactor', 'seed', '原始因子', '原始种子因子', '种子因子', task_id.lower()}
+    for batch in batches:
+        candidates = [factor for factor in batch['factors']
+                      if re.sub(r'[^\w]|_', '', factor['name'].casefold()) in labels]
+        if candidates:
+            return (batch, candidates[0]) if len(candidates) == 1 else (None, None)
+    return None, None
+
+
+def freeze_seed(run, output, method, seed, task_id=None):
+    """Freeze a submitted Seed from completed research, independently of selection."""
     output.mkdir()
     if method == 'rd_agent':
         batches, cutoff, _ = rd_explicit_batches(run, output)
@@ -95,8 +108,17 @@ def freeze_seed(run, output, method, seed):
     if not eligible:
         write(output / 'submission.json', {'status': 'NO_COMPLETED_EVALUATED_CANDIDATE'})
         return
-    batch = min(eligible, key=lambda entry: (entry['finished_at'], entry['experiment_id']))
-    factor = dict(batch['factors'][0])
+    eligible.sort(key=lambda entry: (entry['finished_at'], entry['experiment_id']))
+    if task_id:
+        batch, factor = formal_seed_candidate(eligible, task_id)
+        if batch is None:
+            write(output / 'submission.json', {'status': 'UNVERIFIABLE_ORIGINAL_SEED'})
+            return
+        selection = 'explicit_seed_label_in_completed_evaluation'
+    else:
+        batch, factor = eligible[0], eligible[0]['factors'][0]
+        selection = 'first_factor_of_first_completed_evaluation'
+    factor = dict(factor)
     if method == 'rd_agent':
         source = output / 'submitted_factor.py'
         source.write_text(factor.pop('code'), encoding='utf-8')
@@ -106,7 +128,7 @@ def freeze_seed(run, output, method, seed):
     else:
         panel = aq_matrix({'factors': [factor]}, RESEARCH / 'qlib_cn', FEEDBACK_END)
     save_submission(output, panel[factor['name']], {
-        'status': 'FROZEN', 'selection': 'first_factor_of_first_completed_evaluation',
+        'status': 'FROZEN', 'selection': selection,
         'experiment_id': batch['experiment_id'], 'recorded_at_utc': batch['finished_at'].isoformat(),
         'factor': factor, 'decision': batch['decision'],
     })
@@ -147,6 +169,30 @@ def selected_seed_duplicates(bundle, expected):
     return [name for name in matrix if compare(expected, matrix[name], atol=1e-7, rtol=1e-6)['equivalent']]
 
 
+def exact_alpha20_duplicates(bundle, initial):
+    import numpy as np
+    import pandas as pd
+
+    receipt = read(bundle / 'factor_metadata.json')
+    if not receipt:
+        return None
+    if not receipt['factors']:
+        return []
+    path = bundle / 'generated_factors.csv'
+    if digest(path) != receipt['matrix_sha256']:
+        raise ValueError('The frozen matrix changed before duplicate adjudication.')
+    matrix = pd.read_csv(path, parse_dates=['datetime'], dtype={'instrument': str},
+                         float_precision='round_trip').set_index(['datetime', 'instrument'])
+    keys = initial.index.reorder_levels(['datetime', 'instrument'])
+    common = matrix.reindex(keys)
+    initial_columns = [initial[name].to_numpy(dtype=float) for name in initial]
+    initial_expressions = {re.sub(r'\s+', '', expression) for expression in read_alpha20().values()}
+    return [name for name, spec in receipt['factors'].items()
+            if (re.sub(r'\s+', '', spec.get('expression', '')) in initial_expressions
+                or any(np.array_equal(common[name].to_numpy(dtype=float), baseline, equal_nan=True)
+                       for baseline in initial_columns))]
+
+
 def export_direct(path, run, bundle, submission, has_reference):
     selected = read(run / 'selection.json')
     cutoff = datetime.fromisoformat(read(path / 'supervisor.json')['deadline_utc'])
@@ -167,7 +213,7 @@ def export_direct(path, run, bundle, submission, has_reference):
             write(submission / 'submission.json', {'status': 'NO_VALID_CANDIDATE'})
 
 
-def prepare_final(path, dest, method, has_reference, seed, window):
+def prepare_final(path, dest, method, has_reference, seed, window, formal_task=None):
     from .prefix import audit
     from .holdout import replay
 
@@ -186,7 +232,13 @@ def prepare_final(path, dest, method, has_reference, seed, window):
             export('rd-agent' if native else method, run, bundle,
                    alias_collisions=True, allow_completed_before_error=True)
         if has_reference and not (submission / 'submission.json').is_file():
-            freeze_seed(run, submission, method, seed)
+            if formal_task:
+                try:
+                    freeze_seed(run, submission, method, seed, formal_task)
+                except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+                    write(submission / 'submission.json', {'status': 'SEED_REPLAY_ERROR', 'error': str(exc)})
+            else:
+                freeze_seed(run, submission, method, seed)
     elif not (bundle / 'factor_metadata.json').is_file():
         export_direct(path, run, bundle, submission, has_reference)
     audit_file = dest / 'prefix_audit.json'
@@ -273,12 +325,13 @@ def common_control(batch, split, window, seed):
     return baseline, metrics
 
 
-def freeze_batch(root, destination, tasks, methods, seed, window):
+def freeze_batch(root, destination, tasks, methods, seed, window, *, formal=False, sources=None):
     outcomes = {}
     for task in tasks:
         identifier = task['task_id']
         for method in methods:
-            leaf = root / 'methods' / method / identifier / f'seed-{seed}'
+            source = sources[identifier, method] if sources else root
+            leaf = source / 'methods' / method / identifier / f'seed-{seed}'
             dest = destination / 'evaluations' / method / identifier / f'seed-{seed}'
             recovery = leaf / 'recorder_recovery'
             if (recovery / 'recovery.json').is_file():
@@ -290,6 +343,8 @@ def freeze_batch(root, destination, tasks, methods, seed, window):
             summary = read(leaf / 'research/summary.json') if method == 'autoquant' else {}
             completed_before_error = (status == 'ERROR' and method == 'autoquant'
                                       and summary.get('budget', {}).get('completed_experiments_in_budget', 0) > 0)
+            if formal and status == 'ERROR' and method == 'rd_agent':
+                completed_before_error = any(leaf.glob('native/log/*/__session__/*/*_feedback'))
             if status not in ('COMPLETED', 'BUDGET_EXHAUSTED') and not completed_before_error:
                 continue
             dest.mkdir(parents=True, exist_ok=True)
@@ -298,7 +353,8 @@ def freeze_batch(root, destination, tasks, methods, seed, window):
             with (dest / 'freeze.log').open('ab') as log:
                 code = subprocess.run(
                     [str(python), '-B', '-X', 'utf8', '-m', 'benchmarks.factor_research_v2.evaluation', '_freeze', str(leaf), str(dest), method,
-                     'reference' if task['reference'] else 'invalid', str(seed), *window],
+                     'reference' if task['reference'] else 'invalid', str(seed), *window,
+                     *([identifier] if formal else [])],
                     cwd=dest, env=clean_environment(seed), stdout=log, stderr=subprocess.STDOUT
                 ).returncode
             if code:
@@ -328,7 +384,7 @@ def native_evidence(leaf, dest, method):
     return evidence
 
 
-def evaluate(batch, destination):
+def evaluate(batch, destination, recoveries=()):
     import psutil
 
     process = psutil.Process()
@@ -343,12 +399,35 @@ def evaluate(batch, destination):
     methods = manifest['methods']
     if not methods or not set(methods) <= set(METHODS):
         raise ValueError('Unknown V2 method in the frozen batch.')
-    statuses = read(batch / 'pilot_status.json')
-    if any(f'{task["task_id"]}/{method}' not in statuses for task in tasks for method in methods):
-        raise ValueError('Finish all research workers before starting independent evaluation.')
+    sources, source_evidence = None, None
+    if recoveries:
+        from .formal_registration import terminal_sources
+
+        sources, source_evidence = terminal_sources(batch, manifest, recoveries)
+    else:
+        statuses = read(batch / 'pilot_status.json')
+        if any(f'{task["task_id"]}/{method}' not in statuses for task in tasks for method in methods):
+            raise ValueError('Finish all research workers before starting independent evaluation.')
     phase = manifest.get('split', 'development')
     window = manifest.get('holdout_window') or read(DIRECTORY / 'manifest.json')['common_evaluation']['pilot_holdout_window']
-    outcomes = freeze_batch(batch, destination, tasks, methods, seed, window)
+    if phase == 'formal':
+        from .formal_registration import verify_freeze
+
+        registry = read(DIRECTORY / 'manifest.json')
+        if (manifest.get('formal_freeze') != verify_freeze(registry)
+                or window != registry['common_evaluation']['formal_holdout_window']):
+            raise ValueError('Formal evaluation inputs differ from the recorded research freeze.')
+    freeze_options = {'formal': True} if phase == 'formal' else {}
+    if sources:
+        freeze_options['sources'] = sources
+    outcomes = freeze_batch(batch, destination, tasks, methods, seed, window, **freeze_options)
+    duplicate_checks = {}
+    if phase == 'formal':
+        initial = aq_matrix({'factors': [{'name': name, 'expression': expression}
+                                        for name, expression in read_alpha20().items()]},
+                            RESEARCH / 'qlib_cn', FEEDBACK_END)
+        for key, (_, dest, _) in outcomes.items():
+            duplicate_checks[key] = exact_alpha20_duplicates(dest / 'frozen', initial)
     blocks = {}
     for split in ('common', 'holdout'):
         holdout = split == 'holdout'
@@ -380,7 +459,9 @@ def evaluate(batch, destination):
                     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                         error, status = str(exc), 'EVALUATION_ERROR'
                 accuracy = None if holdout else adjudicate_seed(dest / 'seed_submission', expected)
-                results = score(controls, seed_metrics, final, status=status, selected_count=selected_count,
+                duplicates = duplicate_checks.get((identifier, method), [])
+                distinct_count = selected_count - len(duplicates) if duplicates is not None else 0
+                results = score(controls, seed_metrics, final, status=status, selected_count=distinct_count,
                                 seed_accuracy=accuracy)
                 if task['category'] in ('invalid', 'redundancy_and_negative_controls'):
                     results['effective_discovery'] = None
@@ -390,6 +471,11 @@ def evaluate(batch, destination):
                        'random_seed': seed, 'selected_count': selected_count, split: results}
                 if not holdout:
                     row['native'] = native_evidence(leaf, dest, method)
+                    if sources:
+                        row['research_batch'] = sources[identifier, method].name
+                    if phase == 'formal':
+                        row['exact_alpha20_duplicates'] = duplicates
+                        row['seed_submission_status'] = read(dest / 'seed_submission/submission.json').get('status')
                     if identifier == 'D003':
                         duplicates = selected_seed_duplicates(dest / 'frozen', expected)
                         row['duplicate_rejected'] = duplicates == [] if duplicates is not None else None
@@ -416,6 +502,7 @@ def evaluate(batch, destination):
                          'effective_discoveries': sum(row['effective_discovery'] is True for row in normal)}
     write(destination / 'evaluation_summary.json', {
         'holdout_window': window, 'scope': 'formal' if phase == 'formal' else 'development_replay_of_previous_holdout_window',
+        **({'research_sources': source_evidence} if source_evidence else {}),
         'llm': read_model_receipt(manifest),
         'statuses': dict(Counter(row['holdout']['execution_status'] for row in results)),
         'pilot_passed': pilot_passed, 'paired': paired, 'rates': rates, 'results': results,
@@ -429,6 +516,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('batch', type=Path)
     parser.add_argument('--attempt', help='Write a fresh evaluation under reevaluations/<attempt>.')
+    parser.add_argument('--recovery', type=Path, nargs='+', default=(),
+                        help='Read terminal executions from the named formal recovery batches.')
     args = parser.parse_args(argv)
     root = args.batch.resolve(strict=True)
     if not root.is_relative_to(OUTPUT):
@@ -440,12 +529,13 @@ def main(argv=None):
         destination.resolve().relative_to(root)
         if args.attempt:
             destination.mkdir(parents=True, exist_ok=False)
-        evaluate(root, destination)
+        evaluate(root, destination, tuple(path.resolve(strict=True) for path in args.recovery))
 
 
 if __name__ == '__main__':
     if sys.argv[1:2] != ['_freeze']:
         raise SystemExit('Use python -m benchmarks.factor_research_v2.')
     add_backend_path()
-    leaf, dest, method, category, seed, start, end = sys.argv[2:]
-    prepare_final(Path(leaf), Path(dest), method, category == 'reference', int(seed), [start, end])
+    leaf, dest, method, category, seed, start, end, *formal = sys.argv[2:]
+    prepare_final(Path(leaf), Path(dest), method, category == 'reference', int(seed),
+                  [start, end], formal[0] if formal else None)

@@ -18,6 +18,7 @@ from benchmarks.factor_research_v2.rd_chat import rd_chat_transport
 
 OPENAI = BenchmarkModel('openai', 'gpt-5.4-mini', 'xhigh')
 GPT_6 = [BenchmarkModel('openai', model, 'high') for model in ('gpt-6.2-sol', 'gpt-6-luna')]
+LUNA_HIGH_OUTPUT = BenchmarkModel('openai', 'gpt-6-luna', 'high', 32768)
 DEEPSEEK = BenchmarkModel('deepseek', 'deepseek-v4-pro', 'max')
 
 
@@ -33,7 +34,7 @@ def test_credential_is_selected_by_provider_and_excluded_from_worker_environment
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('profile', [OPENAI, *GPT_6, DEEPSEEK, DEFAULT_MODEL])
+@pytest.mark.parametrize('profile', [OPENAI, *GPT_6, LUNA_HIGH_OUTPUT, DEEPSEEK, DEFAULT_MODEL])
 async def test_autoquant_planning_and_json_stages_use_the_batch_settings(profile, monkeypatch):
     for name in ('QUANT_OPENAI_MAX_TOKENS', 'QUANT_DEEPSEEK_MAX_TOKENS', 'QUANT_DEEPSEEK_TEMPERATURE'):
         monkeypatch.delenv(name, raising=False)
@@ -45,7 +46,7 @@ async def test_autoquant_planning_and_json_stages_use_the_batch_settings(profile
     model = build_chat_model(key)
     planner = model._get_request_payload([HumanMessage(content='plan a research turn')])
     assert planner['model'] == profile.model
-    if profile in GPT_6:
+    if profile in [*GPT_6, LUNA_HIGH_OUTPUT]:
         bound = model.bind_tools([{'type': 'function', 'function': {
             'name': 'research_tool', 'parameters': {'type': 'object', 'properties': {}},
         }}])

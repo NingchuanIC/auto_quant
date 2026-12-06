@@ -21,6 +21,8 @@ python -X utf8 -m benchmarks.factor_research_v2 test
 
 每个批次的所有方法共用一组提供商、模型和推理强度。使用 `plan` 预览实际配置，`run` 将它写入 `task_manifest.json`，`evaluate` 会沿用该记录。比较不同模型或推理强度时分别创建批次，复用同一份任务列表、方法、种子和预算。
 
+OpenAI 批次可以用 `--max-output-tokens` 设置每次请求的输出上限，包含推理 token，默认 8192。此值同样写入批次清单。
+
 | `--provider` | `--model` | `--reasoning-effort` | 凭据环境变量 |
 | --- | --- | --- | --- |
 | `deepseek`（默认） | `deepseek-flash`（默认）、`deepseek-v4-pro` | `none`（默认）、`low`、`high`、`max` | `DEEPSEEK_API_KEY` |

@@ -207,7 +207,8 @@ def launch(path, task, method, key, fingerprint, *, hours, seed, llm):
     print(f'{task["task_id"]} {method} started ({hours * 60:.2f} min)', flush=True)
     python = RD_PYTHON if method == 'rd_agent' else sys.executable
     command = [str(python), '-B', '-u', '-m', 'benchmarks.factor_research_v2.runner', '_worker', str(path), method, fingerprint,
-               started.isoformat(), str(hours), str(seed), llm.provider, llm.model, llm.reasoning_effort]
+               started.isoformat(), str(hours), str(seed), llm.provider, llm.model, llm.reasoning_effort,
+               str(llm.max_tokens)]
     job = WorkerJob()
     try:
         with (path / 'worker.log').open('xb') as stream, subprocess.Popen(
@@ -247,7 +248,8 @@ def credential(llm):
     return key
 
 
-def pilot(root, tasks, methods, hours, seed, *, split='development', window=None, llm=DEFAULT_MODEL):
+def pilot(root, tasks, methods, hours, seed, *, split='development', window=None, llm=DEFAULT_MODEL,
+          formal_freeze=None):
     from filelock import FileLock
 
     with FileLock(str(OUTPUT / 'native.lock'), timeout=0):
@@ -255,12 +257,15 @@ def pilot(root, tasks, methods, hours, seed, *, split='development', window=None
             raise FileExistsError(root)
         print('Verifying local research inputs.', flush=True)
         fingerprint = preflight(methods)
+        if formal_freeze and fingerprint != formal_freeze['research_dataset_sha256']:
+            raise ValueError('The research dataset does not match the formal freeze.')
         key = credential(llm)
         root.mkdir(exist_ok=False)
         write(root / 'task_manifest.json', {
             'benchmark': 'factor-research-v2', 'tasks': tasks, 'tasks_sha256': sha(tasks), 'methods': methods,
             'seed': seed, 'split': split, 'holdout_window': window,
             'budget_hours_per_method': hours, 'dataset_sha256': fingerprint,
+            **({'formal_freeze': formal_freeze} if formal_freeze else {}),
             **llm.receipt(),
             'rd_agent_commit': RD_COMMIT if 'rd_agent' in methods else None, 'threads': THREADS, 'workers': WORKERS, 'mock_llm': False,
         })
@@ -288,9 +293,12 @@ def main(argv=None, *, execute=False):
     parser.add_argument('--model', help='Defaults to deepseek-flash or gpt-5.4-mini for the selected provider.')
     parser.add_argument('--reasoning-effort', default=DEFAULT_MODEL.reasoning_effort,
                         help='DeepSeek: none/low/high/max. OpenAI: none/low/medium/high/xhigh.')
+    parser.add_argument('--max-output-tokens', type=int, default=DEFAULT_MODEL.max_tokens,
+                        help='Maximum output tokens per OpenAI request, including reasoning. Defaults to 8192.')
     args = parser.parse_args(argv)
     try:
-        llm = BenchmarkModel(args.provider, args.model or MODELS[args.provider][0], args.reasoning_effort)
+        llm = BenchmarkModel(args.provider, args.model or MODELS[args.provider][0], args.reasoning_effort,
+                             args.max_output_tokens)
     except ValueError as exc:
         parser.error(str(exc))
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}', args.batch):
@@ -301,9 +309,17 @@ def main(argv=None, *, execute=False):
         parser.error('Methods must be unique.')
     manifest = read(DIRECTORY / 'manifest.json')
     evaluation = manifest['common_evaluation']
+    formal_freeze = None
     if formal:
-        if manifest['formal_status'] != 'frozen' or not manifest.get('development_pilot', {}).get('passed'):
-            parser.error('Formal execution requires a passed development pilot and a frozen registry.')
+        from .formal_registration import verify_admission, verify_freeze
+
+        if manifest['formal_status'] != 'frozen':
+            parser.error('Formal execution requires a frozen registry.')
+        try:
+            verify_admission(manifest)
+            formal_freeze = verify_freeze(manifest)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
         tasks = load_tasks('tasks.jsonl')
         if Counter(task['category'] for task in tasks) != manifest['target_formal_categories']:
             parser.error('Formal task quotas do not match the frozen registry.')
@@ -327,17 +343,18 @@ def main(argv=None, *, execute=False):
     if not execute:
         print(json.dumps({'batch': args.batch, 'tasks': [public_task(task) for task in tasks],
                           'split': args.split, 'methods': methods, 'minutes': args.minutes,
-                          'seed': args.seed, 'holdout_window': window, **llm.receipt()},
+                          'seed': args.seed, 'holdout_window': window, 'planned_runs': len(tasks) * len(methods),
+                          **llm.receipt()},
                          ensure_ascii=False, indent=2))
         return 0
     OUTPUT.mkdir(parents=True, exist_ok=True)
     return pilot(OUTPUT / args.batch, tasks, methods, args.minutes / 60, args.seed,
-                 split=args.split, window=window, llm=llm)
+                 split=args.split, window=window, llm=llm, formal_freeze=formal_freeze)
 
 
 if __name__ == '__main__':
     if sys.argv[1:2] != ['_worker']:
         raise SystemExit('Use python -m benchmarks.factor_research_v2.')
-    path, method, fingerprint, started, hours, seed, provider, model, effort = sys.argv[2:]
+    path, method, fingerprint, started, hours, seed, provider, model, effort, max_tokens = sys.argv[2:]
     raise SystemExit(worker(Path(path), method, fingerprint, started, float(hours), int(seed),
-                            BenchmarkModel(provider, model, effort)))
+                            BenchmarkModel(provider, model, effort, int(max_tokens))))

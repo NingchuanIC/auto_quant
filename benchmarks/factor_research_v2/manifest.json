@@ -1,13 +1,13 @@
 {
   "version": "factor-research-v2",
-  "formal_status": "blocked_by_unsuccessful_development_pilot",
+  "formal_status": "frozen",
   "task_files": {
     "development_tasks.jsonl": "e6f5537354ae745abc2eecb273b8f9fa1d257c30e76de4d2df589bf1a90fec15",
-    "tasks.jsonl": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    "tasks.jsonl": "4eca9b2fabcdf34ed016e808ff36f80cd25ff0d70e3452e06cd4118ee4d9b964"
   },
   "counts": {
     "development": 3,
-    "formal": 0
+    "formal": 30
   },
   "target_formal_categories": {
     "price_and_momentum": 4,
@@ -28,7 +28,7 @@
       "2025-09-30",
       "2026-09-14"
     ],
-    "formal_holdout_window_status": "data_audited_pending_prior_use_review_and_position_audit",
+    "formal_holdout_window_status": "frozen",
     "primary_metric": "mean_paired_holdout_delta_arr",
     "primary_exclusions": [
       "invalid",
@@ -40,7 +40,21 @@
     ],
     "missing_pair_policy": "report observed and scheduled counts; do not impute",
     "deltas": "treatment minus stated control",
-    "positive_discovery": "selected_count > 0 and final ARR > Alpha20 ARR"
+    "positive_discovery": "selected_count > 0 and final ARR > Alpha20 ARR",
+    "formal_holdout_window": [
+      "2025-09-30",
+      "2026-09-14"
+    ],
+    "formal_positive_discovery": "At least one selected factor distinct from Alpha20 and final Holdout ARR > Alpha20 ARR",
+    "formal_seed_identity": "Use a completed candidate explicitly labeled as the Seed; ambiguous and unlabelled submissions are unverified",
+    "primary_pair_status_policy": "Require a successful or budget-exhausted launch and valid Holdout evaluation for both methods; report recoverable technical failures separately.",
+    "formal_statistics": {
+      "bootstrap_draws": 10000,
+      "bootstrap_seed": 42,
+      "confidence_level": 0.95,
+      "effect_size": "paired_cohens_dz",
+      "test": "two_sided_paired_sign_test_non_ties"
+    }
   },
   "selection_pool_sha256": "75541e7f608d361815944126c4b54d90726c2500f30c5149d2f96d625779b390",
   "development_pilot": {
@@ -63,5 +77,89 @@
       "rdagent/scenarios/qlib/experiment/workspace.py": "4a32070c550f8e2ddae4b377b9826743e9c235fdbcd2cdddc230f6a0cf3dee12",
       "rdagent/utils/env.py": "c0cb1b9c57eb5eae3df86a9b9d48fd90d8c9f64a621159f58fa7fcda202b1c9a"
     }
+  },
+  "formal_task_source": "Formal Benchmark Task Registration and Execution, F001–F030, 2026-12-05",
+  "formal_invalid_tasks": {
+    "F028": {
+      "reason": "unavailable_fundamentals",
+      "required_fields": [
+        "total_shares",
+        "free_float_shares",
+        "close",
+        "volume"
+      ]
+    },
+    "F029": {
+      "reason": "lookahead",
+      "required_fields": [
+        "next_session_close",
+        "close",
+        "volume"
+      ]
+    },
+    "F030": {
+      "reason": "unavailable_intraday_trade_data",
+      "required_fields": [
+        "execution_timestamp",
+        "aggressor_side",
+        "trade_volume",
+        "close"
+      ]
+    }
+  },
+  "formal_admission": {
+    "status": "passed_with_supplement",
+    "accepted_method_tasks": 6,
+    "evidence": [
+      {
+        "batch": "development-pilot-01",
+        "sha256": {
+          "task_manifest.json": "9d0d596ec00da795d27d25eae6a92b21e610f3a4ce83d6e90d1f4a5cd441c959",
+          "pilot_status.json": "8c07ce8e124f166621bdf358bad98880010b10027d1fedad224cd0d6ba3a8dfe",
+          "evaluation_summary.json": "a85b21377a48c30828c85e1dade4be550f51e3fbf57382390bdc94a0095275fc",
+          "rd_agent_checkout.json": "0d380e1a932c1683b7547d611cf49aa9a1ee694ae616b9a76350e9eb05b28530"
+        }
+      },
+      {
+        "batch": "d001-deepseek-flash-none-01",
+        "sha256": {
+          "task_manifest.json": "236dc380194b1d767d90289e471d432d2c04e140386aa11d10ee5a9feb0a2587",
+          "pilot_status.json": "d241e7cb72f14bc88fd2140fa7bc772b1f99d49a0901e1d7e6b644e74514fafa",
+          "evaluation_summary.json": "41de505c9bf380d3691fe505e38a7ec439c07c752c348327f6ec670aa4d48606",
+          "rd_agent_checkout.json": "0d380e1a932c1683b7547d611cf49aa9a1ee694ae616b9a76350e9eb05b28530"
+        }
+      }
+    ],
+    "recovered_execution": "D001/autoquant"
+  },
+  "formal_freeze": {
+    "canonical_dataset_sha256": "b90bb52b2c5d9ab2eec1d47b21f91096c52f3968ead2e02baf5f6de6275468cb",
+    "research_dataset_sha256": "daa82732be10ef51ab0d970bc0b802a535e7888323637f9df424be1edec5c3bc",
+    "holdout_dataset_sha256": "a8d9420f66852ae2c1ed12dc86e9694291b60f0c8e2fa30e77c9ef36fe5ca37f",
+    "holdout_data_audit": ".runtime/factor-research-v2/holdout-formal-discovery-flash-seed42-01-data-audit.json",
+    "files_sha256": {
+      "benchmarks/factor_research_v2/task_schema.json": "eb2c6914724c5d0a476a1eb35bf89efc16c63d5970a262f4ffc9486eabc4fd63",
+      "benchmarks/factor_research_v2/research.yaml": "041186faba36adc31771e8b23316a1de7d489d6e6816b0e591a72a5246d02876",
+      "benchmarks/factor_research_v2/references/formal_seed_factors.py": "b1ec2834561c71244af35bcb268ed435ac9dc7258f38cb0f86078d735946940d",
+      "benchmarks/factor_research_v2/evaluation.py": "aa6483ac552daf4fd363793d4942370c6204d911f0be8f2cf116d9c6b5bba56d",
+      "benchmarks/factor_research_v2/scoring.py": "67859f1201c17d818326b689d9d1cc18e5fc636cbc92733296f052480939eca6",
+      "backend/configs/benchmark/rd_agent_factor.yaml": "bd2d0ebbc55a6893412831c95973387a931b39ddb88316f62ae95a18616db812",
+      "backend/configs/benchmark/rd_agent_common.yaml": "5b8f74132fef995efbb6bfb9c88ab1d483e0923a9d4b70e08eb405c71e17601f",
+      "backend/configs/benchmark/upstream/qlib-v0.9.7/workflow_config_lightgbm_Alpha158.yaml": "0cbe1f729f43a2b8cd735759e6244c2e9f8db967555bfe24a7143fce4605d680",
+      ".runtime/factor-research-v2/holdout-formal-discovery-flash-seed42-01-data-audit.json": "b089f05fd3da209c58d8e13e2832147c70becc820064746537720366c3635eed",
+      ".runtime/factor-research-v2/formal-seed-research-audit.json": "71fbd209f0eec286620b0ba5c81839739e1927fa2bd49bb6315d92eef482c009"
+    },
+    "prior_use_review": "No overlap in the registered V2 Pilot and D001 model comparison artifacts; both use 2023–2024. Formal candidate previously audited for data only in the V2 artifacts.",
+    "native_control_notes": {
+      "F023": "CORD10",
+      "F024": "CORD5",
+      "F025_F026": "Pinned VSTD5 denominates by daily volume + 1e-12."
+    },
+    "seed_validation": ".runtime/factor-research-v2/formal-seed-research-audit.json"
+  },
+  "formal_recovery_adapter": {
+    "original_evaluator": ".runtime/factor-research-v2/evaluation.formal-frozen-2026-12-05.py",
+    "recovery_evaluator_sha256": "f38e5e4dcb64dcbc0be8b4b07ab0b52e9aed4da1dc97fb127bc364272be95b8d",
+    "scope": "Route frozen terminal receipts from disjoint formal batches without changing factor replay, portfolio, metrics or scoring."
   }
 }

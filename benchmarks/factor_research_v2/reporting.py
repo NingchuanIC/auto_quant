@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from .common import DIRECTORY, ROOT, read, sha
+from .common import DIRECTORY, ROOT, read, reference_module, sha
 from .data_view import sha256_file
 from .model import read_model_receipt
 
@@ -23,6 +23,15 @@ def verify_inputs():
         raise ValueError('Task counts differ from the manifest.')
     if formal and Counter(row['category'] for row in formal) != manifest['target_formal_categories']:
         raise ValueError('Formal categories differ from the registered quotas.')
+    if manifest['formal_status'] == 'frozen':
+        from .formal_registration import verify_admission, verify_freeze
+
+        verify_admission(manifest)
+        verify_freeze(manifest)
+        if {row['reference'] for row in formal if row['reference']} != reference_module('formal').REFERENCES.keys():
+            raise ValueError('Formal Seed references differ from the registry.')
+        if {row['task_id'] for row in formal if row['reference'] is None} != manifest['formal_invalid_tasks'].keys():
+            raise ValueError('Formal invalid-task adjudication rules differ from the registry.')
     return {**manifest['counts'], 'selection_candidates': len(pool), 'formal_status': manifest['formal_status']}
 
 
@@ -44,6 +53,15 @@ def read_batch(batch, results=None):
 def verify_batch(batch, results=None):
     results = results or batch
     launch, report = read_batch(batch, results)
+    if source_evidence := report.get('research_sources'):
+        from .formal_registration import terminal_sources
+
+        recovery = tuple(batch.parent / item['batch'] for item in source_evidence if item['batch'] != batch.name)
+        sources, receipts = terminal_sources(batch, launch, recovery)
+        if receipts != source_evidence or any(
+            row.get('research_batch') != sources[row['task_id'], row['method']].name for row in report['results']
+        ):
+            raise ValueError('Evaluation recovery provenance differs from the terminal research receipts.')
     recorded = read(DIRECTORY / 'manifest.json').get('development_pilot', {})
     if results == (ROOT / recorded.get('evaluation_summary', '')).parent:
         if sha256_file(results / 'evaluation_summary.json') != recorded['evaluation_summary_sha256']:

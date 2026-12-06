@@ -9,6 +9,7 @@ COMMANDS = {
     'run': 'Run a new research batch with OpenAI or DeepSeek credentials.',
     'evaluate': 'Replay and evaluate a finished batch without model calls.',
     'verify': 'Verify registered inputs and optionally check archived results.',
+    'report': 'Export a completed formal study and its task-paired statistics.',
     'selection': 'Prepare or score the fixed candidate pool.',
     'scaling': 'Compare results from already evaluated budget runs.',
     'test': 'Run the independent offline suite without model calls.',
@@ -42,6 +43,10 @@ def main(argv=None):
         from .selection import main as selection
 
         return selection(rest)
+    if command == 'report':
+        from .formal_report import main as export_report
+
+        return export_report(rest)
     if command == 'test':
         import subprocess
         from tempfile import TemporaryDirectory

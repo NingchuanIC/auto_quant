@@ -28,12 +28,22 @@ def test_plan_resolves_openai_profile_and_rejects_an_invalid_combination(capsys,
     plan = json.loads(capsys.readouterr().out)
     assert plan['model'] == 'gpt-5.4-mini'
     assert plan['provider'] == 'openai' and plan['reasoning_effort'] == 'xhigh'
+    assert plan['max_tokens'] == 8192
+    assert runner.main(['--provider', 'openai', '--model', 'gpt-6-luna', '--reasoning-effort', 'high',
+                        '--max-output-tokens', '32768', '--task', 'D001', '--method', 'autoquant']) == 0
+    assert json.loads(capsys.readouterr().out)['max_tokens'] == 32768
     with pytest.raises(SystemExit) as stopped:
         runner.main(['--provider', 'openai', '--model', 'deepseek-v4-pro'], execute=True)
     assert stopped.value.code == 2
 
 
 def test_formal_plan_stops_before_preflight_or_model_when_pilot_has_not_passed(monkeypatch):
+    from benchmarks.factor_research_v2.common import DIRECTORY
+
+    registry = {**read(DIRECTORY / 'manifest.json'), 'formal_status': 'frozen',
+                'development_pilot': {'passed': False}}
+    registry.pop('formal_admission', None)
+    monkeypatch.setattr(runner, 'read', lambda *_: registry)
     monkeypatch.setattr(runner, 'credential', lambda *_: pytest.fail('Unexpected key access'))
     monkeypatch.setattr(runner, 'preflight', lambda *_: pytest.fail('Unexpected native preflight'))
     with pytest.raises(SystemExit) as stopped:
