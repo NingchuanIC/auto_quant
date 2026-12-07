@@ -12,10 +12,11 @@ from app.llm.settings import model_id
 from app.llm.providers.deepseek import DeepSeekError
 from app.modules.hypothesis import HypothesisModule
 from app.integrations.qlib.feature_catalog import feature_guidance, available_fields
-from app.integrations.qlib.expressions import validate_expression, UnsafeExpression, SUPPORTED_OPERATORS
+from app.integrations.qlib.expressions import validate_expression, UnsafeExpression, SUPPORTED_OPERATORS, WINDOW_SIGNATURES
 from app.integrations.qlib.labels import LabelHorizon, label_description
 from app.integrations.qlib.preparation import canonical, label_base, label_matches_horizon
 from app.modules.hypothesis.settings_llm import parse_experiment_settings
+from app.modules.hypothesis.seed_arithmetic import check_seed_arithmetic, compile_seed_arithmetic
 
 
 class HypothesisBlockedError(DeepSeekError):
@@ -133,11 +134,17 @@ class LLMHypothesis(HypothesisModule):
         hypothesis_input = input_data.model_dump(mode="json", exclude={"experiment_settings_request"})
         if user_input:
             hypothesis_input['research_request'] = original
-            if input_data.research_request != original:
-                hypothesis_input['proposed_interpretation'] = input_data.research_request
+            interpretation = input_data.context.get('proposed_interpretation') or input_data.research_request
+            if interpretation != original:
+                hypothesis_input['proposed_interpretation'] = interpretation
         system += "\ncontext.user_input 是用户原话；proposed_interpretation 是提案的解读。解读里的公式与原话冲突时，按用户原话重新推导，最新的明确澄清优先。"
         system += "\n若用户只给出方向，请在已支持的数据与操作中选择合理、可证伪的一种定义，把自主选择的窗口、口径及其原因记入 assumptions。保留全部显式约束。缺少必要数据或没有忠实的可检验定义时才返回 blocked。"
         system += "\n允许的 Qlib 算子：" + ", ".join(sorted(SUPPORTED_OPERATORS)) + "。"
+        system += '\n' + WINDOW_SIGNATURES
+        system += ('\n完整窗口可用 FullMean(X,N)、FullStd(X,N)、FullSum(X,N)，任一天不有限则返回缺失，'
+                   'FullStd 使用样本标准差。PositiveDiv(X,Y) 要求输入有限且 Y 严格为正，失败返回缺失。'
+                   'IsFinite(X) 判断有限性，FiniteOrZero(X) 只在需要最终输出0时使用。'
+                   '按原任务指定的口径选择这些算子，不替换明确要求的原生算子。')
         request = LLMRequest(request_id=str(uuid4()), run_id=context.run_id, module_name="hypothesis", model=model_id(), system_prompt=system, user_prompt=json.dumps(hypothesis_input, ensure_ascii=False), temperature=0.2)
         require_executable = True
         if require_executable:
@@ -147,6 +154,15 @@ class LLMHypothesis(HypothesisModule):
                                       "若用户在问题中提及基础对照因子或对照组基准特征（例如作为基础对照的 ROC10、ROC20、MA10、MA20 等），"
                                       "它们属于准备阶段的对照组配置（baseline_factor_ids），切勿放入 factor_specifications 或 formulas；"
                                       "factor_specifications 仅填写本轮待检验的新增实验因子。")
+        if input_data.context.get('original_seed_task_id'):
+            request.system_prompt += ('\n仅将你提交为用户原始定义的实现标为 submission_role="original_seed"。'
+                                      '修正此前 Seed 实现时用 "seed_revision"，改变设计的候选用 "derived_candidate"。'
+                                      '每次最多提交一个原始 Seed，身份不确定时省略该字段。')
+        if input_data.context.get('validate_seed_arithmetic'):
+            request.system_prompt += ('\n按原文实现完整窗口、分母正值及使用常数的约束。'
+                                      '原文要求完整窗口时用 FullMean、FullStd、FullSum；'
+                                      '原文要求分母严格为正时用 PositiveDiv；原文要求最终无效值为0时可用 FiniteOrZero。'
+                                      '不要以极小常数替代分母有效性判断，也不要把缺失填充值加入中间序列。')
         request.system_prompt += (
             '\n如果原假设依赖缺失的特征、不支持的算子或标签，或无法确定关键计算口径，'
             '返回唯一字段 blocked，例如 {"blocked":{"reason":"unsupported_feature","detail":"缺少某个字段，无法计算某一步"}}。'
@@ -180,6 +196,13 @@ class LLMHypothesis(HypothesisModule):
                             raise ValueError("因子缺少可执行表达式")
                         check_return_direction(factor.qlib_expression, source_text)
                         validate_expression(factor.qlib_expression, asset_type)
+                        if input_data.context.get('validate_seed_arithmetic'):
+                            normalized = compile_seed_arithmetic(factor.qlib_expression, original)
+                            validate_expression(normalized, asset_type)
+                            check_seed_arithmetic(normalized, original)
+                            if normalized != factor.qlib_expression:
+                                parsed.assumptions.append(f'{factor.factor_name} 按冻结原文应用数值约束，严格算术使用双精度。')
+                                factor.qlib_expression = normalized
                         declared = {canonical(field, asset_type) for field in factor.required_fields}
                         used = {field.lower() for field in re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", factor.qlib_expression)}
                         if not declared or not declared.issubset(available_fields(asset_type)) or declared != used:

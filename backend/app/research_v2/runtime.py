@@ -19,6 +19,7 @@ from app.services.compute_queue import ComputeQueue
 
 from .capabilities import Action, SKILLS, dataset
 from .conclusion_inputs import freeze_conclusion_inputs
+from .mode import ResearchMode
 from .contracts import ProposalDraft, ResearchError
 from .registered_stages import registered_stage_registry
 from .stages.report.stage import aggregate_result
@@ -69,7 +70,8 @@ def verify_files(artifacts):
             except (OSError, ValueError):
                 current = None
             if current != stored:
-                raise ResearchError('INCOMPATIBLE_ARTIFACT', f'产物 {artifact["id"]} 的文件缺失或已变化')
+                raise ResearchError('INCOMPATIBLE_ARTIFACT', f'产物 {artifact["id"]} 的文件缺失或已变化',
+                                    reason='ARTIFACT_CHANGED')
 
 
 class WorkerEvents:
@@ -95,7 +97,8 @@ class WorkerEvents:
 
 
 class ResearchRuntime:
-    def __init__(self, store, library, *, queue=None, registry=None, agent=None, server_key: ModelKey = ''):
+    def __init__(self, store, library, *, queue=None, registry=None, agent=None, server_key: ModelKey = '',
+                 research_mode=ResearchMode.ADAPTIVE):
         from .agent import run_agent
 
         self.store, self.library = store, library
@@ -108,7 +111,13 @@ class ResearchRuntime:
         self.keys = {}
         self.closing = False
         self.server_key = server_key.strip() if isinstance(server_key, str) else server_key
+        self.research_mode = research_mode
+        self.budget_closing = False
         self._restore()
+
+    @property
+    def can_conclude(self):
+        return self.research_mode != ResearchMode.BUDGET_DRIVEN or self.budget_closing
 
     def _restore(self):
         for session in self.store.sessions():
@@ -191,11 +200,19 @@ class ResearchRuntime:
                     raise
             else:
                 original_policy = existing.get('initial_policy') or {key: existing.get(key) for key in policy}
+                seed_specs = records.items('seed_specification')
                 if (existing['brief'] != body.hypothesis or existing['market'] != body.market
+                        or (seed_specs and seed_specs[0]['task_id'] != body.original_seed_task_id)
                         or existing.get('research_preferences', '') != body.research_preferences or original_policy != policy):
                     raise ResearchError('DUPLICATE_REQUEST', '同一请求 ID 对应不同的研究内容或审批设置', 409)
                 return existing
-            records.create_session(None, body.market, body.hypothesis, research_preferences=body.research_preferences, **policy)
+            records.create_session(None, body.market, body.hypothesis, research_preferences=body.research_preferences,
+                                   research_mode=self.research_mode.value, **policy)
+            if body.original_seed_task_id:
+                specification = {'id': session_id, 'task_id': body.original_seed_task_id,
+                                 'original_request': body.hypothesis}
+                records.put('seed_specification', specification)
+                records.event('research.seed_specification_frozen', specification)
             turn = self._start_turn(records, identifier(), body.hypothesis, 'user')
             session = records.session()
         self.remember_key(session_id, key)
@@ -244,6 +261,14 @@ class ResearchRuntime:
     def preview(self, session_id, draft):
         with self.store.transaction(session_id, write=False) as records:
             return self._proposal(records, draft)
+
+    def propose_recovery(self, session_id, draft):
+        with self.store.transaction(session_id) as records:
+            self._active(records)
+            proposal = self._proposal(records, draft)
+            records.put('proposal', proposal)
+            records.event('proposal.created', proposal, proposal_id=proposal['id'])
+        return proposal
 
     def _proposal(self, records, draft, previous=None, *, authorized_closeout=False):
         key = previous['id'] if previous else identifier()
@@ -422,6 +447,10 @@ class ResearchRuntime:
             return
         node = records.get('node', execution['node_id'])
         if artifact:
+            if artifact['type'] == 'StageHypothesis' and status == 'completed':
+                from .seed_lineage import record_hypothesis_lineage
+
+                record_hypothesis_lineage(records, artifact)
             test_window = None
             if artifact['type'] == 'StageEvaluation':
                 settings = artifact['metadata']['stage_input']['experiment']['training_metadata']['settings']
@@ -512,7 +541,8 @@ class ResearchRuntime:
                         raise ResearchError('INCOMPATIBLE_DATASET', '执行期间行情发生变化，结果未提交')
             artifact, evidence = self._result_records(action.session, node, proposal, capability, action.metadata,
                                                       output, result, files)
-            closeout = not result.error and capability.capability_id == 'stage.walk_forward' and output.status == 'stopped'
+            closeout = (self.can_conclude and not result.error
+                        and capability.capability_id == 'stage.walk_forward' and output.status == 'stopped')
             with self.store.transaction(session_id) as records:
                 execution = records.get('execution', execution_id)
                 if execution['status'] != 'running':
@@ -839,6 +869,21 @@ class ResearchRuntime:
     def _observe(self, records, message):
         records.put('observation', {'id': identifier(), 'message': message, 'consumed': False})
 
+    def replan_after_failure(self, session_id, failure_key, message):
+        with self.store.transaction(session_id) as records:
+            session = records.session()
+            if (session['active_turn'] or session.get('conclusion') or session['status'] != 'active'
+                    or any(p['status'] == 'pending' for p in records.items('proposal'))
+                    or any(e['status'] in ('queued', 'running') for e in records.items('execution'))
+                    or any(entry['id'] == failure_key for entry in records.items('failure_recovery'))):
+                return False
+            receipt = {'id': failure_key, 'message': message}
+            records.put('failure_recovery', receipt)
+            records.event('research.recovery_requested', receipt)
+            self._observe(records, message)
+        self._maybe_observe(session_id)
+        return True
+
     def _maybe_observe(self, session_id):
         if self.closing or not (self.keys.get(session_id) or self.server_key or self.agent is not self.provider_agent):
             return
@@ -945,6 +990,8 @@ class ResearchRuntime:
                     records.update_session(plan=reply.plan)
                     records.event('session.updated', {'plan': reply.plan})
                 if reply.conclusion:
+                    if not self.can_conclude:
+                        raise ResearchError('BUDGET_RESEARCH_CONTINUES', '预算仍可用于下一项研究操作。')
                     decision = self.validate_conclusion(records, reply.conclusion)
                     audit = reply.conclusion_audit or {}
                     from .criterion_publication import validate_criterion_publication

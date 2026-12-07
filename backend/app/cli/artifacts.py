@@ -43,6 +43,8 @@ def session_events(store, session_id):
 
 
 def budget_receipt(events, results, elapsed, deadline, task_count):
+    from app.research_v2.recovery import OPTIONAL_DIAGNOSTICS
+
     requests, usages = set(), {}
     nodes, iterations, ended, fits = {}, set(), [], []
     for event in events:
@@ -72,6 +74,8 @@ def budget_receipt(events, results, elapsed, deadline, task_count):
                                if type(total) is int and type(cached) is int and 0 <= cached <= total else None}
     experiments = [(event, payload) for event, payload in ended
                    if nodes.get(payload.get('node_id')) == 'stage.experiment']
+    effective_iterations = {(batch['session_id'], batch['iteration']) for batch in results.batches.values()
+                            if batch['in_budget'] and batch['decision'] != 'UNDETERMINED'}
     tokens = {}
     for name in ('input_tokens', 'output_tokens', 'input_cache_hit_tokens', 'input_cache_miss_tokens'):
         known = [usage[name] for key, usage in usages.items() if key in requests and isinstance(usage.get(name), int)]
@@ -80,6 +84,10 @@ def budget_receipt(events, results, elapsed, deadline, task_count):
     return {
         'elapsed_seconds': elapsed, 'deadline_utc': deadline.isoformat(), 'research_tasks': task_count,
         'agent_turns': sum(e['type'] == 'agent.started' for e in events), 'research_iterations': len(iterations),
+        'effective_research_iterations': len(effective_iterations),
+        'successful_diagnostics': sum(event['type'] == 'execution.completed'
+                                      and nodes.get(payload.get('node_id')) in OPTIONAL_DIAGNOSTICS
+                                      and datetime.fromisoformat(event['timestamp']) <= deadline for event, payload in ended),
         'completed_experiments': sum(e['type'] == 'execution.completed' for e, _ in experiments),
         'failed_experiments': sum(e['type'] == 'execution.failed' for e, _ in experiments),
         'cancelled_experiments': sum(e['type'] == 'execution.canceled' for e, _ in experiments),
@@ -120,9 +128,17 @@ def comparison_rows(results):
 
 
 def export_run(run, store, sessions, results, result, *, deadline, current_factors):
+    from app.research_v2.seed_lineage import export_lineage
+
+    best_library = ([*results.best['baseline'], *results.best['factors']]
+                    if results.best else results.frozen['initial_factors'])
+    lineage = export_lineage(store, sessions, results.best, best_library)
+    if lineage:
+        write_json(run / 'factor_lineage.json', redact(lineage))
     events = sorted((e for s in sessions for e in session_events(store, s['id'])), key=lambda e: e['sequence'])
     usage = budget_receipt(events, results, result.elapsed_seconds, deadline, len(sessions))
     payload = {**asdict(result), 'budget': usage, 'protocol': results.frozen['protocol'],
+               'research_mode': results.frozen.get('research_mode', 'adaptive'),
                'factor_scope': 'candidate_batch', 'best_experiment': results.best, 'initial_experiment': results.initial}
     with (run / 'events.jsonl').open('w', encoding='utf-8') as stream:
         for event in events:
@@ -136,8 +152,6 @@ def export_run(run, store, sessions, results, result, *, deadline, current_facto
     write_json(run / 'current_factor_library.json', redact(current_factors))
     write_json(run / 'accepted_factors.json', redact([b for b in results.batches.values() if b['decision'] == 'ACCEPTED']))
     write_json(run / 'rejected_factors.json', redact(result.rejected_factors))
-    best_library = ([*results.best['baseline'], *results.best['factors']]
-                    if results.best else results.frozen['initial_factors'])
     write_json(run / 'best_factor_library.json', redact(best_library))
     csv_file(run / 'metrics.csv', ['session_id', 'iteration', 'experiment_id', 'evaluation_id', 'in_budget',
                                   'decision', 'group', 'source', 'metric', 'value'], metric_rows(results))

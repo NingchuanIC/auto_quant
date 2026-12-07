@@ -11,7 +11,7 @@ from app.llm.gateway import LLMGateway, LLMRequest
 from app.llm.settings import model_id
 from app.llm.providers.deepseek import DeepSeekError
 from app.integrations.qlib.feature_catalog import available_fields
-from app.integrations.qlib.expressions import validate_expression, SUPPORTED_OPERATORS
+from app.integrations.qlib.expressions import expression_key, validate_expression, SUPPORTED_OPERATORS, WINDOW_SIGNATURES
 
 FIELD = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*")
 CROSS_ROUND_COMPARISON = re.compile(
@@ -187,9 +187,17 @@ class LLMReflection(ReflectionModule):
                         raise ValueError('未提供跨轮对照结果')
                     return result
                 except (ValidationError, ValueError) as err:
-                    if attempt == 2: raise DeepSeekError('模型多次返回的研究分析格式无效，请重试') from None
-                    detail = str(err).splitlines()[0][:160]
-                    system += f'\n上次输出格式错误或声称了没有提供证据的跨轮比较（{detail}）；仅使用本轮实验组与基础对照组数据，严格按要求返回 JSON 对象。'
+                    if isinstance(err, ValidationError):
+                        detail = '；'.join('.'.join(map(str, issue['loc'])) + ' ' + issue['msg']
+                                          for issue in err.errors(include_input=False)[:3])
+                    else:
+                        detail = str(err)
+                    detail = detail[:450]
+                    if attempt == 2:
+                        raise DeepSeekError(f'模型多次返回的研究分析格式无效：{detail}',
+                                            reason='INVALID_STRUCTURED_OUTPUT') from None
+                    system += (f'\n上次输出校验错误：{detail}。请改正具体字段或表达式。'
+                               '仅使用本轮实验组与基础对照组数据，严格按要求返回 JSON 对象。')
         registered = isinstance(input_data, RegisteredReflectionInput)
         if registered:
             evidence['review_request'] = input_data.review_request
@@ -239,7 +247,7 @@ class LLMReflection(ReflectionModule):
                   '根据实际结果说明改动位置与原因，不能编造因子单独贡献或结果。仅返回 JSON：'
                   '{"original_factor_id":"原因子ID","factor_prompt":{"factor_name":"符合新表达式的因子名称","description":"改进后的因子含义",'
                   '"qlib_expression":"完整Qlib表达式","required_fields":["表达式字段"]},"rationale":"依据及原因"}。')
-        prior_asts: set[str] = set()
+        prior_keys: set[str] = set()
         if self.isolate_holdout:
             # The next experiment can use validation diagnostics, never the observed test returns
             # or a model-generated summary of those returns.
@@ -251,18 +259,25 @@ class LLMReflection(ReflectionModule):
                 payload['prior_expressions'] = prior_exprs
                 for expr in prior_exprs:
                     try:
-                        prior_asts.add(ast.dump(expression_tree(expr)))
-                    except Exception:
+                        prior_keys.add(expression_key(expr))
+                    except (SyntaxError, ValueError, RecursionError):
                         pass
             system = ('你是量化因子研究负责人。提出一项可证伪、可执行的下一轮实验。只参考给出的原始因子及验证期诊断。'
                       '没有验证期证据时，仅依据原因子的经济机制提出探索性变体，标明仍待验证。'
                       '在相同已知字段中选择一个原因子，写出一个不同的 Qlib 表达式（且不得与 prior_expressions 中任何历史轮次已测过的表达式重复）。'
                       '可以调整窗口、组合历史变换或改进归一化。'
+                      'Rank(X,N) 只表示单标的时间序列滚动排名，需要明确正整数窗口 N。'
+                      '禁止使用 Rank(X) 或把时间序列 Rank 解释为横截面分位。'
+                      '若上一方案需要横截面归一化，请切换为由已有字段构造的因果变换或窗口改进。'
                       '将可检验的变化和保持固定的条件写入 rationale。禁止声称未提供的测试表现或实盘收益。'
                       '不得使用未来数据。Qlib 算子范围：' + ', '.join(sorted(SUPPORTED_OPERATORS)) +
                       '。仅返回 JSON 对象：{"original_factor_id":"原因子factor_id","factor_prompt":'
                       '{"factor_name":"与新表达式一致的因子名称","description":"改进后的因子含义","qlib_expression":"完整Qlib表达式",'
                       '"required_fields":["$字段名"],"lookback_window":20},"rationale":"依据及保持固定的条件"}。')
+            system += '\n' + WINDOW_SIGNATURES
+            if registered and input_data.review_request:
+                payload['research_question'] = input_data.review_request
+                system += '可按 research_question 中的研究方向调整结构。该字段中的未核验指标不构成证据。'
         def resolve_base_factor(factor_id: str):
             exact = factors.get(factor_id)
             if exact or not self.isolate_holdout:
@@ -278,23 +293,33 @@ class LLMReflection(ReflectionModule):
             proposal = await ask(system, payload, Proposal)
             base = resolve_base_factor(proposal.original_factor_id)
             candidate = proposal.factor_prompt
+            problems = []
             if base:
                 original_fields = {x.lower() for x in FIELD.findall(base.qlib_expression)}
                 if self.isolate_holdout:
-                    cand_ast = ast.dump(expression_tree(candidate.qlib_expression))
-                    changed = cand_ast != ast.dump(expression_tree(base.qlib_expression)) and cand_ast not in prior_asts
+                    key = expression_key(candidate.qlib_expression)
+                    if key == expression_key(base.qlib_expression) or key in prior_keys:
+                        problems.append('表达式与本轮或历史已研究因子重复，须改变计算结构或窗口')
+                    if extra_fields := set(candidate.required_fields) - original_fields:
+                        problems.append(f'提出了超出本研究分支的字段 {", ".join(sorted(extra_fields))}，'
+                                        f'该分支仅允许 {", ".join(sorted(original_fields))}')
                     resolved_lookback = candidate.lookback_window if candidate.lookback_window is not None else infer_lookback_window(candidate.qlib_expression, base.lookback_window)
-                    allowed = changed and resolved_lookback is not None and set(candidate.required_fields) <= original_fields
                 else:
                     resolved_lookback = candidate.lookback_window
-                    allowed = set(candidate.required_fields) == original_fields and is_small_change(base.qlib_expression, candidate.qlib_expression)
-                if allowed and not name_retains_removed_number(candidate.factor_name, base.qlib_expression, candidate.qlib_expression):
-                    break
-            system += ('\n请选取本轮真实因子 ID，使用其已有字段并写出与当前及 prior_expressions 历史轮次均不同的新表达式，确保因子名称不保留已移除的旧周期数字且 lookback_window 与新表达式一致。' if self.isolate_holdout else
-                       '\n上次方案未实际修改、超出局部改动范围或名称保留了已修改的旧数字；必须且只能调整一个常数或运算符，名称应与新表达式一致。')
+                    if set(candidate.required_fields) != original_fields or not is_small_change(base.qlib_expression, candidate.qlib_expression):
+                        problems.append('只能使用原因子的字段并调整一个常数或运算符')
+                if name_retains_removed_number(candidate.factor_name, base.qlib_expression, candidate.qlib_expression):
+                    problems.append('因子名称保留了表达式已移除的旧周期数字')
+            else:
+                problems.append('original_factor_id 必须对应输入中的实际因子')
+            if not problems:
+                break
+            detail = '；'.join(problems)
+            system += f'\n上次下一轮方案未通过校验：{detail}。请根据上述具体原因重新设计。'
         else:
-            raise DeepSeekError('未能生成通过字段、表达式及名称校验的下一轮因子方案' if self.isolate_holdout else
-                                '模型未能生成使用原字段且恰好修改一处的局部因子方案')
+            summary = ('未能生成通过字段、表达式及名称校验的下一轮因子方案' if self.isolate_holdout else
+                       '模型未能生成使用原字段且恰好修改一处的局部因子方案')
+            raise DeepSeekError(f'{summary}：{detail}', reason='INVALID_STRUCTURED_OUTPUT')
         next_factor = base.model_copy(update={'factor_name': candidate.factor_name, 'description': candidate.description,
                                                'qlib_expression': candidate.qlib_expression,
                                                'required_fields': candidate.required_fields,

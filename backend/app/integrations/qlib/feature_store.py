@@ -1,6 +1,7 @@
 """Qlib-compatible reader for the field-first local feature store."""
 from pathlib import Path
 from qlib.data.storage.file_storage import FileFeatureStorage
+from .guarded_ops import GUARDED_OPERATORS
 
 
 class FieldFirstFeatureStorage(FileFeatureStorage):
@@ -21,6 +22,7 @@ def feature_provider_config(feature_root):
 
 
 def feature_provider_options(provider, feature_root):
+    options = {'custom_ops': list(GUARDED_OPERATORS)}
     if (Path(provider) / 'features' / 'sh000300' / 'close.day.bin').is_file():
-        return {}
-    return {'feature_provider': feature_provider_config(feature_root)}
+        return options
+    return {**options, 'feature_provider': feature_provider_config(feature_root)}

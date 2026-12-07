@@ -10,6 +10,7 @@ from app.integrations.qlib.labels import label_description, label_expression, la
 from app.integrations.qlib.feature_catalog import FEATURE_ROOT, FUTURE_FEATURE_ROOT, available_fields, load_catalog
 from app.integrations.qlib.expressions import compile_expression
 from app.integrations.qlib.feature_store import feature_provider_options
+from app.integrations.qlib.guarded_ops import GUARDED_OPERATORS
 from app.services.factor_library import builtins, validate_factor
 
 DATA_ROOT = STOCK_DATA_ROOT  # Compatibility export for existing integrations.
@@ -248,7 +249,9 @@ class QlibPreparationBackend:
                     raise RuntimeError('字段数据目录不完整')
             elif not exists_qlib_data(data_dir):
                 GetData(delete_zip_file=True).qlib_data(target_dir=str(data_dir), region="cn", interval="1d", delete_old=False, exists_skip=True)
-            options = feature_provider_options(data_dir, feature_root) if (asset_type == 'future' or data_dir == DATA_DIR) and feature_root.is_dir() else {}
+            options = (feature_provider_options(data_dir, feature_root)
+                       if (asset_type == 'future' or data_dir == DATA_DIR) and feature_root.is_dir()
+                       else {'custom_ops': list(GUARDED_OPERATORS)})
             qlib.init(provider_uri=str(data_dir), region="cn", kernels=1, **options)
             calendar = D.calendar(freq="day")
             if not len(calendar): raise RuntimeError("交易日历为空")

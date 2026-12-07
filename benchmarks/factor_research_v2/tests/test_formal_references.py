@@ -7,10 +7,24 @@ import pytest
 
 from benchmarks.factor_research_v2.artifacts import read_alpha20
 from benchmarks.factor_research_v2.common import DIRECTORY, sha, write
-from benchmarks.factor_research_v2.evaluation import formal_seed_candidate
+from benchmarks.factor_research_v2.evaluation import formal_seed_candidate, recorded_seed_candidate
 from benchmarks.factor_research_v2.formal_registration import terminal_sources
 from benchmarks.factor_research_v2.references import formal_seed_factors as seed
 from benchmarks.factor_research_v2.runner import load_tasks
+
+
+def test_recorded_seed_selection_binds_first_implementation_to_evaluation():
+    first = {'id': 'source:factor', 'role': 'original_seed', 'implementation_sha256': 'digest',
+             'seed_version': 1, 'expression': '$close'}
+    ledger = {'studies': [{'session_id': 'study', 'original_seed_specification': {'task_id': 'F001'},
+                           'first_seed_implementation': first}]}
+    original = {'name': 'Implementation', 'expression': '$close', 'lineage': first}
+    derived = {'name': 'Original Seed', 'expression': '$close'}
+    revision = {**original, 'lineage': {**first, 'seed_version': 2, 'role': 'seed_revision'}}
+    batch = {'session_id': 'study', 'factors': [derived, revision, original]}
+    assert recorded_seed_candidate([batch], ledger, 'F001') == (batch, original)
+    assert recorded_seed_candidate([{**batch, 'factors': [derived, revision]}], ledger, 'F001') == (None, None)
+    assert recorded_seed_candidate([{**batch, 'session_id': 'other'}], ledger, 'F001') == (None, None)
 
 
 def panel(close, volume):

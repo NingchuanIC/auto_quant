@@ -11,6 +11,7 @@ from langchain_core.messages import HumanMessage
 from app.llm.chat_model import build_chat_model
 from app.llm.gateway import LLMRequest
 from app.llm.providers.deepseek import ChatCompletionProvider
+from app.llm.settings import use_direct_deepseek
 from benchmarks.factor_research_v2 import runner
 from benchmarks.factor_research_v2.model import DEFAULT_MODEL, BenchmarkModel
 from benchmarks.factor_research_v2.rd_chat import rd_chat_transport
@@ -31,6 +32,21 @@ def test_credential_is_selected_by_provider_and_excluded_from_worker_environment
     assert not {'OPENAI_API_KEY', 'DEEPSEEK_API_KEY'}.intersection(env)
     assert env['QUANT_OPENAI_MAX_TOKENS'] == '8192' and env['PYTHONHASHSEED'] == '43'
     assert runner.credential(DEFAULT_MODEL) == 'placeholder-deepseek'
+
+
+@pytest.mark.asyncio
+async def test_direct_deepseek_bypasses_the_proxy_for_both_research_clients(monkeypatch):
+    monkeypatch.setenv('HTTPS_PROXY', 'http://localhost:65535')
+    monkeypatch.setenv('NO_PROXY', 'localhost')
+    use_direct_deepseek()
+    use_direct_deepseek()
+    assert os.environ['NO_PROXY'] == 'localhost,api.deepseek.com'
+    for sdk in (httpx, httpx2):
+        async with sdk.AsyncClient() as client:
+            official = sdk.URL('https://api.deepseek.com')
+            unrelated = sdk.URL('https://example.com')
+            assert client._transport_for_url(official) is client._transport
+            assert client._transport_for_url(unrelated) is not client._transport
 
 
 @pytest.mark.asyncio

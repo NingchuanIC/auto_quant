@@ -10,7 +10,10 @@ from app.cli.metrics import QLIB_KEYS, finite
 
 
 def initialization_options(plan):
+    from .guarded_ops import GUARDED_OPERATORS
+
     options = dict(plan['workflow']['qlib_init'])
+    options['custom_ops'] = [*GUARDED_OPERATORS, *(options.get('custom_ops') or [])]
     if plan['dataset']['layout'] == 'field-first':
         from .feature_store import feature_provider_config
 

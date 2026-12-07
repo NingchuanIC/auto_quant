@@ -10,6 +10,7 @@ from app.core.config import ARTIFACT_ROOT
 from app.integrations.qlib.expressions import UnsafeExpression, compile_expression
 from app.integrations.qlib.feature_catalog import load_catalog
 from app.integrations.qlib.labels import LabelHorizon, label_expression, last_signal_day
+from app.integrations.qlib.run_protocol import current_protocol
 from app.modules.evaluation.contracts import EvaluationInput, EvaluationOutput
 from app.modules.experiment.contracts import ExperimentInput, ExperimentOutput
 from app.services.factor_library import FIELD
@@ -71,6 +72,7 @@ class DiagnosticInput(Contract):
     split: Split
     window: DateRange
     signal_window: DateRange
+    recorder_window: DateRange | None = Field(default=None, exclude_if=lambda value: value is None)
     expected_signal_days: int = Field(ge=5)
     market: Market
     pool: Pool
@@ -114,6 +116,7 @@ class DiagnosticReport(Contract):
     sample_purpose: Literal['iteration', 'assessment_only']
     window: DateRange
     signal_window: DateRange
+    recorder_window: DateRange | None = Field(default=None, exclude_if=lambda value: value is None)
     expected_signal_days: int = Field(ge=5)
     pool: Pool
     label_horizon_days: LabelHorizon
@@ -256,6 +259,22 @@ def risk_fields(risk, market):
     return set()
 
 
+def diagnostic_windows(window, days, horizon, min_days, segments, segment, *, native):
+    if not days or window.start < min(days) or window.end > max(days):
+        raise ResearchError('INSUFFICIENT_COVERAGE', '交易日历未覆盖已批准的诊断区间。')
+    eligible = sorted(day for day in days if window.start <= day <= window.end)
+    if len(eligible) != len(set(eligible)):
+        raise ResearchError('INCOMPATIBLE_DATASET', '交易日历存在重复日期。')
+    count = len(eligible) - horizon - 1
+    if count < min_days:
+        raise ResearchError('INSUFFICIENT_COVERAGE', '冻结区间剔除标签尾部后达不到最少交易日。')
+    cutoff = last_signal_day(eligible, horizon)
+    expected = (str(window.start), str(window.end if native else cutoff))
+    if (segments or {}).get(segment) not in (expected, list(expected)):
+        raise ResearchError('DATA_LEAKAGE_RISK', f'实验训练记录的 {segment} 区间与批准的标签边界不一致。')
+    return DateRange(start=window.start, end=cutoff), count
+
+
 def diagnostic_preflight(action, params, schema=DiagnosticInput, *, extra_fields=()):
     market = action.session['market']
     trained, evaluated, lineage, iteration = check_sources(action, params.split)
@@ -313,18 +332,21 @@ def diagnostic_preflight(action, params, schema=DiagnosticInput, *, extra_fields
             raise ResearchError('INCOMPATIBLE_DATASET', f'冻结因子 {factor.name} 无法读取：{exc}') from None
         fields.update(name.lower() for name in FIELD.findall(factor.expression))
     data, dates = dataset(market, settings.market, fields)
-    days = [day for day in dates if window.start <= day <= window.end]
-    expected_days = len(days) - settings.label_horizon_days - 1
-    if expected_days < params.min_valid_days:
-        raise ResearchError('INSUFFICIENT_COVERAGE', '冻结区间剔除标签尾部后达不到最少交易日。')
     if settings.instrument_limit is not None and settings.instrument_limit < params.min_instruments:
         raise ResearchError('INSUFFICIENT_COVERAGE', '冻结实验的标的数上限低于本次审批的最少标的数。')
-    cutoff = last_signal_day(sorted(days), settings.label_horizon_days)
     segment = 'valid' if validation and not approved.research_validation_only else 'test'
-    if (meta.get('segments') or {}).get(segment) not in ((str(window.start), str(cutoff)), [str(window.start), str(cutoff)]):
-        raise ResearchError('DATA_LEAKAGE_RISK', f'实验训练记录缺少或不匹配剔除标签尾部后的 {segment} 区间。')
+    boundary = meta.get('label_boundary_policy')
+    if boundary is None:  # Older receipts rely on the frozen launcher protocol.
+        protocol = current_protocol()
+        boundary = 'native' if protocol and protocol.native_label_boundaries and not approved.research_validation_only else 'purged'
+    if boundary not in ('native', 'purged') or (approved.research_validation_only and boundary != 'purged'):
+        raise ResearchError('INCOMPATIBLE_ARTIFACT', '源实验的标签边界策略无效。')
+    native = boundary == 'native'
+    signal_window, expected_days = diagnostic_windows(window, dates, settings.label_horizon_days, params.min_valid_days,
+                                                     meta['segments'], segment, native=native)
     inp = schema(source_artifact_ids=[trained['id'], *([evaluated['id']] if evaluated else [])],
-                 market=market, pool=settings.market, window=window, signal_window=DateRange(start=window.start, end=cutoff),
+                 market=market, pool=settings.market, window=window, signal_window=signal_window,
+                 recorder_window=window if native else None,
                  expected_signal_days=expected_days,
                  label_horizon_days=settings.label_horizon_days, baseline=baseline, candidates=candidates,
                  recorders=recorders, validation_records=validation_records, label_fingerprint=fingerprint, fields=sorted(fields),
@@ -341,4 +363,5 @@ async def run_diagnostic(action, method, input_schema, report_schema):
         'method': method, 'input': inp.model_dump(mode='json'),
     })
     output = report_schema.model_validate(result)
-    return Result(output, evidence=output.model_dump(mode='json'))
+    error = ResearchError('INSUFFICIENT_COVERAGE', output.summary) if output.status == 'insufficient' else None
+    return Result(output, evidence=output.model_dump(mode='json'), error=error)

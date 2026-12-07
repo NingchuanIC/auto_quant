@@ -7,6 +7,8 @@ from time import perf_counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from app.integrations.qlib.factor_values import InvalidFactorValues
+
 class RollingSampleShortage(ValueError):
     """A rolling split contains no usable data for fitting or scoring."""
 
@@ -55,7 +57,8 @@ def main():
     from qlib.data.dataset.handler import DataHandlerLP
     from qlib.data.dataset.loader import QlibDataLoader
     from qlib.data.dataset.processor import RobustZScoreNorm, Fillna, DropnaLabel
-    from app.integrations.qlib.processors import ControlFeatureSelector
+    from app.integrations.qlib.factor_values import candidate_relations
+    from app.integrations.qlib.processors import CandidateNumericValidity, ControlFeatureSelector
     from qlib.workflow import R
     from qlib.workflow.record_temp import SignalRecord
     from app.integrations.qlib.daily_rank_ic import FILENAME, daily_rank_ic
@@ -87,9 +90,10 @@ def main():
     for factor in baseline: validate_factor(factor['name'], factor['expression'], factor['required_fields'], settings.asset_type)
     base_expr = [compile_expression(factor['expression'], settings.asset_type) for factor in baseline]
     base_names = [f'BASE_{i+1}' for i in range(len(baseline))]
-    # Never let a signal use an exit price beyond its own split.
+    native_boundaries = bool(protocol and protocol.native_label_boundaries and not inp.research_validation_only)
+
     def purged_end(start, end):
-        if protocol and protocol.native_label_boundaries and not inp.research_validation_only:
+        if native_boundaries:
             return str(end)
         dates = D.calendar(start_time=str(start), end_time=str(end), freq="day")
         return str(last_signal_day(dates, settings.label_horizon_days).date())
@@ -102,9 +106,10 @@ def main():
     data_end = prediction_segment[1]
     # Qlib SignalRecord asks for the "test" alias. In V2 it receives only validation rows.
     segments = {"train":(str(settings.train_start), train_end), "valid":(str(settings.valid_start), valid_end), "test":prediction_segment}
-    if not protocol or not protocol.native_label_boundaries or inp.research_validation_only:
+    if not native_boundaries:
         emit("log", message=f"各区间末尾剔除 {settings.label_horizon_days + 1} 个信号交易日，避免使用区间外收盘价。")
     group_results = []
+    relations = []
     sample_fingerprint = None
     rolling = bool(inp.rank_ic_source and inp.rank_ic_source.window_number)
     if rolling and settings.model != 'LinearModel':
@@ -151,6 +156,7 @@ def main():
         if frame is not None:
             loader = joined_loader(loader, frame, added_columns)
         processors = [] if include_new else [ControlFeatureSelector(len(new_expr) + len(added_columns), only=ablation_index)]
+        processors.append(CandidateNumericValidity([f'NEW_{i+1}' for i in kept], *segments['train']))
         learn = [DropnaLabel()]
         rd_template = protocol and protocol.rd_agent_template
         rd_initial = rd_template and len(expr) == 20 and all(f['id'].startswith('rd-alpha20:') for f in baseline)
@@ -162,6 +168,13 @@ def main():
         started = perf_counter()
         handler = DataHandlerLP(instruments=instruments, start_time=str(settings.train_start), end_time=str(data_end), data_loader=shared_loader or loader, infer_processors=processors, learn_processors=learn)
         dataset = DatasetH(handler=handler, segments=segments)
+        if include_new and capture_validation and not inp.rank_ic_source and ablation_index is None:
+            validation_days = D.calendar(start_time=str(settings.valid_start), end_time=str(settings.valid_end), freq='day')
+            if len(validation_days) >= settings.label_horizon_days + 2:
+                comparison_end = last_signal_day(validation_days, settings.label_horizon_days).date()
+                raw = dataset.prepare(slice(str(settings.valid_start), str(comparison_end)),
+                                      col_set='feature', data_key=DataHandlerLP.DK_R)
+                relations = candidate_relations(raw, baseline, factors)
         emit("timing", group=group, stage="dataset", seconds=perf_counter()-started)
         if shared_loader is not None or os.environ.get('AUTOQUANT_AUDIT_PANELS') == '1':
             from app.integrations.qlib.research_cache import digest, panel_digest
@@ -312,12 +325,16 @@ def main():
             path.write_text(json.dumps(document, ensure_ascii=False, allow_nan=False), encoding='utf-8')
             recorder.log_artifact(str(path))
     emit("result", groups=group_results, tracking_uri=tracking.as_uri(), segments=segments,
-         sample_fingerprint=sample_fingerprint)
+         label_boundary_policy='native' if native_boundaries else 'purged', sample_fingerprint=sample_fingerprint,
+         candidate_relations=relations)
 
 if __name__ == "__main__":
     try: main()
     except RollingSampleShortage as exc:
         emit("error", reason="rolling_sample_shortage", message=str(exc))
+        sys.exit(1)
+    except InvalidFactorValues as exc:
+        emit('error', reason='invalid_factor_values', message=str(exc))
         sys.exit(1)
     except Exception as exc:
         emit("error", message=f"{type(exc).__name__}: {str(exc)[:600]}")

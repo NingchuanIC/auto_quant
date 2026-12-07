@@ -110,3 +110,6 @@ V2 采用独立的 `python -m benchmarks.factor_research_v2` 入口。产品 CLI
 后端全量回归 438 通过、6 跳过，前端 Vitest 68 通过。验证包含 Mock 生命周期和独立运行隔离、预算和拒批、SIGINT 的真实子进程回收、用原生 MLflow Recorder 对照 RD-Agent 指标提取、Alpha20 在本地合成行情上的数值、真实 Qlib 进程使用外部 CSV 因子及自定义组合参数，以及 Director 的文件/证据工具无法读取分离的 Holdout 结果。测试数据和 Mock 结论仅用于检查实现。
 
 本机默认研究进程缺有效行情池及已配置的 DeepSeek key。真实研究、真实 Holdout 及完整 RD-Agent 对跑均未进行。Parquet fixture 因本地 PyArrow/NumPy 不兼容而跳过。
+## 预算驱动模式
+
+在现有 `research` 入口中传入 `--research-mode budget_driven --minutes 30 --request "<研究问题>"` 即可使用预算驱动模式。Adaptive 仍为默认模式。预算驱动模式复用冻结配置、注册阶段与因子接受阈值，并在预算允许时从已有证据启动下一轮。 [Windows Conda 启动与恢复](BUDGET_DRIVEN_RESEARCH_MODE.md)

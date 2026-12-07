@@ -24,6 +24,8 @@ class ReflectionOptions(Contract):
         default=None,
         description="Optional review scope: 'assessment_only' or 'propose_followup'. Omit or pass null to let the reviewer decide.",
     )
+    research_direction: str = Field(default='', max_length=500, exclude_if=lambda value: not value,
+                                    description='Optional change of research direction using validation evidence.')
 
     @field_validator('mode', mode='before')
     @classmethod
@@ -130,13 +132,18 @@ def reflection_preflight(action, params):
                 and iteration < max_iters
             ):
                 resolved_mode = 'propose_followup'
-        inp = RegisteredReflectionInput(**inputs, aggregate_sections=observations, review_request=action.research_question, mode=resolved_mode)
+        question = action.research_question
+        if params.research_direction:
+            question += '\n新研究方向：' + params.research_direction
+        inp = RegisteredReflectionInput(**inputs, aggregate_sections=observations, review_request=question, mode=resolved_mode)
     else:
         inp = ReflectionInput(**inputs)
     record_input(action, inp, lineage, iteration)
 
 
 def approve_reflection(action, params, records):
+    if records.items('seed_specification'):
+        action.metadata['tracks_seed'] = True
     stage_input = action.metadata.get('stage_input')
     if not isinstance(stage_input, dict) or 'review_request' not in stage_input:
         return
@@ -163,7 +170,10 @@ async def run_reflection(action, params):
     try:
         output = await LLMReflection(gateway(action), isolate_holdout=True).execute(inp, action.context)
     except DeepSeekError as exc:
-        raise ResearchError('MODEL_STAGE_FAILED', str(exc), retryable=True) from None
+        raise ResearchError('MODEL_STAGE_FAILED', str(exc), reason=exc.reason, retryable=True) from None
+    if action.metadata.get('tracks_seed'):
+        for candidate in output.next_factor_specifications:
+            candidate.submission_role = 'derived_candidate'
     return Result(output, evidence={'assessment': output.hypothesis_assessment, 'decision': output.decision,
                                     'rationale': output.rationale, 'limitations': output.limitations})
 

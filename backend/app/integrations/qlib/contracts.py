@@ -19,6 +19,9 @@ class FactorSpecification(Contract):
     frequency: str = "day"
     expected_direction: str = "positive"
     implementation_type: Literal["QLIB_EXPRESSION", "QLIB_CUSTOM_OPERATOR", "CUSTOM_PYTHON"]
+    submission_role: Literal['original_seed', 'seed_revision', 'derived_candidate'] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
 
 class QlibDataConfig(Contract):
     provider_uri: str | None = None

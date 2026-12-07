@@ -157,6 +157,10 @@
     },
     "seed_validation": ".runtime/factor-research-v2/formal-seed-research-audit.json"
   },
+  "runtime_evaluator": {
+    "sha256": "3a97f251d898d566c0396839eac5a3e338a8cdf8a6c7cce696ed0b02bec8ae64",
+    "scope": "Read runtime terminal statuses and versioned Seed receipts for research exports."
+  },
   "formal_recovery_adapter": {
     "original_evaluator": ".runtime/factor-research-v2/evaluation.formal-frozen-2026-12-05.py",
     "recovery_evaluator_sha256": "f38e5e4dcb64dcbc0be8b4b07ab0b52e9aed4da1dc97fb127bc364272be95b8d",

@@ -5,6 +5,7 @@ import re
 
 from app.modules.preparation.contracts import PreparationSettings
 from app.research_v2.contracts import ResearchError
+from app.research_v2.mode import ResearchMode
 from app.services.factor_library import FIELD, FactorLibrary
 from app.core.config import ARTIFACT_ROOT
 
@@ -15,19 +16,27 @@ class RunLibrary(FactorLibrary):
     def __init__(self, path, initial):
         super().__init__(path)
         self.initial = initial
+        self.incumbent_ids = None
         with self.connect():
             pass
 
     def list(self, asset_type):
-        return self.initial + [f for f in super().list(asset_type) if f['category'] == 'research']
+        factors = self.initial + [f for f in super().list(asset_type) if f['category'] == 'research']
+        if self.incumbent_ids is None:
+            return factors
+        by_id = {factor['id']: factor for factor in factors}
+        return [by_id[identifier] for identifier in self.incumbent_ids]
 
     def promote(self, batch, asset_type):
+        ids = []
         for factor in batch['factors']:
             expression = factor['qlib_expression']
-            self.add(asset_type=asset_type, category='research', name=factor['factor_name'],
+            saved = self.add(asset_type=asset_type, category='research', name=factor['factor_name'],
                      expression=expression, required_fields=sorted({m.lower() for m in FIELD.findall(expression)}),
                      description=factor['description'], source=batch['experiment_id'],
                      research_key=f'{batch["experiment_id"]}:{factor["factor_id"]}', specification=factor)
+            ids.append(saved)
+        return [factor['id'] for factor in batch['baseline']] + ids
 
 
 class HeadlessApprovalPolicy:
@@ -36,6 +45,7 @@ class HeadlessApprovalPolicy:
         self.settings = PreparationSettings.model_validate(frozen['settings'])
         self.fields = frozenset(frozen['allowed_fields'])
         self.allowed = frozenset(frozen['allowed_stages'])
+        self.budget_driven = frozen.get('research_mode') == ResearchMode.BUDGET_DRIVEN
 
     def baseline(self):
         if self.frozen['factor_policy'] == 'cumulative':
@@ -58,8 +68,14 @@ class HeadlessApprovalPolicy:
         else:
             baseline = self.baseline()
         IDs = [factor['id'] for factor in baseline]
-        wanted = {**self.frozen['settings'], 'baseline_factor_ids': IDs}
         supplied = params.settings.model_dump(mode='json', exclude_unset=True) if params.settings else {}
+        selected = supplied.get('baseline_factor_ids')
+        if self.budget_driven and selected is not None and action.frozen is None:
+            initial = {factor['id'] for factor in self.library.initial}
+            if not initial <= set(selected) <= set(IDs):
+                raise ResearchError('HEADLESS_SCOPE', '可消融研究新增因子，须保留完整初始对照库。')
+            IDs = selected
+        wanted = {**self.frozen['settings'], 'baseline_factor_ids': IDs}
         if any(wanted.get(key) != value for key, value in supplied.items() if key != 'baseline_factors'):
             raise ResearchError('HEADLESS_SCOPE', '身份、标的池、模型、窗口和基线已经冻结。')
         if supplied.get('baseline_factors') is not None:
@@ -81,6 +97,11 @@ class HeadlessApprovalPolicy:
         hypothesis = registry.entries.get('stage.hypothesis')
         if hypothesis:
             registry.entries['stage.hypothesis'] = replace(hypothesis, prepare_parameters=self.hypothesis_parameters)
+        reflection = registry.entries.get('stage.reflection')
+        if self.budget_driven and reflection:
+            registry.entries['stage.reflection'] = replace(
+                reflection, prepare_parameters=lambda action, params: params.model_copy(update={'mode': 'propose_followup'}),
+            )
         evaluation = registry.entries.get('stage.evaluation')
         if self.frozen['profile'] and evaluation:
             executor = evaluation.executor
@@ -101,8 +122,11 @@ class HeadlessApprovalPolicy:
 
     @staticmethod
     def hypothesis_parameters(action, params):
-        if not action.artifacts and params.research_request not in (None, action.session['brief']):
-            raise ResearchError('HEADLESS_SCOPE', '首轮研究目标已冻结。')
+        if not action.artifacts:
+            brief = action.session['brief']
+            interpretation = params.proposed_interpretation or params.research_request
+            return params.model_copy(update={'research_request': brief,
+                                             'proposed_interpretation': interpretation if interpretation != brief else None})
         return params
 
     def rejection(self, proposal):
@@ -111,7 +135,7 @@ class HeadlessApprovalPolicy:
         if proposal['capability_id'] == 'stage.walk_forward' and 'stage.report' not in self.allowed:
             return '滚动复核的自动收尾需要授权聚合报告。'
         scope = proposal['preflight']
-        if scope.get('iteration', 1) > self.frozen['max_iterations']:
+        if not self.budget_driven and scope.get('iteration', 1) > self.frozen['max_iterations']:
             return '已到最大研究轮数，请基于已有证据收尾。'
         if proposal.get('confirmation_reason'):
             return ('无法取得新增授权。' + self.preferences())[:1900]
@@ -128,11 +152,18 @@ class HeadlessApprovalPolicy:
     def preferences(self):
         settings = self.settings
         feedback = ('使用评估中 benchmark_metrics 的原生字段作为研究反馈。' if self.frozen['profile'] else '')
+        direction = (
+            '预算驱动。首轮随后准备、实验、评估。根据结果选专业诊断，再反思产生可执行的新方向。'
+            '用 stage.iteration 交接反思，再引用 StageIteration 提交下一轮假设。'
+            '接受、拒绝、重复、无结论或可选诊断失败后继续。基于当前验证最佳库和失败证据改变方向。'
+            '用 list_available_capabilities 查询参数契约，使用已提交的产物 ID，避免重复同一配置。'
+            if self.budget_driven else
+            f'最长{self.frozen["max_iterations"]}轮。读完证据后给出结构化结论。'
+        )
         return (f'无人值守授权，请勿请求新增权限。市场={settings.market}，模型={settings.model}，'
                 f'训练={settings.train_start}至{settings.train_end}，验证={settings.valid_start}至{settings.valid_end}，'
                 f'可见反馈={settings.test_start}至{settings.test_end}，标签={settings.label_horizon_days}日。'
-                f'最长{self.frozen["max_iterations"]}轮。预备阶段留空设置以使用冻结配置。'
-                '只研究原始目标范围内的因子。读完证据后给出结构化结论。'
+                '预备阶段留空设置以使用冻结配置。只研究原始目标范围内的因子。' + direction
                 + (f'每个候选批次最多 {self.frozen["candidate_limit"]} 项。'
                    if self.frozen.get('candidate_limit') else '')
                 + feedback + self.frozen.get('research_preferences', ''))

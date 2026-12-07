@@ -144,7 +144,7 @@ class Records:
         return self.conn.execute('SELECT 1 FROM deleted_sessions WHERE id=?', (self.session_id,)).fetchone() is not None
 
     def create_session(self, title, market, brief=None, *, approval_mode='manual', maximum_iterations=None,
-                       research_preferences=''):
+                       research_preferences='', research_mode=None):
         if self.was_deleted():
             raise ResearchError('SESSION_DELETED', '这项研究已删除，请使用新的请求开始研究。', 410)
         timestamp = now()
@@ -155,6 +155,7 @@ class Records:
             'iteration_summaries': {},
             'approval_mode': approval_mode, 'maximum_iterations': maximum_iterations,
             'research_preferences': research_preferences,
+            **({'research_mode': research_mode} if research_mode else {}),
         })
         self.event('session.created')
         return self.session()
@@ -311,6 +312,8 @@ class SessionStore:
                     'evidence': records.items('evidence'),
                     'conclusion_versions': records.conclusion_versions(), 'conclusion_revision': revision,
                     'agent_error': checkpoint_error or (latest.get('error') if not revision else None),
+                    'latest_turn_started_at': latest.get('created_at'),
+                    'failure_recoveries': records.items('failure_recovery'),
                     'retryable_event_turn_id': latest_turns[0]['id'] if checkpoint_error else None,
                     'artifacts': [public_artifact(item) for item in artifacts],
                     'activity': [json.loads(row[0]) for row in reversed(records.conn.execute(

@@ -247,6 +247,8 @@ async def run_worker(operation, action, payload):
         cwd=Path(__file__).resolve().parents[2], stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
     )
+    action.events.emit(action.context.run_id, 'ANALYSIS_WORKER_STARTED', descriptions[operation],
+                       payload={'worker_pid': process.pid})
     try:
         stdout, _ = await process.communicate((json.dumps(
             {'operation': operation, 'market': action.session['market'], **payload}, ensure_ascii=False,

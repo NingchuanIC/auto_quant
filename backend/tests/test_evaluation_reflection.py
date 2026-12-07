@@ -270,6 +270,45 @@ async def test_isolated_reflection_normalizes_fields_lookback_and_factor_name_id
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('bad_expression, bad_fields, message', [
+    ('Rank($volume)', ['$volume'], '函数 Rank 需要 2 个参数'),
+    ('Resi($volume,$volume,20)', ['$volume'], '时间趋势残差须写 Resi'),
+    ('Rank($close, 20)', ['$close'], '超出本研究分支的字段 $close，该分支仅允许 $volume'),
+])
+async def test_reflection_repairs_candidate_using_specific_validation_error(bad_expression, bad_fields, message):
+    from app.integrations.qlib.contracts import FactorSpecification
+    from app.modules.reflection.contracts import RegisteredReflectionInput
+
+    calls = []
+
+    class Provider:
+        async def generate(self, request):
+            calls.append(request.system_prompt)
+            if len(calls) == 1:
+                value = {'hypothesis_assessment': '信号变化有限', 'evidence_summary': '配对数据已验证',
+                         'limitations': [], 'rationale': '需要核验其他因果变换'}
+            else:
+                if len(calls) == 3:
+                    assert message in request.system_prompt
+                    assert '切换为由已有字段构造的因果变换' in request.system_prompt
+                value = {'original_factor_id': 'volume_signal', 'factor_prompt': {
+                    'factor_name': '量能滚动分位', 'description': '选择历史窗口中的信号排序',
+                    'qlib_expression': bad_expression if len(calls) == 2 else 'Rank($volume, 20)',
+                    'required_fields': bad_fields if len(calls) == 2 else ['$volume'],
+                }, 'rationale': '测试单标的滚动窗口内的排名'}
+            return LLMResponse(request_id=request.request_id, model='test', response=value)
+
+    factor = FactorSpecification(factor_id='volume_signal', factor_name='量能', description='量能均值',
+                                 hypothesis='预测短期收益', qlib_expression='Mean($volume, 20)',
+                                 required_fields=['$volume'], lookback_window=20, implementation_type='QLIB_EXPRESSION')
+    result = await LLMReflection(LLMGateway(Provider(), InMemoryEventBus()), isolate_holdout=True).execute(
+        RegisteredReflectionInput(factors=[factor], mode='propose_followup', experiment_history=[{'report_id': 'verified'}]),
+        ExecutionContext(run_id='research', iteration_id='iteration-1', correlation_id='test'),
+    )
+    assert result.next_factor_specifications[0].qlib_expression == 'Rank($volume, 20)'
+
+
+@pytest.mark.asyncio
 async def test_auto_mode_reflection_preflight_and_prior_expression_dedup():
     from app.integrations.qlib.contracts import FactorSpecification
     from app.modules.hypothesis.contracts import DataRequirement, FormulaDescription, HypothesisOutput

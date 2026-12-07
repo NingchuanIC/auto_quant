@@ -5,6 +5,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import re
+import yaml
 
 from .common import DIRECTORY, ROOT, read, reference_module, sha
 from .data_view import sha256_file
@@ -42,6 +43,8 @@ def read_batch(batch, results=None):
         raise ValueError(f'Missing or changed batch receipts in {batch}.')
     if 'llm' in report and report['llm'] != read_model_receipt(launch):
         raise ValueError(f'Evaluation model settings do not match the launch receipt in {batch}.')
+    if report.get('research_mode', 'adaptive') != launch.get('research_mode', 'adaptive'):
+        raise ValueError(f'Evaluation research mode differs from the launch receipt in {batch}.')
     expected = {(task['task_id'], method, launch['seed'])
                 for task in launch['tasks'] for method in launch['methods']}
     actual = [(row['task_id'], row['method'], row['random_seed']) for row in report['results']]
@@ -50,8 +53,52 @@ def read_batch(batch, results=None):
     return launch, report
 
 
+def verify_research_receipts(batch):
+    launch = read(batch / 'task_manifest.json')
+    mode = launch.get('research_mode', 'adaptive')
+    statuses = read(batch / 'pilot_status.json')
+    if not launch or sha(launch['tasks']) != launch.get('tasks_sha256') or mode not in ('adaptive', 'budget_driven'):
+        raise ValueError(f'Missing or invalid batch settings in {batch}.')
+    checked = 0
+    direct_deepseek = []
+    if mode == 'budget_driven' and 'autoquant' in launch['methods']:
+        for task in launch['tasks']:
+            task_id = task['task_id']
+            leaf = batch / 'methods' / 'autoquant' / task_id / f'seed-{launch["seed"]}'
+            actual = read(leaf / 'launch_result.json')
+            runtime = read(leaf / 'research/manifest.json')
+            status = statuses.get(f'{task_id}/autoquant')
+            if (actual.get('research_mode') != mode or actual.get('status') != status
+                    or actual.get('started_at_utc') != runtime.get('budget_started_at')
+                    or read_model_receipt(runtime) != read_model_receipt(launch)):
+                raise ValueError(f'Research launch settings differ for {task_id}.')
+            if 'api_network' in runtime:
+                if (runtime.get('provider') != 'deepseek' or runtime['api_network'] !=
+                        {'base_url': 'https://api.deepseek.com', 'proxy_bypass': True}):
+                    raise ValueError(f'Direct DeepSeek route differs for {task_id}.')
+                direct_deepseek.append(task_id)
+            config = yaml.safe_load((leaf / 'research/config.yaml').read_bytes())
+            if (config['research_mode'] != mode or config['worker']['seed'] != launch['seed']
+                    or config['budget_hours'] != launch['budget_hours_per_method']
+                    or config['dataset_sha256'] != launch['dataset_sha256']
+                    or runtime.get('config_sha256') != sha(config)
+                    or config['hypotheses'] != [task['input']]):
+                raise ValueError(f'Frozen runtime settings differ for {task_id}.')
+            summary = read(leaf / 'research/summary.json')
+            if summary.get('research_mode') != mode or summary.get('status') != status or runtime.get('status') != status:
+                raise ValueError(f'Research terminal summary differs for {task_id}.')
+            checked += 1
+    return {'batch': batch.name, 'research_mode': mode, 'runtime_receipts': checked,
+            'direct_deepseek_tasks': direct_deepseek,
+            'execution_states': statuses, 'llm': read_model_receipt(launch)}
+
+
 def verify_batch(batch, results=None):
     results = results or batch
+    if read(batch / 'task_manifest.json').get('research_mode') == 'budget_driven':
+        research = verify_research_receipts(batch)
+        if not (results / 'evaluation_summary.json').is_file():
+            return research
     launch, report = read_batch(batch, results)
     if source_evidence := report.get('research_sources'):
         from .formal_registration import terminal_sources
@@ -84,7 +131,8 @@ def verify_batch(batch, results=None):
             raise ValueError(f'Invalid Holdout matrix receipt for {folder}.')
         receipts += 1
     return {'batch': batch.name, 'evaluated_libraries': receipts, 'pilot_passed': report['pilot_passed'],
-            'execution_states': report['statuses'], 'llm': read_model_receipt(launch)}
+            'execution_states': report['statuses'], 'llm': read_model_receipt(launch),
+            'research_mode': launch.get('research_mode', 'adaptive')}
 
 
 def compare_budgets(batches):

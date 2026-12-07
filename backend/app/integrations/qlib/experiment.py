@@ -7,6 +7,7 @@ from app.integrations.qlib.labels import label_expression
 from app.contracts.base import ArtifactReference
 from app.contracts.research import ExperimentInput, ExperimentOutput
 from app.integrations.qlib.expressions import UnsafeExpression, validate_expression
+from app.integrations.qlib.factor_values import InvalidFactorValues
 from app.services.worker_job import launch_worker
 
 class ExperimentError(Exception): pass
@@ -50,7 +51,15 @@ class QlibExperimentBackend:
         groups = result["groups"]
         ref = lambda group, kind, artifact: ArtifactReference(uri=f"qlib://{group['experiment_id']}/{group['recorder_id']}/{artifact}", kind=kind, availability="existing")
         primary = groups[-1]
-        return ExperimentOutput(experiment_ref=ref(primary,"experiment", ""), recorder_ref=ref(primary,"recorder", ""), model_artifact=ref(primary,"model","model.pkl"), dataset_config_artifact=ref(primary,"dataset_config","dataset_config.pkl"), prediction_artifact=ref(primary,"predictions","pred.pkl"), label_artifact=ref(primary,"labels","label.pkl"), training_metadata={"model":inp.preparation.settings.model, "tracking_uri":result["tracking_uri"], "segments":result["segments"], "settings":inp.preparation.settings.model_dump(mode="json"), "trained":True, "label_expression":label_expression(inp.preparation.settings.label_horizon_days), "sample_fingerprint":result["sample_fingerprint"]}, execution_status="COMPLETED", group_results=groups)
+        metadata = {"model": inp.preparation.settings.model, "tracking_uri": result["tracking_uri"],
+                    "segments": result["segments"], "settings": inp.preparation.settings.model_dump(mode="json"),
+                    "trained": True, "label_expression": label_expression(inp.preparation.settings.label_horizon_days),
+                    "sample_fingerprint": result["sample_fingerprint"]}
+        if 'label_boundary_policy' in result:
+            metadata['label_boundary_policy'] = result['label_boundary_policy']
+        if 'candidate_relations' in result:
+            metadata['candidate_relations'] = result['candidate_relations']
+        return ExperimentOutput(experiment_ref=ref(primary,"experiment", ""), recorder_ref=ref(primary,"recorder", ""), model_artifact=ref(primary,"model","model.pkl"), dataset_config_artifact=ref(primary,"dataset_config","dataset_config.pkl"), prediction_artifact=ref(primary,"predictions","pred.pkl"), label_artifact=ref(primary,"labels","label.pkl"), training_metadata=metadata, execution_status="COMPLETED", group_results=groups)
 
     async def execute_official(self, plan, context):
         return await self._run_worker({"official_workflow": plan}, context, context.run_id)
@@ -58,6 +67,8 @@ class QlibExperimentBackend:
     async def _run_worker(self, payload, context, worker_run_id):
         process = await launch_worker(sys.executable, "-X", "utf8", "-u", "-m", "app.integrations.qlib.train_worker", cwd=str(Path(__file__).resolve().parents[3]), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
         self.processes[context.run_id] = process
+        self.events.emit(context.run_id, "TRAINING_WORKER_STARTED", "Qlib 训练子进程已启动",
+                         payload={"worker_pid": process.pid})
         try:
             process.stdin.write((json.dumps(payload) + "\n").encode("utf-8"))
             try: await process.stdin.drain()
@@ -82,7 +93,8 @@ class QlibExperimentBackend:
                     self.events.emit(context.run_id, "MODEL_FIT_STARTED", "模型拟合开始", module_name="experiment",
                                      stage="experiment", payload={"group": item["group"], "worker_run_id": worker_run_id})
                 elif kind == "error":
-                    error_type = RollingSampleShortage if item.get("reason") == "rolling_sample_shortage" else ExperimentError
+                    error_type = {'rolling_sample_shortage': RollingSampleShortage,
+                                  'invalid_factor_values': InvalidFactorValues}.get(item.get('reason'), ExperimentError)
                     failure = error_type(item.get("message", "训练失败"))
                 elif kind == "progress": self.events.emit(context.run_id, "TRAINING_PROGRESS", "训练中", module_name="experiment", stage="experiment", payload={k:item[k] for k in ("group", "current", "total", "metrics")})
                 elif kind in ("log", "group"):

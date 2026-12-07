@@ -1,5 +1,6 @@
 from ...capabilities import Result, require_types
 from ...contracts import ResearchError
+from ...mode import ResearchMode
 from ..common import (
     IterationHandoff,
     check_factor_expressions,
@@ -25,6 +26,7 @@ class HypothesisOptions(Contract):
         description='仅填写训练与数据切分设置（如 market、model、超参数、日期区间、label_horizon_days=1或5；系统5日标签固定为 Ref($close,-6)/Ref($close,-1)-1，无需手写标签公式，切勿放入候选因子公式或后续 stage.neutralization/evaluation 诊断计划）。默认可留空。',
     )
     revision_feedback: str = Field(default='', max_length=2000)
+    proposed_interpretation: str | None = Field(default=None, max_length=4000, exclude_if=lambda value: value is None)
 
 
 def hypothesis_preflight(action, params):
@@ -36,6 +38,8 @@ def hypothesis_preflight(action, params):
     if not request or not request.strip():
         raise ResearchError('MISSING_HYPOTHESIS', '请先输入研究假设')
     context = {'asset_type': action.session['market'], 'require_executable_factors': iteration > 1}
+    if params.proposed_interpretation and not handoff:
+        context['proposed_interpretation'] = params.proposed_interpretation
     if params.revision_feedback:
         context['review_feedback'] = params.revision_feedback
     lineage = {}
@@ -58,7 +62,7 @@ async def run_hypothesis(action, params):
     except HypothesisBlockedError as exc:
         raise ResearchError('HYPOTHESIS_BLOCKED', str(exc), reason=exc.reason) from None
     except DeepSeekError as exc:
-        raise ResearchError('MODEL_STAGE_FAILED', str(exc), retryable=True) from None
+        raise ResearchError('MODEL_STAGE_FAILED', str(exc), reason=exc.reason, retryable=True) from None
     checked_hypothesis(output, action.session['market'])
     return Result(output, evidence={'hypothesis': output.hypothesis_description, 'factors': len(output.factor_specifications),
                                     'required_fields': sorted(set(output.required_variables)),
@@ -69,8 +73,40 @@ async def run_hypothesis(action, params):
 def approve_input(action, params, records):
     session = action.session
     frozen = action.frozen
-    if not action.artifacts and any(a['type'] == 'StageHypothesis' and a['quality'] == 'verified' for a in records.items('artifact')):
-        raise ResearchError('INCOMPATIBLE_ARTIFACT', '已有首轮假设，下一轮研究假设须引用 StageIteration。')
+    if not action.artifacts:
+        previous = next((a for a in reversed(records.items('artifact'))
+                         if a['type'] == 'StageHypothesis' and a['quality'] == 'verified'), None)
+        if previous and frozen is None:
+            executions = records.recent('execution', 1)
+            latest = executions[0] if executions else {}
+            proposal = records.get('proposal', latest['proposal_id']) if latest else {}
+            lineage = proposal.get('preflight', {}).get('stage_lineage', {})
+            reasons = {'INVALID_FACTOR_VALUES'}
+            related = lineage.get('hypothesis') == previous['id']
+            if session.get('research_mode') == ResearchMode.BUDGET_DRIVEN:
+                reasons |= {'PREPARATION_BLOCKED', 'INVALID_FACTOR', 'EXECUTION_FAILED', 'OUTPUT_VALIDATION_FAILED'}
+                if lineage.get('revised_hypothesis') == previous['id']:
+                    reasons.add('HYPOTHESIS_BLOCKED')
+                    related = True
+            if (not params.revision_feedback or previous['metadata']['iteration'] != 1
+                    or (latest.get('error') or {}).get('code') not in reasons
+                    or not related):
+                raise ResearchError('INCOMPATIBLE_ARTIFACT', '已有首轮假设，后续研究须引用 StageIteration 或修订数值失败的假设。')
+            action.metadata['stage_lineage']['revised_hypothesis'] = previous['id']
+        elif previous and frozen.get('stage_lineage', {}).get('revised_hypothesis'):
+            if frozen['stage_lineage']['revised_hypothesis'] != previous['id']:
+                raise ResearchError('STALE_PROPOSAL', '待修订的假设已经变化。')
+            action.metadata['stage_lineage']['revised_hypothesis'] = previous['id']
+        elif previous:
+            raise ResearchError('STALE_PROPOSAL', '首轮假设已提交。')
+    specifications = records.items('seed_specification')
+    if specifications:
+        action.metadata['stage_input']['context']['original_seed_task_id'] = specifications[0]['task_id']
+        if not action.artifacts and (
+            (frozen is not None and frozen['stage_input']['context'].get('validate_seed_arithmetic'))
+            or (frozen is None and session.get('research_mode') == ResearchMode.BUDGET_DRIVEN)
+        ):
+            action.metadata['stage_input']['context']['validate_seed_arithmetic'] = True
     if not action.artifacts and session.get('brief'):
         # Bind the user's words to the approval, even when another tab sends a later message.
         if frozen is not None:

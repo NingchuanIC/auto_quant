@@ -58,6 +58,7 @@ def context(scope, frame, limitations=()):
     result['limitations'] = [
         '比较使用已冻结方案及共同有效样本，样本筛选可能影响代表性。',
         '验证期证据可用于迭代；测试期只用于评议冻结方案。',
+        *(['原生 Recorder 的尾部信号已排除。源模型仍按原实验的训练与早停区间拟合。'] if scope.recorder_window else []),
         *limitations,
     ]
     return result

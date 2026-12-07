@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 
@@ -49,6 +50,51 @@ def test_formal_plan_stops_before_preflight_or_model_when_pilot_has_not_passed(m
     with pytest.raises(SystemExit) as stopped:
         runner.main(['--split', 'formal'], execute=True)
     assert stopped.value.code == 2
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='The benchmark supervisor runs Windows native workers')
+@pytest.mark.parametrize('crashes', [1, 2])
+def test_native_supervisor_recovers_abnormal_worker_exit_with_original_deadline(tmp_path, monkeypatch, crashes):
+    task = runner.load_tasks('development_tasks.jsonl')[0]
+    batch = tmp_path / 'batch'
+    leaf = batch / 'methods' / 'autoquant' / task['task_id'] / 'seed-42'
+    monkeypatch.setattr(runner, 'OUTPUT', tmp_path)
+    monkeypatch.setattr(runner, 'preflight', lambda _: 'fixture-data')
+    monkeypatch.setattr(runner, 'credential', lambda _: 'fixture-only')
+    original_popen = subprocess.Popen
+    starts = []
+    crash = (
+        "from pathlib import Path\n"
+        "research = Path('research')\n"
+        "research.mkdir(exist_ok=True)\n"
+        "(research / 'committed-experiment').write_text('saved-factor')\n"
+        "raise SystemExit(17)\n"
+    )
+    finish = (
+        "from pathlib import Path\n"
+        "research = Path('research')\n"
+        "assert (research / 'committed-experiment').read_text() == 'saved-factor'\n"
+        "(research / 'summary.json').write_text('{\"status\":\"BUDGET_EXHAUSTED\"}')\n"
+    )
+
+    def start(command, **kwargs):
+        starts.append(command[9])
+        source = crash if len(starts) <= crashes else finish
+        return original_popen([sys.executable, '-c', source], **kwargs)
+
+    monkeypatch.setattr(subprocess, 'Popen', start)
+    settings = {'hours': 0.5, 'seed': 42, 'research_mode': 'budget_driven'}
+    assert runner.pilot(batch, [task], ['autoquant'], **settings) == (crashes == 2)
+    assert len(starts) == 2
+    if crashes == 2:
+        assert not (leaf / 'launch_result.json').exists()
+        assert read(leaf / 'supervisor.json')['status'] == 'INTERRUPTED'
+        assert runner.pilot(batch, [task], ['autoquant'], resume=True, **settings) == 0
+    assert len(set(starts)) == 1
+    attempts = [json.loads(line) for line in (leaf / 'supervisor_attempts.jsonl').read_text().splitlines()]
+    assert [row['status'] for row in attempts] == ['INTERRUPTED'] * crashes + ['BUDGET_EXHAUSTED']
+    assert len({row['deadline_utc'] for row in attempts}) == 1
+    assert read(leaf / 'launch_result.json')['status'] == 'BUDGET_EXHAUSTED'
 
 
 def test_offline_batch_from_launch_to_paired_report(tmp_path, monkeypatch):

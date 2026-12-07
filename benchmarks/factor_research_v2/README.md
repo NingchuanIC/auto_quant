@@ -58,6 +58,21 @@ Invoke-FactorBenchmark verify $output
 
 本地数据准备入口为 `python -m benchmarks.factor_research_v2.data_view --help` 与 `python -m benchmarks.factor_research_v2.projection --help`，二者使用已有行情。历史数据下载工具与研究调度独立。
 
+### 预算驱动研究
+
+通过上文的 Windows Conda 函数启动单项 30 分钟研究。省略 `--research-mode` 时使用 Adaptive。该选项控制 AutoQuant。
+
+```powershell
+$options = @('--batch', 'budget-research-f001-01', '--split', 'formal', '--task', 'F001',
+             '--method', 'autoquant', '--research-mode', 'budget_driven', '--minutes', '30',
+             '--seed', '42', '--provider', 'deepseek', '--model', 'deepseek-flash', '--reasoning-effort', 'none')
+Invoke-FactorBenchmark plan @options
+Invoke-FactorBenchmark run @options
+Invoke-FactorBenchmark verify runs/factor_research_v2/budget-research-f001-01
+```
+
+中断后可使用原命令追加 `--resume`。继续已有任务的原预算，已产生终态回执的任务会跳过。研究模式和实际模型参数写入批次与运行清单。 [预算模式和运行制品](../../docs/BUDGET_DRIVEN_RESEARCH_MODE.md)
+
 ## 后续实验
 
 - 因子发现支持 AutoQuant、RD-Agent、Vanilla LLM（`vanilla_llm`）和 LLM + Backtest（`deepseek_backtest`）。活动任务为 D001–D003。正式任务文件保留冻结门槛和当前状态。`--split formal` 要求通过开发 Pilot、冻结任务清单及 Holdout 窗口，并登记正式 Seed 参考实现。

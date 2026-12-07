@@ -23,22 +23,26 @@ def aq_recovered(run):
     import sqlite3
     import yaml
     add_backend_path()
+    from app.cli.artifacts import redact
     from app.cli.result import Results
+    from app.research_v2.seed_lineage import seed_study
     from app.research_v2.store import Records
 
     stop = read(run.parent / 'supervisor.json')
-    if stop['status'] not in ('BUDGET_EXHAUSTED', 'CANCELLED'):
+    if stop['status'] not in ('BUDGET_EXHAUSTED', 'CANCELLED', 'UNRECOVERABLE_FAILURE'):
         raise ValueError('Missing summary for a run without a terminal supervisor record.')
     cutoff = datetime.fromisoformat(stop['deadline_utc'])
     frozen = yaml.safe_load((run / 'config.yaml').read_bytes())
     results = Results(frozen, run / 'outputs')
-    candidates, errors = [], []
+    candidates, errors, studies = [], [], []
     connection = sqlite3.connect((run / 'research.sqlite3').resolve(strict=True).as_uri()+'?mode=ro', uri=True)
     try:
         connection.execute('BEGIN')
         for sid, in connection.execute("SELECT session_id FROM records WHERE kind='session' ORDER BY rowid"):
             records = Records(connection, sid)
             results.ingest(records, cutoff)
+            if study := seed_study(records):
+                studies.append(study)
             candidates.extend({'session_id':sid, 'hypothesis_id':a['id'], 'factors':a['content']['factor_specifications']}
                               for a in records.items('artifact') if a['type'] == 'StageHypothesis')
             errors.extend(e for e in records.items('execution') if e['status'] in ('failed','canceled'))
@@ -47,14 +51,15 @@ def aq_recovered(run):
     return {'status':stop['status'], 'budget':{'deadline_utc':cutoff.isoformat()},'best_experiment':results.best,
             'factor_decision':'ACCEPTED' if results.best else 'UNDETERMINED',
             'initial':frozen['initial_factors'],'batches':list(results.batches.values()),
-            'candidates':candidates,'errors':errors}
+            'candidates':candidates,'errors':errors,'seed_studies':redact(studies)}
 
 
 def aq_library(run, *, allow_completed_before_error=False):
     summary = read(run / 'summary.json') if (run / 'summary.json').is_file() else aq_recovered(run)
-    recoverable = (allow_completed_before_error and summary['status'] == 'ERROR'
+    recoverable = (allow_completed_before_error and summary['status'] in ('ERROR', 'UNRECOVERABLE_FAILURE')
                    and (summary.get('budget') or {}).get('completed_experiments_in_budget', 0) > 0)
-    if summary['status'] not in ('COMPLETED', 'BUDGET_EXHAUSTED', 'CANCELLED') and not recoverable:
+    if summary['status'] not in ('COMPLETED', 'BUDGET_EXHAUSTED', 'CANCELLED',
+                                 'INSUFFICIENT_REMAINING_BUDGET', 'CORRECT_REJECTION') and not recoverable:
         raise ValueError('The AutoQuant run has no final benchmark result')
     best = summary.get('best_experiment')
     initial = summary['initial'] if 'initial' in summary else read(run / 'initial_factors.json')
@@ -66,9 +71,12 @@ def aq_library(run, *, allow_completed_before_error=False):
     names = {item['name'] for item in initial}
     discovered = [{'name': entry['name'], 'expression': entry['expression'], 'fields': entry['required_fields'],
                    'source_experiment': entry['source']} for entry in best['baseline'] if entry['name'] not in names]
-    discovered.extend({'name': item['factor_name'], 'expression': item['qlib_expression'],
-                       'fields': item['required_fields'], 'source_experiment': best['experiment_id']}
-                      for item in best['factors'])
+    for item in best['factors']:
+        factor = {'name': item['factor_name'], 'expression': item['qlib_expression'],
+                  'fields': item['required_fields'], 'source_experiment': best['experiment_id']}
+        if lineage := best.get('factor_lineage', {}).get(item.get('factor_id')):
+            factor['lineage'] = lineage
+        discovered.append(factor)
     return {'method': 'autoquant', 'selection': best['experiment_id'], 'initial': initial, 'factors': discovered,
             'completed_at': best['finished_at'], 'deadline': cutoff, 'native': best['comparable']['experiment']}
 
@@ -194,8 +202,10 @@ def aq_matrix(library, dataset, end):
     import qlib
     from qlib.data import D
     from app.integrations.qlib.expressions import compile_expression
+    from app.integrations.qlib.guarded_ops import GUARDED_OPERATORS
     factors = library['factors']
-    qlib.init(provider_uri=str(dataset), region='cn', kernels=1, expression_cache=None, dataset_cache=None)
+    qlib.init(provider_uri=str(dataset), region='cn', kernels=1, expression_cache=None, dataset_cache=None,
+              custom_ops=list(GUARDED_OPERATORS))
     frame = D.features(D.instruments('csi300'), [compile_expression(item['expression']) for item in factors],
                        start_time='2008-01-01', end_time=end, freq='day')
     return frame.set_axis([item['name'] for item in factors], axis='columns')
@@ -235,6 +245,8 @@ def aq_explicit_batches(run, output=None):
         write(output / 'candidate_factors.json', summary['candidates'])
         write(output / 'recovery.json', {'source':'committed_sqlite_read_only','status':summary['status'],
                                         'errors':summary['errors'],'batches':summary['batches']})
+        if summary.get('seed_studies'):
+            write(output / 'recovered_seed_lineage.json', {'schema_version': 1, 'studies': summary['seed_studies']})
     cutoff = datetime.fromisoformat(summary['budget']['deadline_utc'])
     batches = []
     documents = ([summary['batches']] if 'batches' in summary else
@@ -244,7 +256,9 @@ def aq_explicit_batches(run, output=None):
             if entry['in_budget']:
                 batches.append({**entry, 'finished_at': datetime.fromisoformat(entry['finished_at']),
                                 'factors': [{'name': f['factor_name'], 'expression': f['qlib_expression'],
-                                             'fields': f['required_fields']} for f in entry['factors']],
+                                             'fields': f['required_fields'],
+                                             **({'lineage': lineage} if (lineage := entry.get('factor_lineage', {}).get(f.get('factor_id'))) else {})}
+                                            for f in entry['factors']],
                                 'native': entry['comparable'].get('experiment', {})})
     return batches, cutoff, summary.get('factor_decision', 'UNDETERMINED')
 

@@ -11,6 +11,14 @@ def api_root():
     return os.environ.get('QUANT_DEEPSEEK_API_BASE', 'https://api.deepseek.com').rstrip('/')
 
 
+def use_direct_deepseek():
+    """Tell both existing DeepSeek SDK transports to bypass host proxy settings."""
+    hosts = os.environ.get('NO_PROXY', '').split(',')
+    if 'api.deepseek.com' not in hosts:
+        hosts.append('api.deepseek.com')
+    os.environ['NO_PROXY'] = ','.join(filter(None, hosts))
+
+
 def output_limit(default):
     return int(os.environ.get('QUANT_DEEPSEEK_MAX_TOKENS', default))
 

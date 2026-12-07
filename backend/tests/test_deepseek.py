@@ -153,7 +153,12 @@ async def test_provider_retries_invalid_json_without_exposing_response():
 
 
 @pytest.mark.asyncio
-async def test_provider_retries_transient_network_and_server_errors():
+@pytest.mark.parametrize(('transport_error', 'status'), [
+    (httpx.RemoteProtocolError, 503),
+    (httpx.ConnectTimeout, 429),
+    (httpx.ReadTimeout, 500),
+])
+async def test_provider_retries_transient_network_and_server_errors(transport_error, status):
     from app.llm.gateway import LLMRequest
     calls = 0
 
@@ -161,14 +166,33 @@ async def test_provider_retries_transient_network_and_server_errors():
         nonlocal calls
         calls += 1
         if calls == 1:
-            raise httpx.RemoteProtocolError('peer closed connection')
+            raise transport_error('temporary transport failure')
         if calls == 2:
-            return httpx.Response(503, text='upstream overloaded')
+            return httpx.Response(status, text='upstream unavailable')
         return httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {'content': '```json\n{"ok": true}\n```'}}]})
 
     response = await DeepSeekProvider('key', httpx.MockTransport(handler)).generate(
         LLMRequest(request_id='c', run_id='r', module_name='reflection'))
     assert calls == 3 and response.response == {'ok': True}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('finish_reason', 'hint'), [('stop', '非空 JSON'), ('length', '输出超出限制')])
+async def test_provider_rephrases_one_empty_or_truncated_response(finish_reason, hint):
+    from app.llm.gateway import LLMRequest
+
+    prompts = []
+
+    async def handler(request):
+        prompts.append(json.loads(request.content)['messages'][0]['content'])
+        reason, content = (finish_reason, '') if len(prompts) == 1 else ('stop', '{"ok": true}')
+        return httpx.Response(200, json={'choices': [{'finish_reason': reason, 'message': {'content': content}}]})
+
+    response = await DeepSeekProvider('key', httpx.MockTransport(handler)).generate(
+        LLMRequest(request_id='c', run_id='r', module_name='reflection'))
+    assert response.response == {'ok': True}
+    assert len(prompts) == 2 and hint not in prompts[0] and hint in prompts[1]
+
 
 @pytest.mark.asyncio
 async def test_later_hypothesis_retries_unregistered_fields():

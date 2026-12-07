@@ -88,12 +88,30 @@ def formal_seed_candidate(batches, task_id):
     # A completed experiment can contain unrelated or derived proposals. Only explicit
     # original labels establish submission identity for the formal benchmark.
     labels = {'originalseed', 'originalseedfactor', 'seedfactororiginal',
-              'seedfactor', 'seed', '原始因子', '原始种子因子', '种子因子', task_id.lower()}
+              'seedfactor', 'seed', '原始因子', '原始种子因子', '种子因子'}
+    if task_id:
+        labels.add(task_id.lower())
     for batch in batches:
         candidates = [factor for factor in batch['factors']
                       if re.sub(r'[^\w]|_', '', factor['name'].casefold()) in labels]
         if candidates:
             return (batch, candidates[0]) if len(candidates) == 1 else (None, None)
+    return None, None
+
+
+def recorded_seed_candidate(batches, ledger, task_id):
+    studies = [study for study in ledger['studies']
+               if task_id is None or study['original_seed_specification']['task_id'] == task_id]
+    if len(studies) != 1 or not (first := studies[0]['first_seed_implementation']):
+        return None, None
+    for batch in batches:
+        for factor in batch['factors']:
+            lineage = factor.get('lineage') or {}
+            if (lineage.get('role') == 'original_seed' and lineage.get('seed_version') == 1
+                    and lineage.get('id') == first['id'] and batch.get('session_id') == studies[0]['session_id']
+                    and lineage.get('implementation_sha256') == first['implementation_sha256']
+                    and factor['expression'] == first['expression']):
+                return batch, factor
     return None, None
 
 
@@ -109,7 +127,15 @@ def freeze_seed(run, output, method, seed, task_id=None):
         write(output / 'submission.json', {'status': 'NO_COMPLETED_EVALUATED_CANDIDATE'})
         return
     eligible.sort(key=lambda entry: (entry['finished_at'], entry['experiment_id']))
-    if task_id:
+    ledger = (read(run / 'factor_lineage.json') or read(output / 'recovered_seed_lineage.json')
+              if method == 'autoquant' else None)
+    if ledger:
+        batch, factor = recorded_seed_candidate(eligible, ledger, task_id)
+        if batch is None:
+            write(output / 'submission.json', {'status': 'NO_EVALUATED_ORIGINAL_SEED_IMPLEMENTATION'})
+            return
+        selection = 'explicit_original_seed_implementation_v1'
+    elif task_id or method == 'autoquant':
         batch, factor = formal_seed_candidate(eligible, task_id)
         if batch is None:
             write(output / 'submission.json', {'status': 'UNVERIFIABLE_ORIGINAL_SEED'})
@@ -341,11 +367,12 @@ def freeze_batch(root, destination, tasks, methods, seed, window, *, formal=Fals
                 raise ValueError(f'Frozen task input differs for {identifier}/{method}.')
             outcomes[identifier, method] = (leaf, dest, status)
             summary = read(leaf / 'research/summary.json') if method == 'autoquant' else {}
-            completed_before_error = (status == 'ERROR' and method == 'autoquant'
+            completed_before_error = (status in ('ERROR', 'UNRECOVERABLE_FAILURE') and method == 'autoquant'
                                       and summary.get('budget', {}).get('completed_experiments_in_budget', 0) > 0)
             if formal and status == 'ERROR' and method == 'rd_agent':
                 completed_before_error = any(leaf.glob('native/log/*/__session__/*/*_feedback'))
-            if status not in ('COMPLETED', 'BUDGET_EXHAUSTED') and not completed_before_error:
+            if status not in ('COMPLETED', 'BUDGET_EXHAUSTED', 'INSUFFICIENT_REMAINING_BUDGET',
+                              'CORRECT_REJECTION') and not completed_before_error:
                 continue
             dest.mkdir(parents=True, exist_ok=True)
             print(f'Freezing and auditing {identifier}/{method}', flush=True)
@@ -449,9 +476,11 @@ def evaluate(batch, destination, recoveries=()):
                 frozen = read(dest / 'frozen/best_factor_library.json')
                 selected_count = len(frozen.get('factors', []))
                 final, error = None, None
-                verified_before_error = (status == 'ERROR' and read(dest / 'prefix_audit.json').get('status') == 'PASS'
+                verified_before_error = (status in ('ERROR', 'UNRECOVERABLE_FAILURE')
+                                         and read(dest / 'prefix_audit.json').get('status') == 'PASS'
                                          and (dest / 'holdout_factors/factor_metadata.json').is_file())
-                if status in ('COMPLETED', 'BUDGET_EXHAUSTED') or verified_before_error:
+                if status in ('COMPLETED', 'BUDGET_EXHAUSTED', 'INSUFFICIENT_REMAINING_BUDGET',
+                              'CORRECT_REJECTION') or verified_before_error:
                     factor_input = dest / ('holdout_factors' if holdout else 'frozen')
                     try:
                         final = (official(dest / split, seed=seed, bundle=factor_input, control=baseline,
@@ -461,8 +490,11 @@ def evaluate(batch, destination, recoveries=()):
                 accuracy = None if holdout else adjudicate_seed(dest / 'seed_submission', expected)
                 duplicates = duplicate_checks.get((identifier, method), [])
                 distinct_count = selected_count - len(duplicates) if duplicates is not None else 0
-                results = score(controls, seed_metrics, final, status=status, selected_count=distinct_count,
+                score_status = {'INSUFFICIENT_REMAINING_BUDGET': 'BUDGET_EXHAUSTED',
+                                'CORRECT_REJECTION': 'COMPLETED'}.get(status, status)
+                results = score(controls, seed_metrics, final, status=score_status, selected_count=distinct_count,
                                 seed_accuracy=accuracy)
+                results['execution_status'] = status
                 if task['category'] in ('invalid', 'redundancy_and_negative_controls'):
                     results['effective_discovery'] = None
                 if seed_error or error:
@@ -504,6 +536,7 @@ def evaluate(batch, destination, recoveries=()):
         'holdout_window': window, 'scope': 'formal' if phase == 'formal' else 'development_replay_of_previous_holdout_window',
         **({'research_sources': source_evidence} if source_evidence else {}),
         'llm': read_model_receipt(manifest),
+        'research_mode': manifest.get('research_mode', 'adaptive'),
         'statuses': dict(Counter(row['holdout']['execution_status'] for row in results)),
         'pilot_passed': pilot_passed, 'paired': paired, 'rates': rates, 'results': results,
     })

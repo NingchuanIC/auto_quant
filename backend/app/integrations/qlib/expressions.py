@@ -1,6 +1,7 @@
 """Validate the supported Qlib 0.9.7 expression grammar before execution."""
 import ast
 import math
+import operator
 import re
 
 from app.integrations.qlib.feature_catalog import available_fields
@@ -10,15 +11,77 @@ class UnsafeExpression(ValueError):
     pass
 
 
-UNARY = frozenset({'Abs', 'Sign', 'Log', 'Not'})
+class InvalidNumericExpression(UnsafeExpression):
+    pass
+
+
+def scalar_power(base, exponent):
+    if type(base) is int and type(exponent) is int and exponent >= 0:
+        if abs(base) > 1 and (abs(base).bit_length() - 1) * exponent > 1024:
+            raise OverflowError('constant power exceeds a finite float')
+        return base ** exponent
+    return math.pow(base, exponent)
+
+
+_ARITHMETIC = {
+    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+    ast.Div: operator.truediv, ast.Pow: scalar_power,
+    'Add': operator.add, 'Sub': operator.sub, 'Mul': operator.mul,
+    'Div': operator.truediv, 'Power': scalar_power, 'Log': math.log, 'Abs': abs,
+}
+
+
+def validate_arithmetic(node):
+    """Check scalar arithmetic without evaluating Qlib expressions or market data."""
+    values = {}
+
+    def scalar(part):
+        if isinstance(part, ast.Constant) and type(part.value) in (int, float):
+            return part.value
+        if isinstance(part, ast.UnaryOp) and isinstance(part.op, (ast.USub, ast.UAdd)):
+            value = values.get(part.operand)
+            return -value if value is not None and isinstance(part.op, ast.USub) else value
+        if isinstance(part, ast.BinOp):
+            op, args = type(part.op), (part.left, part.right)
+        elif isinstance(part, ast.Call):
+            op, args = part.func.id, part.args
+        else:
+            return None
+        operands = [values.get(arg) for arg in args]
+        if op in (ast.Div, 'Div', 'PositiveDiv') and operands[1] == 0:
+            raise InvalidNumericExpression('因子表达式的常量分母为零')
+        if op not in _ARITHMETIC or any(value is None for value in operands):
+            return None
+        try:
+            result = _ARITHMETIC[op](*operands)
+        except (ValueError, ArithmeticError):
+            raise InvalidNumericExpression('因子表达式包含无效的常量运算') from None
+        try:
+            if not math.isfinite(result):
+                raise InvalidNumericExpression('因子表达式包含非有限常量结果')
+        except OverflowError:
+            raise InvalidNumericExpression('因子表达式包含非有限常量结果') from None
+        return result
+
+    for part in reversed(list(ast.walk(node))):
+        values[part] = scalar(part)
+
+
+UNARY = frozenset({'Abs', 'Sign', 'Log', 'Not', 'IsFinite', 'FiniteOrZero', 'Float64'})
 PAIR = frozenset({'Power', 'Add', 'Sub', 'Mul', 'Div', 'Greater', 'Less',
-                  'Gt', 'Ge', 'Lt', 'Le', 'Eq', 'Ne', 'And', 'Or'})
+                  'Gt', 'Ge', 'Lt', 'Le', 'Eq', 'Ne', 'And', 'Or', 'PositiveDiv'})
 ROLLING = frozenset({'Ref', 'Mean', 'Sum', 'Std', 'Var', 'Skew', 'Kurt',
                      'Max', 'IdxMax', 'Min', 'IdxMin', 'Med', 'Mad', 'Rank',
-                     'Count', 'Delta', 'Slope', 'Rsquare', 'Resi', 'WMA', 'EMA'})
+                     'Count', 'Delta', 'Slope', 'Rsquare', 'Resi', 'WMA', 'EMA', 'FullMean', 'FullStd', 'FullSum'})
 PAIR_ROLLING = frozenset({'Corr', 'Cov'})
 SPECIAL = frozenset({'If', 'Quantile', 'Rolling', 'ChangeInstrument', 'Mask'})
 SUPPORTED_OPERATORS = UNARY | PAIR | ROLLING | PAIR_ROLLING | SPECIAL
+GUARDED_OPERATORS = frozenset({'IsFinite', 'FiniteOrZero', 'Float64', 'PositiveDiv', 'FullMean', 'FullStd', 'FullSum'})
+WINDOW_SIGNATURES = (
+    'Rank(X,N) 表示单标的滚动排名。Resi(X,N) 表示该序列对窗口时间索引的线性趋势残差，不接受额外解释变量。'
+    'Slope(X,N) 计算时间趋势斜率，Corr(X,Y,N) 和 Cov(X,Y,N) 分别计算两条序列的滚动相关和协方差。'
+    '跨标的中性化、正交化及以其他因子解释收益使用相应专业诊断契约。'
+)
 _ROLLING_METHODS = frozenset({'mean', 'sum', 'std', 'var', 'skew', 'kurt', 'max', 'min', 'median', 'count'})
 _FIELD_PATTERN = re.compile(r'\$[A-Za-z_][A-Za-z0-9_]*')
 _INSTRUMENT_PATTERN = re.compile(r'[A-Za-z0-9_^.\-]{1,32}\Z')
@@ -50,7 +113,7 @@ def validate_expression(expression: str, asset_type: str = 'stock') -> str:
             return -value if isinstance(node.op, ast.USub) else value
         if not isinstance(node, ast.Constant) or type(node.value) not in (int, float):
             raise UnsafeExpression('参数必须为数值常量')
-        if not math.isfinite(node.value) or abs(node.value) > 10000:
+        if abs(node.value) > 10000 or not math.isfinite(node.value):
             raise UnsafeExpression('因子表达式包含不支持的常数')
         return node.value
 
@@ -98,7 +161,15 @@ def validate_expression(expression: str, asset_type: str = 'stock') -> str:
                 raise UnsafeExpression(f'当前 Qlib 日频表达式不支持函数 {name}')
             expected = 1 if name in UNARY else 2 if name in PAIR | ROLLING | {'ChangeInstrument', 'Mask'} else 3
             if len(args) != expected:
-                raise UnsafeExpression('因子表达式函数参数不正确')
+                hint = {
+                    'Rank': '，滚动排名须写 Rank(表达式, 正整数窗口)',
+                    'Resi': '，时间趋势残差须写 Resi(表达式, 正整数窗口)，不接受额外解释变量',
+                }.get(name, '')
+                raise UnsafeExpression(f'函数 {name} 需要 {expected} 个参数{hint}')
+            if name in GUARDED_OPERATORS and not any(
+                isinstance(part, ast.Name) and part.id.startswith('FIELD_') for part in ast.walk(node)
+            ):
+                raise UnsafeExpression(f'函数 {name} 需要至少一个使用行情字段的序列')
             if name in ROLLING:
                 visit(args[0]); window(args[1], name)
             elif name in PAIR_ROLLING:
@@ -121,6 +192,7 @@ def validate_expression(expression: str, asset_type: str = 'stock') -> str:
 
     try:
         visit(tree.body)
+        validate_arithmetic(tree.body)
     except RecursionError:
         raise UnsafeExpression('因子表达式嵌套过深') from None
     return expression
@@ -145,3 +217,18 @@ def compile_expression(expression: str, asset_type: str = 'stock') -> str:
         return expression
     lowered = ast.unparse(QlibUnaryOperators().visit(tree))
     return re.sub(r'\bFIELD_([A-Za-z_][A-Za-z0-9_]*)\b', r'$\1', lowered)
+
+
+def expression_key(expression: str):
+    """Compare registered expression syntax, including Qlib arithmetic aliases."""
+    aliases = {ast.Add: 'Add', ast.Sub: 'Sub', ast.Mult: 'Mul', ast.Div: 'Div', ast.Pow: 'Power'}
+
+    class ArithmeticAliases(ast.NodeTransformer):
+        def visit_BinOp(self, node):
+            self.generic_visit(node)
+            if name := aliases.get(type(node.op)):
+                return ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=[node.left, node.right], keywords=[])
+            return node
+
+    fields = _FIELD_PATTERN.sub(lambda m: 'FIELD_' + m.group()[1:].lower(), expression.strip())
+    return ast.dump(ArithmeticAliases().visit(ast.parse(fields, mode='eval')), include_attributes=False)

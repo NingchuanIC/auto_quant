@@ -25,8 +25,11 @@ from .config import (
 )
 from .official_qlib import DATA_SOURCES, FEATURE_SETS, LAYOUTS, PROFILES
 from app.integrations.qlib.run_protocol import RunProtocol
+from app.research_v2.mode import ResearchMode
 
-EXIT_CODES = {'COMPLETED': 0, 'BLOCKED': 2, 'ERROR': 1, 'CANCELLED': 130, 'BUDGET_EXHAUSTED': 3}
+EXIT_CODES = {'COMPLETED': 0, 'AUTONOMOUS_STOP': 0, 'CORRECT_REJECTION': 0,
+              'BLOCKED': 2, 'ERROR': 1, 'UNRECOVERABLE_FAILURE': 1, 'CANCELLED': 130,
+              'BUDGET_EXHAUSTED': 3, 'INSUFFICIENT_REMAINING_BUDGET': 4}
 
 
 def parser():
@@ -34,12 +37,15 @@ def parser():
     commands = cli.add_subparsers(dest='command', required=True)
     for name in ('research', 'benchmark'):
         action = commands.add_parser(name)
-        action.add_argument('--hypothesis')
+        action.add_argument('--hypothesis', '--request')
+        action.add_argument('--research-mode', choices=[mode.value for mode in ResearchMode])
         action.add_argument('--config', type=Path)
         action.add_argument('--profile', choices=[PROFILE_NAME])
         action.add_argument('--market', type=str.lower, choices=MARKETS)
         action.add_argument('--max-iterations', type=int)
-        action.add_argument('--budget-hours', type=float)
+        budget = action.add_mutually_exclusive_group()
+        budget.add_argument('--budget-hours', type=float)
+        budget.add_argument('--minutes', type=float)
         action.add_argument('--seed', type=int)
         action.add_argument('--run-name')
         action.add_argument('--output-dir', type=Path, help='Exact run directory. Defaults to runs/<run-name>.')
@@ -150,15 +156,19 @@ def archived_config(run):
 
 
 def run_command(args):
+    if args.minutes is not None:
+        args.budget_hours = args.minutes / 60
     if args.resume:
         if any(getattr(args, name) is not None for name in
-               ('hypothesis', 'config', 'market', 'max_iterations', 'budget_hours', 'profile', 'seed', 'output_dir', 'run_name')):
+               ('hypothesis', 'config', 'market', 'max_iterations', 'budget_hours', 'profile', 'seed', 'output_dir',
+                'run_name', 'research_mode')):
             raise ValueError('--resume 使用既有冻结配置，仅可搭配 --verbose。')
         run = args.resume.resolve()
         frozen, manifest = archived_config(run)
         if frozen['command'] != args.command:
             raise ValueError('请用原命令类型恢复。')
-        if manifest.get('status') in ('COMPLETED', 'BUDGET_EXHAUSTED'):
+        if manifest.get('status') in ('COMPLETED', 'AUTONOMOUS_STOP', 'CORRECT_REJECTION', 'BUDGET_EXHAUSTED',
+                                       'INSUFFICIENT_REMAINING_BUDGET', 'UNRECOVERABLE_FAILURE'):
             raise ValueError('运行已停止或预算已用尽，结果请使用 evaluate。')
         worker = RunProtocol.model_validate(frozen['worker'])
         root = Path(frozen['dataset_root'])
@@ -183,6 +193,7 @@ def run_command(args):
         frozen = freeze_options(options, args.command, profile, protocol, market, asset_type, worker, root)
     if getattr(args, 'plan', False) or (frozen.get('autonomous') and not getattr(args, 'execute', False)):
         print(json.dumps({'status': 'PLANNED', 'autonomous': frozen.get('autonomous', False),
+                          'research_mode': frozen.get('research_mode', 'adaptive'),
                           'requires_execution_preflight': bool(frozen.get('autonomous')),
                           'dataset_sha256': frozen['dataset_sha256'], 'budget_hours': frozen['budget_hours'],
                           'seed': frozen['worker']['seed'], 'output': str(run)}, ensure_ascii=False))
@@ -195,6 +206,10 @@ def run_command(args):
     if (key in json.dumps(frozen, ensure_ascii=False) or
             any(SECRET.search(s) for s in [*frozen['hypotheses'], frozen['research_preferences']])):
         raise ValueError('研究配置包含疑似凭据，请将凭据留在环境变量中。')
+    if frozen.get('research_mode') == ResearchMode.BUDGET_DRIVEN:
+        from app.llm.settings import use_direct_deepseek
+
+        use_direct_deepseek()
     if not args.resume:
         environment = environment_receipt()
         run.mkdir(parents=True, exist_ok=False)
@@ -203,6 +218,7 @@ def run_command(args):
             'config_sha256': digest_json(frozen), 'environment': environment,
             'dataset': {'version': frozen['dataset_version'], 'sha256': frozen['dataset_sha256']},
             'seed': worker.seed, 'status': 'STARTED',
+            'research_mode': frozen['research_mode'],
             'budget_started_at': datetime.now(timezone.utc).isoformat(),
         }
         (run / 'config.yaml').write_text(yaml.safe_dump(frozen, allow_unicode=True, sort_keys=False), encoding='utf-8')
@@ -219,7 +235,7 @@ def run_command(args):
         runner = HeadlessResearchRunner(run, frozen, manifest, server_key=key, verbose=args.verbose)
         result = asyncio.run(runner.execute(resume=bool(args.resume)))
     if (frozen['holdout'] and result.selected_experiment_id and
-            result.status in ('COMPLETED', 'BUDGET_EXHAUSTED')):
+            result.status in ('COMPLETED', 'AUTONOMOUS_STOP', 'BUDGET_EXHAUSTED', 'INSUFFICIENT_REMAINING_BUDGET')):
         # A fresh process has a separate data root and cannot update the research DAG.
         child_env = {name: value for name, value in os.environ.items() if name != 'DEEPSEEK_API_KEY'}
         code = subprocess.run(

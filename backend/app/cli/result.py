@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from app.integrations.qlib.expressions import expression_key
 from .metrics import APP_KEYS, normalize, read_rd_metrics
 
 
@@ -11,7 +12,8 @@ from .metrics import APP_KEYS, normalize, read_rd_metrics
 class ResearchResult:
     run_id: str
     session_id: str | None
-    status: Literal['COMPLETED', 'BLOCKED', 'ERROR', 'CANCELLED', 'BUDGET_EXHAUSTED']
+    status: Literal['COMPLETED', 'AUTONOMOUS_STOP', 'BLOCKED', 'ERROR', 'CANCELLED', 'BUDGET_EXHAUSTED',
+                    'INSUFFICIENT_REMAINING_BUDGET', 'CORRECT_REJECTION', 'UNRECOVERABLE_FAILURE']
     decision_reason: str
     factor_decision: Literal['ACCEPTED', 'REJECTED', 'UNDETERMINED'] = 'UNDETERMINED'
     research_outcome: str | None = None
@@ -57,6 +59,8 @@ class Results:
                 continue
             within_budget = datetime.fromisoformat(ended) <= deadline
             batch = self.score(evaluation, trained, baseline, candidates, ended, within_budget)
+            hypothesis = artifacts.get(trained['metadata'].get('stage_lineage', {}).get('hypothesis'), {})
+            batch['factor_lineage'] = hypothesis.get('metadata', {}).get('factor_lineage', {})
             self.batches[evaluation['id']] = batch
             new.append(batch)
             initial_ids = [f['id'] for f in self.frozen['initial_factors']]
@@ -101,16 +105,26 @@ class Results:
         treatment = comparable.get('experiment', {}).get(metric)
         delta = treatment - control if treatment is not None and control is not None else None
         decision = 'UNDETERMINED'
-        baseline_expr = {f['expression'] for f in baseline}
-        duplicate = any(f['qlib_expression'] in baseline_expr for f in factors)
+        known = {expression_key(f['expression']): f['id'] for f in baseline}
+        relations = list(experiment['content'].get('training_metadata', {}).get('candidate_relations', []))
+        for factor in factors:
+            key = expression_key(factor['qlib_expression'])
+            if key in known:
+                relations.append({'kind': 'exact_expression', 'factor_id': factor['factor_id'], 'reference_id': known[key]})
+            known.setdefault(key, factor['factor_id'])
+        duplicate = any(relation['kind'] in ('exact_expression', 'exact_values') for relation in relations)
+        constant = all(any(relation['kind'] == 'constant_values' and relation['factor_id'] == factor['factor_id']
+                           for relation in relations) for factor in factors)
         if not in_budget:
             reason = '评估在预算截止之后提交。'
+        elif duplicate:
+            reason, decision = '候选批次含与已冻结因子完全相同的表达式或数值。', 'REJECTED'
+        elif constant and self.frozen.get('research_mode') == 'budget_driven':
+            reason, decision = '全部候选在验证期有效样本中为常数。', 'REJECTED'
         elif issue:
             reason = f'指数记录无法复核：{issue}'
         elif delta is None:
             reason = f'缺少配对 {metric}。'
-        elif duplicate:
-            reason, decision = '新增因子与冻结对照中已有表达式重复。', 'REJECTED'
         elif treatment >= policy['minimum'] and delta > policy['min_delta']:
             reason, decision = f'{metric} 达到最低绝对值，且 B−A 严格超过已冻结增量门槛。', 'ACCEPTED'
         else:
@@ -122,6 +136,7 @@ class Results:
             'recorder_groups': content['groups'], 'evidence_refs': evaluation['evidence_ids'],
             'iteration': evaluation['metadata'].get('iteration', 1), 'finished_at': ended,
             'in_budget': in_budget, 'scope': 'candidate_batch',
+            'candidate_relations': relations,
             'metric_source': source, 'comparable': comparable, 'application_metrics': application,
             'benchmark_metrics': benchmark, 'test_window': [meta.get('test_start'), meta.get('test_end')],
         }
@@ -142,7 +157,8 @@ class Results:
             result.evidence_refs = self.best['evidence_refs']
             if status == 'COMPLETED':
                 result.decision_reason = self.best['reason']
-        elif status == 'COMPLETED' and rejects and not any(b['decision'] == 'UNDETERMINED' for b in self.batches.values()):
+        elif (status in ('COMPLETED', 'BUDGET_EXHAUSTED', 'INSUFFICIENT_REMAINING_BUDGET') and rejects
+              and not any(b['decision'] == 'UNDETERMINED' for b in self.batches.values())):
             result.factor_decision = 'REJECTED'
             result.decision_reason = '已核验候选均未满足冻结接受策略。'
         return result

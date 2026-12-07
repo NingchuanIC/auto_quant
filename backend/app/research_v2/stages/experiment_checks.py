@@ -1,6 +1,7 @@
 """Contracts and approval checks for analyses of paired model predictions."""
 
 import os
+from collections import Counter
 from dataclasses import replace
 from datetime import date
 from typing import Literal
@@ -252,7 +253,9 @@ def ablation_preflight(action, params):
     approved = ExperimentInput.model_validate(trained['metadata']['stage_input'])
     targets = [item for item in approved.factor_specifications if item.factor_id == params.factor_id]
     if len(targets) != 1:
-        raise ResearchError('INVALID_PARAMETERS', '请使用冻结实验中唯一的新增因子 ID。')
+        counts = Counter(item.factor_id for item in approved.factor_specifications)
+        allowed = ', '.join(key for key, count in counts.items() if count == 1) or '无'
+        raise ResearchError('INVALID_PARAMETERS', f'请使用冻结实验中唯一的新增因子 ID。可用 ID：{allowed}。')
     if approved.rank_ic_source:
         raise ResearchError('INCOMPATIBLE_ARTIFACT', '消融需要原始实验，滚动重训配置不可作为输入。')
     if os.environ.get('QUANT_TRIAL_MODE') == '1':
@@ -281,7 +284,8 @@ async def measure_check(action, method, inp, report_schema):
 def check_executor(method, input_schema, report_schema):
     async def execute(action, params):
         report = await measure_check(action, method, approved_input(action, input_schema), report_schema)
-        return Result(report, evidence=report.model_dump(mode='json', exclude={'daily_rank_ic'}))
+        error = ResearchError('INSUFFICIENT_COVERAGE', report.summary) if report.status == 'insufficient' else None
+        return Result(report, evidence=report.model_dump(mode='json', exclude={'daily_rank_ic'}), error=error)
     return execute
 
 
@@ -298,8 +302,9 @@ async def execute_ablation(action, params):
         raise ResearchError('OUTPUT_VALIDATION_FAILED', '消融重训的配置、分组或评分区间与审批不一致。')
     recorders = [Recorder(group=row['group'], experiment_id=row['experiment_id'], recorder_id=row['recorder_id'])
                  for row in output.group_results]
-    rescored = inp.scope.model_copy(update={'recorders': recorders, 'validation_records': False,
+    rescored = inp.scope.model_copy(update={'recorders': recorders, 'validation_records': False, 'recorder_window': None,
                                           'label_fingerprint': meta['sample_fingerprint']})
     report = await measure_check(action, 'ablation', inp.model_copy(update={'scope': rescored}), AblationReport)
     files = recorder_files(output.group_results, ('pred.pkl', 'label.pkl', 'dataset_config.pkl'))
-    return Result(report, files, report.model_dump(mode='json'))
+    error = ResearchError('INSUFFICIENT_COVERAGE', report.summary) if report.status == 'insufficient' else None
+    return Result(report, files, report.model_dump(mode='json'), error=error)

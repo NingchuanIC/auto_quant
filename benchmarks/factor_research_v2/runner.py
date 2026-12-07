@@ -29,6 +29,7 @@ SEED_INSTRUCTIONS = (
     '所有滚动窗口包含当日并须完整，标准差为样本标准差。原文另有规定时遵循原文。'
     '研究结论应记录因子选择、实验依据及限制。'
 )
+BUDGET_SEED_INSTRUCTIONS = SEED_INSTRUCTIONS.replace('自主实验、选择或停止', '在预算内持续评价和改进')
 
 
 def load_tasks(filename):
@@ -113,13 +114,14 @@ def rd_source_receipt():
             'local_overlays': {name: sha256_file(RD_SOURCE / name) for name in paths if name}}
 
 
-def autoquant(path, task, key, fingerprint, started, hours, seed, llm):
-    from app.cli.config import LaunchOptions, configure_process, freeze_options, read_yaml, select_protocol
+def autoquant(path, task, key, fingerprint, started, hours, seed, llm, research_mode='adaptive'):
+    from app.cli.config import LaunchOptions, configure_process, digest_json, freeze_options, read_yaml, select_protocol
 
     run = path / 'research'
     config = read_yaml(CONFIG)
     config.update(hypothesis=task['input'], dataset_root=RESEARCH, seed=seed, budget_hours=hours,
-                  research_preferences=SEED_INSTRUCTIONS)
+                  research_preferences=BUDGET_SEED_INSTRUCTIONS if research_mode == 'budget_driven' else SEED_INSTRUCTIONS,
+                  research_mode=research_mode)
     options = LaunchOptions.model_validate(config)
     profile, protocol, market, asset, worker = select_protocol(options, 'benchmark')
     worker = worker.model_copy(update={'num_threads': THREADS, 'data_workers': WORKERS, 'device_type': 'cpu'})
@@ -130,12 +132,29 @@ def autoquant(path, task, key, fingerprint, started, hours, seed, llm):
                             verified_sha256=fingerprint)
     frozen['guided_task'] = task
     os.environ.update(AUTOQUANT_CACHE_DATA_SHA256=fingerprint, AUTOQUANT_HEADLESS_FIELDS=','.join(FIELDS))
-    manifest = {'run_id': str(uuid4()), 'budget_started_at': started, 'mock_llm': False, **llm.receipt()}
-    run.mkdir()
-    write(run / 'manifest.json', manifest)
-    write(run / 'config.yaml', frozen)  # JSON is a subset of YAML.
-    result = asyncio.run(HeadlessResearchRunner(run, frozen, manifest, server_key=llm.model_key(key)).execute())
-    return {'COMPLETED': 0, 'BLOCKED': 2, 'BUDGET_EXHAUSTED': 3}.get(result.status, 1)
+    from app.cli.__main__ import EXIT_CODES, environment_receipt, run_lock
+
+    resume = (run / 'manifest.json').is_file()
+    if resume:
+        manifest = read(run / 'manifest.json')
+        if (manifest.get('config_sha256') != digest_json(frozen)
+                or manifest['budget_started_at'] != started or manifest['environment']['source_sha256']
+                != environment_receipt()['source_sha256']):
+            raise ValueError('Cannot resume after the frozen runtime configuration changed.')
+    else:
+        manifest = {'run_id': str(uuid4()), 'budget_started_at': started, 'mock_llm': False, **llm.receipt(),
+                    'research_mode': research_mode, 'config_sha256': digest_json(frozen),
+                    'environment': environment_receipt(), 'status': 'STARTED'}
+        if research_mode == 'budget_driven' and llm.provider == 'deepseek':
+            manifest['api_network'] = {'base_url': llm.base_url, 'proxy_bypass': True}
+        run.mkdir(exist_ok=True)
+        write(run / 'config.yaml', frozen)  # JSON is a subset of YAML.
+        write(run / 'manifest.json', manifest)
+    with run_lock(run):
+        result = asyncio.run(HeadlessResearchRunner(
+            run, frozen, manifest, server_key=llm.model_key(key),
+        ).execute(resume=resume))
+    return EXIT_CODES[result.status]
 
 
 def rd_agent(path, key, hours, seed, llm):
@@ -171,13 +190,18 @@ def rd_agent(path, key, hours, seed, llm):
         return main(path / 'task_input.json', hours)
 
 
-def worker(path, method, fingerprint, started, hours, seed, llm):
+def worker(path, method, fingerprint, started, hours, seed, llm, research_mode='adaptive'):
     add_backend_path()
     import psutil
 
-    key = sys.stdin.readline().strip()
+    direct = research_mode == 'budget_driven' and method == 'autoquant'
+    key = (os.environ.pop(llm.key_env, '') if direct else sys.stdin.readline()).strip()
     if not key:
         raise ValueError(f'Missing {llm.key_env} credential.')
+    if direct and llm.provider == 'deepseek':
+        from app.llm.settings import use_direct_deepseek
+
+        use_direct_deepseek()
     process = psutil.Process()
     cpus = process.cpu_affinity()[:THREADS]
     if len(cpus) != THREADS:
@@ -189,50 +213,89 @@ def worker(path, method, fingerprint, started, hours, seed, llm):
         return rd_agent(path, key, hours, seed, llm)
     task = read(path / 'task_input.json')
     if method == 'autoquant':
-        return autoquant(path, task, key, fingerprint, started, hours, seed, llm)
+        return autoquant(path, task, key, fingerprint, started, hours, seed, llm, research_mode)
     from .baselines import run
 
     return run(path / 'research', method, task, llm.model_key(key), provider=RESEARCH / 'qlib_cn',
                started=started, hours=hours, model=llm.model, seed=seed, threads=THREADS, workers=WORKERS)
 
 
-def launch(path, task, method, key, fingerprint, *, hours, seed, llm):
+def launch(path, task, method, key, fingerprint, *, hours, seed, llm, research_mode='adaptive', resume=False):
     add_backend_path()
     from app.services.worker_job import WorkerJob
 
-    path.mkdir(parents=True, exist_ok=False)
-    write(path / 'task_input.json', public_task(task))
-    started = datetime.now(timezone.utc)
+    path.mkdir(parents=True, exist_ok=resume)
+    task_file = path / 'task_input.json'
+    checkpoint = path / 'launch_checkpoint.json'
+    if resume and task_file.is_file() and read(task_file) != public_task(task):
+        raise ValueError('Cannot resume a changed task input.')
+    if not task_file.is_file():
+        write(task_file, public_task(task))
+    if checkpoint.is_file():
+        started = datetime.fromisoformat(read(checkpoint)['started_at_utc'])
+    else:
+        started = datetime.now(timezone.utc)
+        if research_mode == 'budget_driven':
+            write(checkpoint, {'started_at_utc': started.isoformat()})
     deadline = started + timedelta(hours=hours)
     print(f'{task["task_id"]} {method} started ({hours * 60:.2f} min)', flush=True)
+    direct = method == 'autoquant' and research_mode == 'budget_driven'
     python = RD_PYTHON if method == 'rd_agent' else sys.executable
     command = [str(python), '-B', '-u', '-m', 'benchmarks.factor_research_v2.runner', '_worker', str(path), method, fingerprint,
                started.isoformat(), str(hours), str(seed), llm.provider, llm.model, llm.reasoning_effort,
-               str(llm.max_tokens)]
+               str(llm.max_tokens), research_mode]
+    environment = clean_environment(seed, llm)
+    if direct:
+        environment[llm.key_env] = key
+    supervisor_timeout = False
     job = WorkerJob()
     try:
-        with (path / 'worker.log').open('xb') as stream, subprocess.Popen(
-            command, cwd=path, env=clean_environment(seed, llm), stdin=subprocess.PIPE, stdout=stream, stderr=subprocess.STDOUT
+        with (path / 'worker.log').open('ab' if resume else 'xb') as stream, subprocess.Popen(
+            command, cwd=path, env=environment, stdin=subprocess.DEVNULL if direct else subprocess.PIPE,
+            stdout=stream, stderr=subprocess.STDOUT,
         ) as child:
             try:
                 job.assign(child.pid)
-                child.stdin.write(key.encode('ascii') + b'\n')
-                child.stdin.close()
-                code = child.wait(timeout=max(0.1, (deadline - datetime.now(timezone.utc)).total_seconds()))
+                if not direct:
+                    child.stdin.write(key.encode('ascii') + b'\n')
+                    child.stdin.close()
+                print(f'{task["task_id"]} worker PID {child.pid}', flush=True)
+                cutoff = max(deadline, datetime.now(timezone.utc)) + timedelta(seconds=75) if direct else deadline
+                if direct:
+                    with (path / 'worker.log').open(encoding='utf-8', errors='replace') as progress:
+                        while child.poll() is None and datetime.now(timezone.utc) < cutoff:
+                            for line in progress:
+                                print(line.rstrip(), flush=True)
+                            try:
+                                child.wait(timeout=2)
+                            except subprocess.TimeoutExpired:
+                                continue
+                        for line in progress:
+                            print(line.rstrip(), flush=True)
+                code = child.wait(timeout=max(0.1, (cutoff - datetime.now(timezone.utc)).total_seconds()))
             except subprocess.TimeoutExpired:
+                supervisor_timeout = True
                 job.close()
                 child.wait(timeout=15)
-                code = 3
+                code = 1 if direct else 3
             except BaseException:
                 child.kill()
                 raise
     finally:
         job.close()
     outcome = {0: 'COMPLETED', 2: 'BLOCKED', 3: 'BUDGET_EXHAUSTED'}.get(code, 'ERROR')
+    if direct:
+        summary = read(path / 'research/summary.json')
+        outcome = summary.get('status', 'INTERRUPTED')
     receipt = {'status': outcome, 'exit_code': code, 'started_at_utc': started.isoformat(),
                'deadline_utc': deadline.isoformat(), 'recorded_at_utc': datetime.now(timezone.utc).isoformat()}
+    if direct:
+        receipt.update(research_mode=research_mode, supervisor_timeout=supervisor_timeout, worker_pid=child.pid)
+        with (path / 'supervisor_attempts.jsonl').open('a', encoding='utf-8') as attempts:
+            attempts.write(json.dumps(receipt, ensure_ascii=False) + '\n')
     write(path / 'supervisor.json', receipt)
-    write(path / 'launch_result.json', receipt)
+    if outcome != 'INTERRUPTED':
+        write(path / 'launch_result.json', receipt)
     print(f'{task["task_id"]} {method}: {outcome}', flush=True)
     return outcome
 
@@ -249,45 +312,73 @@ def credential(llm):
 
 
 def pilot(root, tasks, methods, hours, seed, *, split='development', window=None, llm=DEFAULT_MODEL,
-          formal_freeze=None):
+          formal_freeze=None, research_mode='adaptive', resume=False):
     from filelock import FileLock
 
     with FileLock(str(OUTPUT / 'native.lock'), timeout=0):
-        if root.exists():
+        if root.exists() and not resume:
             raise FileExistsError(root)
         print('Verifying local research inputs.', flush=True)
         fingerprint = preflight(methods)
         if formal_freeze and fingerprint != formal_freeze['research_dataset_sha256']:
             raise ValueError('The research dataset does not match the formal freeze.')
-        key = credential(llm)
-        root.mkdir(exist_ok=False)
-        write(root / 'task_manifest.json', {
+        manifest = {
             'benchmark': 'factor-research-v2', 'tasks': tasks, 'tasks_sha256': sha(tasks), 'methods': methods,
             'seed': seed, 'split': split, 'holdout_window': window,
             'budget_hours_per_method': hours, 'dataset_sha256': fingerprint,
             **({'formal_freeze': formal_freeze} if formal_freeze else {}),
             **llm.receipt(),
+            'research_mode': research_mode,
             'rd_agent_commit': RD_COMMIT if 'rd_agent' in methods else None, 'threads': THREADS, 'workers': WORKERS, 'mock_llm': False,
-        })
+        }
+        if resume:
+            if read(root / 'task_manifest.json') != manifest:
+                raise ValueError('Cannot resume a changed or missing batch manifest.')
+        else:
+            root.mkdir(exist_ok=False)
+            write(root / 'task_manifest.json', manifest)
+        key = credential(llm)
         if 'rd_agent' in methods:
             write(root / 'rd_agent_checkout.json', rd_source_receipt())
-        outcomes = {}
+        outcomes = read(root / 'pilot_status.json') if resume else {}
         for task in tasks:
             for method in methods:
                 path = root / 'methods' / method / task['task_id'] / f'seed-{seed}'
-                outcome = launch(path, task, method, key, fingerprint, hours=hours, seed=seed, llm=llm)
-                outcomes[f'{task["task_id"]}/{method}'] = outcome
+                label = f'{task["task_id"]}/{method}'
+                if resume and (record := read(path / 'launch_result.json')):
+                    if outcomes.get(label, record['status']) != record['status']:
+                        raise ValueError(f'Inconsistent terminal receipt for {label}.')
+                    outcomes[label] = record['status']
+                    write(root / 'pilot_status.json', outcomes)
+                    continue
+                kwargs = {'research_mode': research_mode} if research_mode != 'adaptive' else {}
+                if resume:
+                    kwargs['resume'] = True
+                outcome = launch(path, task, method, key, fingerprint, hours=hours, seed=seed, llm=llm, **kwargs)
+                if outcome == 'INTERRUPTED':
+                    print(f'{label} worker exited before a terminal summary. Recovering from the original checkpoint.',
+                          flush=True)
+                    kwargs['resume'] = True
+                    outcome = launch(path, task, method, key, fingerprint, hours=hours, seed=seed, llm=llm, **kwargs)
+                outcomes[label] = outcome
                 write(root / 'pilot_status.json', outcomes)
-        return int(any(state not in ('COMPLETED', 'BUDGET_EXHAUSTED') for state in outcomes.values()))
+        return int(any(state not in ('COMPLETED', 'BUDGET_EXHAUSTED', 'INSUFFICIENT_REMAINING_BUDGET',
+                                     'CORRECT_REJECTION') for state in outcomes.values()))
 
 
 def main(argv=None, *, execute=False):
+    add_backend_path()
+    from app.research_v2.mode import ResearchMode
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--batch', default='development-pilot')
     parser.add_argument('--split', choices=('development', 'formal'), default='development')
     parser.add_argument('--task', nargs='+')
     parser.add_argument('--method', nargs='+', choices=METHODS)
     parser.add_argument('--minutes', type=int, choices=(30, 60, 180, 360), default=30)
+    parser.add_argument('--research-mode', choices=[mode.value for mode in ResearchMode], default='adaptive',
+                        help='Research mode for AutoQuant.')
+    parser.add_argument('--resume', action='store_true', help='Resume the same budget-driven AutoQuant batch.')
     parser.add_argument('--seed', type=int, choices=range(42, 47), default=SEED)
     parser.add_argument('--provider', choices=MODELS, default=DEFAULT_MODEL.provider)
     parser.add_argument('--model', help='Defaults to deepseek-flash or gpt-5.4-mini for the selected provider.')
@@ -307,6 +398,8 @@ def main(argv=None, *, execute=False):
     methods = args.method or (METHODS if formal else CORE_METHODS)
     if len(set(methods)) != len(methods):
         parser.error('Methods must be unique.')
+    if args.resume and (not execute or args.research_mode != 'budget_driven' or methods != ['autoquant']):
+        parser.error('--resume requires run with --research-mode budget_driven --method autoquant.')
     manifest = read(DIRECTORY / 'manifest.json')
     evaluation = manifest['common_evaluation']
     formal_freeze = None
@@ -344,17 +437,20 @@ def main(argv=None, *, execute=False):
         print(json.dumps({'batch': args.batch, 'tasks': [public_task(task) for task in tasks],
                           'split': args.split, 'methods': methods, 'minutes': args.minutes,
                           'seed': args.seed, 'holdout_window': window, 'planned_runs': len(tasks) * len(methods),
+                          'research_mode': args.research_mode,
                           **llm.receipt()},
                          ensure_ascii=False, indent=2))
         return 0
     OUTPUT.mkdir(parents=True, exist_ok=True)
     return pilot(OUTPUT / args.batch, tasks, methods, args.minutes / 60, args.seed,
-                 split=args.split, window=window, llm=llm, formal_freeze=formal_freeze)
+                 split=args.split, window=window, llm=llm, formal_freeze=formal_freeze,
+                 **({'resume': True} if args.resume else {}),
+                 **({'research_mode': args.research_mode} if args.research_mode != 'adaptive' else {}))
 
 
 if __name__ == '__main__':
     if sys.argv[1:2] != ['_worker']:
         raise SystemExit('Use python -m benchmarks.factor_research_v2.')
-    path, method, fingerprint, started, hours, seed, provider, model, effort, max_tokens = sys.argv[2:]
+    path, method, fingerprint, started, hours, seed, provider, model, effort, max_tokens, *mode = sys.argv[2:]
     raise SystemExit(worker(Path(path), method, fingerprint, started, float(hours), int(seed),
-                            BenchmarkModel(provider, model, effort, int(max_tokens))))
+                            BenchmarkModel(provider, model, effort, int(max_tokens)), *mode))

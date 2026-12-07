@@ -35,6 +35,7 @@ class CreateSession(ResearchPolicy, ModelAccessRequest):
     research_preferences: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ''
     market: Market = 'stock'
     request_id: UUID | None = None
+    original_seed_task_id: Reference | None = None
     approval_mode: ApprovalMode = 'auto'
 
     @model_validator(mode='before')
@@ -52,6 +53,8 @@ class CreateSession(ResearchPolicy, ModelAccessRequest):
             raise ValueError('请提供首条研究假设，或通过兼容接口提供名称')
         if self.hypothesis is not None and not self.hypothesis.strip():
             raise ValueError('首条研究假设不能为空')
+        if self.original_seed_task_id and self.hypothesis is None:
+            raise ValueError('Original Seed 需要冻结的首条研究假设')
         return self
 
 
@@ -279,15 +282,19 @@ class BranchRecord(BranchEnd):
 
 
 class ResearchError(Exception):
-    def __init__(self, code: str, message: str, http_status=422, retryable=False, *, reason: str | None = None):
+    def __init__(self, code: str, message: str, http_status=422, retryable=False, *, reason: str | None = None,
+                 capability_id: str | None = None):
         super().__init__(message)
         self.code = code
         self.http_status = http_status
         self.retryable = retryable
         self.reason = reason
+        self.capability_id = capability_id
 
     def detail(self):
         result = {'code': self.code, 'message': str(self), 'retryable': self.retryable}
         if self.reason:
             result['reason'] = self.reason
+        if self.capability_id:
+            result['capability_id'] = self.capability_id
         return result

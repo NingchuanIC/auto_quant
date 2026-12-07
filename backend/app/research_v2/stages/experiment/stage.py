@@ -3,6 +3,7 @@ from ...contracts import EmptyInput, ResearchError
 from ..common import checked_hypothesis, has_both_groups, inherited, record_input
 from ..definition import define_stage
 from app.integrations.qlib.experiment import QlibExperimentBackend
+from app.integrations.qlib.factor_values import InvalidFactorValues
 from app.modules.experiment.contracts import ExperimentInput, ExperimentOutput
 from app.modules.preparation.contracts import PreparationInput, PreparationOutput
 
@@ -25,7 +26,10 @@ def experiment_preflight(action, params):
 
 async def run_experiment(action, params):
     inp = ExperimentInput.model_validate(action.metadata['stage_input'])
-    output = await QlibExperimentBackend(action.events, capture_validation=True).execute(inp, action.context)
+    try:
+        output = await QlibExperimentBackend(action.events, capture_validation=True).execute(inp, action.context)
+    except InvalidFactorValues as exc:
+        raise ResearchError('INVALID_FACTOR_VALUES', str(exc)) from None
     if (output.execution_status != 'COMPLETED' or not has_both_groups(output.group_results)
             or output.training_metadata.get('settings') != inp.preparation.settings.model_dump(mode='json')):
         raise ResearchError('OUTPUT_VALIDATION_FAILED', '实验结果须包含使用已批准设置完成的对照组和实验组')

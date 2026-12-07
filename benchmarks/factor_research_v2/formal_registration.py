@@ -8,6 +8,7 @@ from .model import read_model_receipt
 
 
 SUCCESS = {'COMPLETED', 'BUDGET_EXHAUSTED'}
+BUDGET_TERMINALS = {'INSUFFICIENT_REMAINING_BUDGET', 'CORRECT_REJECTION', 'UNRECOVERABLE_FAILURE', 'CANCELLED'}
 
 
 def verify_admission(manifest):
@@ -75,7 +76,8 @@ def verify_freeze(manifest):
             continue
         recovery = manifest.get('formal_recovery_adapter', {})
         if (name != 'benchmarks/factor_research_v2/evaluation.py'
-                or actual != recovery.get('recovery_evaluator_sha256')
+                or actual not in {recovery.get('recovery_evaluator_sha256'),
+                                  manifest.get('runtime_evaluator', {}).get('sha256')}
                 or sha256_file(ROOT / recovery['original_evaluator']) != digest):
             raise ValueError(f'Changed formal protocol input: {name}.')
     evaluation = manifest['common_evaluation']
@@ -108,6 +110,7 @@ def terminal_sources(root, launch, recoveries):
         if not status_path.is_file():
             raise ValueError(f'{batch.name} has no terminal research receipts. Holdout must wait.')
         if (not manifest or any(manifest.get(key) != launch.get(key) for key in protocol)
+                or manifest.get('research_mode', 'adaptive') != launch.get('research_mode', 'adaptive')
                 or read_model_receipt(manifest) != read_model_receipt(launch)
                 or sha(manifest['tasks']) != manifest['tasks_sha256']
                 or not set(manifest['methods']) <= set(launch['methods'])
@@ -122,7 +125,10 @@ def terminal_sources(root, launch, recoveries):
                 raise ValueError(f'Duplicate or unexpected terminal receipt: {key}.')
             task, method = planned[key]
             leaf = batch / 'methods' / method / task / f'seed-{launch["seed"]}'
-            if (outcome not in SUCCESS | {'ERROR', 'BLOCKED'}
+            allowed = SUCCESS | {'ERROR', 'BLOCKED'}
+            if method == 'autoquant' and launch.get('research_mode') == 'budget_driven':
+                allowed |= BUDGET_TERMINALS
+            if (outcome not in allowed
                     or read(leaf / 'launch_result.json').get('status') != outcome):
                 raise ValueError(f'Recovery run status differs from its supervisor: {key}.')
             sources[task, method] = batch

@@ -26,12 +26,19 @@ def read_scores(inp, calendar):
     experiment = {'group_results': [recorder.model_dump() for recorder in inp.recorders]}
     predictions = load_predictions(experiment, validation=inp.validation_records)
     dates = predictions.index.get_level_values('datetime')
-    start, end = (pd.Timestamp(value) for value in (inp.signal_window.start, inp.signal_window.end))
+    recorder_window = inp.recorder_window or inp.signal_window
+    start, end = (pd.Timestamp(value) for value in (recorder_window.start, recorder_window.end))
     if not (dates.isin(calendar) & (dates >= start) & (dates <= end)).all():
         raise ResearchError('DATA_LEAKAGE_RISK', 'Recorder 含冻结窗口以外或不在交易日历上的信号日期。')
     if inp.label_fingerprint and label_fingerprint(predictions.label, inp.label_horizon_days) != inp.label_fingerprint:
         raise ResearchError('INCOMPATIBLE_ARTIFACT', 'Recorder 标签与实验提交的样本指纹不一致。')
-    return predictions
+    # Native benchmark recorders include the split tail. Verify the unmodified
+    # source first, then exclude rows whose exit close belongs to another split.
+    eligible = predictions.loc[(dates >= pd.Timestamp(inp.signal_window.start))
+                               & (dates <= pd.Timestamp(inp.signal_window.end))]
+    if eligible.empty:
+        raise ResearchError('INSUFFICIENT_COVERAGE', 'Recorder 在标签边界内没有配对样本。')
+    return eligible
 
 
 def read_panel(inp, factors, *, include_scores=False):
@@ -204,6 +211,7 @@ def report_context(inp, panel):
     sha = hashlib.sha256(pd.util.hash_pandas_object(panel).values.tobytes()).hexdigest()
     return dict(
         **inp.model_dump(mode='json', include={'source_artifact_ids', 'split', 'window', 'signal_window', 'pool',
+                                              'recorder_window',
                                               'label_horizon_days', 'dataset_fingerprint', 'min_valid_days',
                                               'min_instruments', 'expected_signal_days'}),
         sample_purpose='iteration' if inp.split == 'validation' else 'assessment_only',
@@ -212,6 +220,7 @@ def report_context(inp, panel):
             '因子值按冻结公式在提交的 Recorder 样本索引上由当前本地行情重算，源实验未保存训练时的因子值快照。',
             '仅报告描述性样本统计。共同有效样本筛选可能改变代表性，相邻信号的持有期可能重叠。',
             '验证期证据可用于迭代；测试结果仅供评议已冻结方案，重复审批不会提供独立的新测试样本。',
+            *(['原生 Recorder 的尾部信号已排除。源模型仍按原实验的训练与早停区间拟合。'] if inp.recorder_window else []),
         ],
     )
 

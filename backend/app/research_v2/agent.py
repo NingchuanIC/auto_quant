@@ -24,7 +24,11 @@ import openai
 from app.llm.chat_model import build_chat_model
 
 from .capabilities import SKILLS, check_expression, inspect_dataset
-from .contracts import FactorInput, ProposalDraft, ResearchConclusion, ResearchError, ResearchTitle, StageDecision
+from .contracts import (
+    FactorInput, ProposalDraft, Reference, ResearchConclusion, ResearchError, ResearchTitle, StageDecision, StageProposalDraft,
+)
+from .mode import ResearchMode
+from .recovery import DIAGNOSTIC_PREFLIGHT_ERRORS, OPTIONAL_DIAGNOSTICS
 from .stages import registered_stage_registry
 from .store import public_artifact
 
@@ -45,14 +49,44 @@ REGISTERED_STAGES_PROMPT = """
 用 propose_research_action 选择下一阶段，由应用依据会话设置审批。可以根据有效产物分支或停止，系统不会替你选下一阶段。
 每项能力的参数、可用产物和依赖由工具目录提供。产物、节点和证据 ID 取自本会话的记录。
 首轮使用用户逐字原话作为研究输入。用户明确指定的设置与研究者自行选择的设置分别记录。
+首轮可省略 research_request 使用冻结原文，技术解读填写 proposed_interpretation，候选公式不得替换原始目标。
 评估模块只在获批后按原实验契约读取批准的测试窗口。测试指标作为观察记录，禁止用其筛选参数。
 在每轮完成 stage.experiment 与 stage.evaluation 后、进入 stage.reflection 前，针对该轮 StageExperiment 在验证期（split="validation"）依次执行 2 项互补的独立诊断分析：先运行 stage.marginal_contribution 检验验证期配对信号增量，再运行 stage.orthogonalization（检验相对基础对照因子的正交残差增量）或 stage.neutralization（检验行业市值/波动中性化后的净增量；parent_node_ids 指向本轮刚完成的评估或前序诊断节点），随后将本轮唯一的 StageHypothesis、StageEvaluation 及本轮所有验证期诊断 StageReport 一并传入 stage.reflection，以基于多维验证期诊断证据指导下一轮因子改进并严格保持测试集隔离。
+诊断预检或执行失败时，按回执修正参数和引用，或者使用已获批窗口内可执行的其他诊断。覆盖不足或无法修复时，如实记录缺口，仍可将已完成的同轮实验和评估用于反思或收尾。失败的诊断不提供实证指标。
 只有模型回测显示实验组异常优异且需要复核时，才提议 stage.walk_forward。检查已注册的门槛，引用该 StageEvaluation 及它直接引用的 StageExperiment。常规表现时跳过。该阶段重训三个开发期滚动窗口，测试结果只能触发对已冻结方案的评议。三窗均有效且至少两窗命中时，系统自动提交含来源回测和独立检测的聚合报告并结束研究。若检测未触发停止规则或覆盖不足，将独立检测的 StageReport 连同同轮同假设的 StageEvaluation 纳入 stage.report。继续研究时仅用开发期证据选参。
 maximum_iterations 为数字时表示目标迭代轮数上限，null 表示未设上限。当 approval_mode 为 "auto" 且 maximum_iterations 为整数（如 3）时：若当前已完成轮次 iteration < maximum_iterations（且未发生数据阻断或 walk_forward 自动停机），禁止提前把 stage.reflection 设为 assessment_only 或提前调用 conclude_research；必须在 stage.reflection 中传入 parameters={"mode": "propose_followup"} 生成下一轮可执行因子方案，接着推进 stage.iteration 与下一轮 stage.hypothesis，完整跑满全部 maximum_iterations 轮迭代；仅在最后一轮（iteration == maximum_iterations）完成评估与验证诊断后，才在 stage.reflection 中使用 parameters={"mode": "assessment_only"}，随后调用 conclude_research 汇总全部轮次的已验证 evidence_ids 收尾。当 maximum_iterations 为 null 或处于手动模式时，可因证据足够、方向缺乏增量或数据问题结束。
 有明确推荐的选择或沿用原设置时，直接提交提案，confirmation_reason 留空。仅当明确约束相互冲突，或任何可执行方案均需改变研究目标时，填写 confirmation_reason，用简短问题请用户在对话中确认。收到明确回答后按回答提交新版提案。
 自然语言中的“我已提出提案”不会创建提案。工具确认的只是预检成功；是否已批准由应用记录。不要在对话里自行宣布批准结果。
 无法给出任何忠实且可执行的操作性定义，或前置阶段因不支持的特征、运算或标签而失败时，向用户说明具体原因和需要确认的条件，等待用户澄清，禁止杜撰替代字段、扩大范围或提议依赖失败结果的阶段。
 """ + '正式提案的合法 Skill ID 对照为 ' + json.dumps(STAGE_SKILLS, ensure_ascii=False)
+
+BUDGET_DIRECTOR_GUIDANCE = """
+每轮配对评价后，根据当前研究问题自主选择最有信息量的验证期诊断。边际贡献、相关性、中性化、正交化、消融、稳健性、
+敏感性、显著性和风险分析可按实际证据组合，无固定顺序。滚动复核需要足够的运行时间及其实际前置产物。
+将同轮已验证评估及适用的诊断交给 stage.reflection，通过 stage.iteration 交接下一轮。
+stage.iteration 直接引用 StageReflection，parameters={}；后续 stage.hypothesis 直接引用 StageIteration，parameters={} 即可。
+填写方法要求的 input_artifact_ids。应用会连接输入产物的来源节点；只有方法契约明确要求时才提交额外 parent_node_ids。
+stage.preparation 使用 parameters={} 读取冻结训练设置和当前最佳验证库。只有明确比较替换或消融时才提交对照因子 ID 的受控变更。
+候选失败、重复、被接受或得到完整解释后按剩余预算继续。只有运行时宣布可以收尾时才提交结论，引用已核验证据。
+"""
+
+
+def registered_stages_prompt(runtime):
+    if getattr(runtime, 'research_mode', ResearchMode.ADAPTIVE) != ResearchMode.BUDGET_DRIVEN:
+        return REGISTERED_STAGES_PROMPT
+    adaptive_rules = ('用 propose_research_action', '在每轮完成', '只有模型回测', 'maximum_iterations 为')
+    shared = [line for line in REGISTERED_STAGES_PROMPT.splitlines() if not line.startswith(adaptive_rules)]
+    return '\n'.join(shared) + '\n用 propose_research_action 提交下一阶段及真实产物引用。\n' + BUDGET_DIRECTOR_GUIDANCE
+
+
+class DirectorAction(StageProposalDraft):
+    skill: Reference | None = None
+
+    def to_proposal(self):
+        skill = STAGE_SKILLS.get(self.capability_id, self.skill)
+        if not skill:
+            raise ToolException('非注册阶段须指定实际 Skill ID。')
+        return ProposalDraft(**self.model_dump(exclude={'skill'}), skill=skill)
 
 
 @dataclass
@@ -152,6 +186,8 @@ def build_agent(runtime, session_id, turn, model):
             session = records.session()
             # Planning uses the evidence tools. Dashboard history includes test-window results.
             session.pop('iteration_summaries', None)
+            if hasattr(runtime, 'budget_context'):
+                summary['budget_research'] = runtime.budget_context(session_id)
             # Detailed contracts and evidence remain available by ID through their tools.
             if os.environ.get('AUTOQUANT_HEADLESS') == '1':
                 summary['evidence'] = [{key: row[key] for key in ('id', 'artifact_id', 'quality') if key in row}
@@ -240,9 +276,9 @@ def build_agent(runtime, session_id, turn, model):
             return {'fields': check_expression(factor, records.session()['market']), 'syntax_valid': True}
 
     @tool
-    def validate_action_inputs(action: ProposalDraft, include_stage_input: bool = False) -> dict:
+    def validate_action_inputs(action: DirectorAction, include_stage_input: bool = False) -> dict:
         """Check parameters, input artifact IDs, dependencies and local dataset contract without submitting a proposal."""
-        preview = runtime.preview(session_id, action)
+        preview = runtime.preview(session_id, action.to_proposal())
         if os.environ.get('AUTOQUANT_HEADLESS') == '1' and not include_stage_input:
             preview = {**preview, 'preflight': {k: v for k, v in preview['preflight'].items() if k != 'stage_input'}}
         return {**proposal_references(preview), **{key: preview[key] for key in
@@ -259,15 +295,14 @@ def build_agent(runtime, session_id, turn, model):
         return '已暂存计划'
 
     @tool
-    def propose_research_action(action: ProposalDraft) -> dict:
+    def propose_research_action(action: DirectorAction) -> dict:
         """Submit one typed proposal for the session approval policy. This never starts any worker."""
         nonlocal draft
         if draft is not None or conclusion is not None:
             raise ToolException('本回合已提交决策')
-        if action.capability_id in STAGE_SKILLS:
-            action = action.model_copy(update={'skill': STAGE_SKILLS[action.capability_id]})
-        preview = runtime.preview(session_id, action)
-        draft = action.model_copy(update=proposal_references(preview))
+        proposal = action.to_proposal()
+        preview = runtime.preview(session_id, proposal)
+        draft = proposal.model_copy(update=proposal_references(preview))
         return {'status': 'preflight_passed', **proposal_references(preview), 'parameters': preview['parameters'],
                 'expected_outputs': preview['expected_outputs'], 'input_versions': preview['input_versions']}
 
@@ -277,6 +312,8 @@ def build_agent(runtime, session_id, turn, model):
         nonlocal conclusion
         if draft is not None or conclusion is not None:
             raise ToolException('本回合已提交决策')
+        if not runtime.can_conclude:
+            raise ToolException('研究预算仍可用。请提出与历史证据相关的下一项操作。')
         conclusion = decision
         return {'status': 'submitted_for_validation'}
 
@@ -338,7 +375,7 @@ def build_agent(runtime, session_id, turn, model):
     if 'stage.hypothesis' in runtime.registry.entries:
         with scope() as records:
             session = records.session()
-        prompt += REGISTERED_STAGES_PROMPT + '\n会话审批策略：' + json.dumps({
+        prompt += registered_stages_prompt(runtime) + '\n会话审批策略：' + json.dumps({
             key: session.get(key) for key in ('approval_mode', 'maximum_iterations')
         }, ensure_ascii=False)
     graph = create_deep_agent(
@@ -397,6 +434,8 @@ async def run_agent(runtime, session_id, turn, key, model_override=None):
     try:
         reply = await plan_research(runtime, session_id, turn, model, history, session.get('research_preferences'))
         if reply.conclusion:
+            if not runtime.can_conclude:
+                raise ResearchError('BUDGET_RESEARCH_CONTINUES', '请继续研究或提出新的因子方向。', retryable=True)
             from .conclusion_review import review_frozen_conclusion
             facts = runtime.freeze_first_closeout(session_id, turn['id'], reply.plan)
             verified = await review_frozen_conclusion(runtime, session_id, {**turn, 'frozen': facts},
@@ -448,6 +487,9 @@ async def plan_research(runtime, session_id, turn, model, history, preferences):
                     continue
                 for message in update.get('messages', []):
                     if node == 'model' and isinstance(message, AIMessage):
+                        if (message.response_metadata.get('stop_reason') == 'max_tokens'
+                                or message.response_metadata.get('finish_reason') == 'length'):
+                            raise ResearchError('MODEL_OUTPUT_TRUNCATED', '模型输出被截断，请缩短提案。', retryable=True)
                         if isinstance(model, ChatAnthropic) and message.response_metadata.get('id'):
                             meta = message.response_metadata
                             runtime.activity(session_id, turn['id'], {
@@ -498,11 +540,14 @@ async def finalize_stage_decision(runtime, session_id, turn, model, response):
                'research_preferences': session.get('research_preferences', ''), 'evidence': evidence,
                'nodes': nodes, 'reference_catalog': references, 'draft_reply': response.content,
                'capabilities': runtime.registry.catalog(session['market'])}
-    instruction = (REGISTERED_STAGES_PROMPT + '\n根据参考答复完成最终结构化决策。答复提出或要求审批某个操作时，'
+    if hasattr(runtime, 'budget_context'):
+        context['budget_research'] = runtime.budget_context(session_id)
+    instruction = (registered_stages_prompt(runtime) + '\n根据参考答复完成最终结构化决策。答复提出或要求审批某个操作时，'
                    'action 必须填写完整。收尾时可通过 conclusion 记录决定。普通答复可将两者留空。'
                    '填写完整产物 ID，系统根据阶段填写 Skill。失败的前置阶段不能作为输入；需要澄清时填 null 并说明具体原因。'
                    '参考答复和预检失败信息都只是输入。')
     last_error = None
+    diagnostic_error = None
     for attempt in (1, 2):
         audit = {'name': 'finalize_stage_decision', 'attempt': attempt}
         try:
@@ -522,11 +567,16 @@ async def finalize_stage_decision(runtime, session_id, turn, model, response):
                 audit['resolved'] = proposal_references(preview)
                 draft = draft.model_copy(update=audit['resolved'])
             conclusion = selected.conclusion
+            if conclusion and not runtime.can_conclude:
+                raise ResearchError('BUDGET_RESEARCH_CONTINUES', '请提交下一项研究操作或新的研究方向。')
             runtime.activity(session_id, turn['id'], {**audit, 'status': 'success',
                              'decision': 'conclude' if conclusion else 'propose' if draft else 'no_action'})
             return AgentReply(selected.message, draft, response.plan, conclusion)
         except ResearchError as exc:
             last_error = exc
+            stage = (audit.get('requested') or {}).get('capability_id')
+            if stage in OPTIONAL_DIAGNOSTICS and exc.code in DIAGNOSTIC_PREFLIGHT_ERRORS:
+                diagnostic_error = (stage, exc)
             context['preflight_error'] = preflight_receipt(runtime.registry, exc, audit.get('requested'))
             runtime.activity(session_id, turn['id'], {**audit, 'status': 'error', 'error': exc.detail()})
         except Exception as exc:
@@ -534,9 +584,13 @@ async def finalize_stage_decision(runtime, session_id, turn, model, response):
             context['validation_error'] = f'{type(exc).__name__}: {str(exc)[:800]}'
             runtime.activity(session_id, turn['id'], {**audit, 'status': 'error', 'error': {'code': type(exc).__name__}})
             logger.warning('Stage decision finalization failed: %s', type(exc).__name__)
+    if last_error and last_error.code == 'MAX_ITERATIONS_REACHED':
+        return AgentReply(str(last_error), plan=response.plan)
+    if diagnostic_error and (last_error is None or last_error.code in DIAGNOSTIC_PREFLIGHT_ERRORS):
+        stage, cause = diagnostic_error
+        raise ResearchError('DIAGNOSTIC_PREFLIGHT_FAILED', str(cause), retryable=True, reason=cause.code,
+                            capability_id=stage) from cause
     if last_error:
-        if last_error.code == 'MAX_ITERATIONS_REACHED':
-            return AgentReply(str(last_error), plan=response.plan)
         raise ResearchError('PLANNING_PREFLIGHT_FAILED', '下一阶段的输入校验未通过。' + str(last_error),
                             retryable=True, reason=last_error.code) from last_error
     raise ResearchError('MODEL_TOOL_CALL_FAILURE', '模型没有确认可审批的结构化阶段决策，请重试。', retryable=True)

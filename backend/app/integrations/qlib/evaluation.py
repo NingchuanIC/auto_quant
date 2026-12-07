@@ -60,6 +60,9 @@ class QlibEvaluationBackend:
         process=await launch_worker(sys.executable,'-X','utf8','-u','-m','app.integrations.qlib.evaluation_worker',cwd=str(Path(__file__).resolve().parents[3]),stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
         self.processes[context.run_id] = process
         try:
+            if self.events is not None:
+                self.events.emit(context.run_id, 'EVALUATION_WORKER_STARTED', 'Qlib 回测子进程已启动',
+                                 payload={'worker_pid': process.pid})
             process.stdin.write((json.dumps(payload,ensure_ascii=False)+'\n').encode('utf-8'))
             await process.stdin.drain(); process.stdin.close()
             result=None; failure=None
@@ -68,13 +71,15 @@ class QlibEvaluationBackend:
                 if not text: continue
                 try: item=json.loads(text)
                 except json.JSONDecodeError:
-                    if 'official_workflow' in payload:
+                    if self.events is not None and 'official_workflow' in payload:
                         self.events.emit(context.run_id, 'EVALUATION_LOG', text[:500],
                                          module_name='evaluation', stage='evaluation')
                     continue
                 if item.get('kind')=='result': result=item
                 elif item.get('kind')=='error': failure=item.get('message')
-                elif item.get('kind')=='progress': self.events.emit(context.run_id,'EVALUATION_PROGRESS',item['message'],module_name='evaluation',stage='evaluation',payload={'group':item.get('group')})
+                elif item.get('kind')=='progress' and self.events is not None:
+                    self.events.emit(context.run_id,'EVALUATION_PROGRESS',item['message'],module_name='evaluation',
+                                     stage='evaluation',payload={'group':item.get('group')})
             code=await process.wait()
             if context.run_id in self.cancelled: raise ExperimentCancelled('评估已停止')
         except (BrokenPipeError, ConnectionResetError):

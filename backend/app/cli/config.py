@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from typing import Annotated
 
 from app.integrations.qlib.run_protocol import PortfolioSettings, RunProtocol
+from app.research_v2.mode import ResearchMode
 
 BACKEND = Path(__file__).resolve().parents[2]
 ROOT = BACKEND.parent
@@ -46,6 +47,7 @@ class Holdout(Settings):
 
 
 class LaunchOptions(Settings):
+    research_mode: ResearchMode = ResearchMode.ADAPTIVE
     hypothesis: str | None = Field(default=None, min_length=1, max_length=4000)
     hypotheses: list[Annotated[str, StringConstraints(min_length=1, max_length=4000)]] = Field(default_factory=list, max_length=100)
     research_preferences: str = Field(default='', max_length=1000)
@@ -54,7 +56,7 @@ class LaunchOptions(Settings):
     market: Literal['test250', 'csi300', 'csi500', 'all', 'main_dev'] | None = None
     run_name: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$')
     max_iterations: int = Field(default=3, ge=1, le=100)
-    budget_hours: float = Field(default=1, gt=0, le=168)
+    budget_hours: float | None = Field(default=None, gt=0, le=168)
     seed: int = Field(default=42, ge=0, le=2147483647)
     dataset_root: Path | None = None
     dataset_version: str | None = None
@@ -172,7 +174,7 @@ def load_options(args):
         data['dataset_root'] = root_path(Path(data['dataset_root']).expanduser(), base)
     if data.get('holdout') and 'stock_root' in data['holdout']:
         data['holdout']['stock_root'] = root_path(Path(data['holdout']['stock_root']).expanduser(), base)
-    for key in ('hypothesis', 'profile', 'market', 'max_iterations', 'budget_hours', 'seed', 'run_name'):
+    for key in ('hypothesis', 'profile', 'market', 'max_iterations', 'budget_hours', 'seed', 'run_name', 'research_mode'):
         value = getattr(args, key, None)
         if value is not None:
             data[key] = value
@@ -291,6 +293,9 @@ def freeze_options(options, command, profile, protocol, market, asset_type, work
     stages = sorted(supported if options.allowed_stages is None else set(options.allowed_stages))
     if not stages or not set(stages) <= supported:
         raise ValueError('冻结 Stage 列表含未知操作或为空。')
+    budget_driven = options.research_mode == ResearchMode.BUDGET_DRIVEN
+    if budget_driven and len(tasks) != 1:
+        raise ValueError('预算驱动模式需要一个明确的研究问题。')
     return dict(
         command=command, protocol=protocol, protocol_version=profile['protocol_version'] if profile else protocol + '-1',
         profile=options.profile, reference_release=profile['reference_release'] if profile else None,
@@ -298,10 +303,13 @@ def freeze_options(options, command, profile, protocol, market, asset_type, work
         autonomous=autonomous, autonomous_goal=AUTONOMOUS_GOAL if autonomous else None,
         candidate_limit=5 if autonomous else None,
         research_preferences=options.research_preferences, max_iterations=options.max_iterations,
-        budget_hours=options.budget_hours, dataset_root=str(root), dataset_version=options.dataset_version,
+        research_mode=options.research_mode.value,
+        budget_hours=options.budget_hours or (0.5 if budget_driven else 1),
+        dataset_root=str(root), dataset_version=options.dataset_version,
         dataset_sha256=data_hash, allowed_fields=sorted(allowed), allowed_stages=stages,
         settings=settings.model_dump(mode='json'), worker=worker.model_dump(mode='json'),
-        factor_policy=options.factor_policy or (profile['factor_policy'] if profile else 'fixed_baseline'),
+        factor_policy=options.factor_policy or ('cumulative' if budget_driven else
+                                                 profile['factor_policy'] if profile else 'fixed_baseline'),
         acceptance=(options.acceptance or Acceptance.model_validate(profile['acceptance'] if profile else {})).model_dump(),
         holdout=options.holdout.model_dump(mode='json') if options.holdout else None,
         initial_factors=initial,
