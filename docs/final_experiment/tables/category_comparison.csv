@@ -1,0 +1,289 @@
+﻿kind,scope,window,method,metric,n,mean,median,wins,losses,ties,win_rate,bootstrap_95_ci_low,bootstrap_95_ci_high,missing_tasks
+level,price_and_momentum,common,Alpha20,IC,4,0.030118973765213976,0.030118973765213976,,,,,,,
+level,price_and_momentum,common,Alpha20,ICIR,4,0.2533104696548548,0.2533104696548548,,,,,,,
+level,price_and_momentum,common,Alpha20,Rank IC,4,0.0333109988075873,0.0333109988075873,,,,,,,
+level,price_and_momentum,common,Alpha20,Rank ICIR,4,0.27601248728274036,0.27601248728274036,,,,,,,
+level,price_and_momentum,common,Alpha20,ARR,4,0.047159396479167,0.047159396479167,,,,,,,
+level,price_and_momentum,common,Alpha20,IR,4,0.5290953736941116,0.5290953736941116,,,,,,,
+level,price_and_momentum,common,Alpha20,MDD,4,-0.15484217184556617,-0.15484217184556617,,,,,,,
+level,price_and_momentum,common,Alpha20,CR,4,0.30456429225367637,0.30456429225367637,,,,,,,
+level,price_and_momentum,common,Alpha20 + Original Seed,IC,4,0.031168283213371898,0.031220858108839587,,,,,,,
+level,price_and_momentum,common,Alpha20 + Original Seed,ICIR,4,0.2604604428516125,0.25893283528432187,,,,,,,
+level,price_and_momentum,common,Alpha20 + Original Seed,Rank IC,4,0.03341675305181878,0.033351576479312,,,,,,,
+level,price_and_momentum,common,Alpha20 + Original Seed,Rank ICIR,4,0.27192716934673056,0.26974823823371874,,,,,,,
+level,price_and_momentum,common,Alpha20 + Original Seed,ARR,4,0.040621123922734294,0.03830057043551044,,,,,,,
+level,price_and_momentum,common,Alpha20 + Original Seed,IR,4,0.45784973482788593,0.4278599450380234,,,,,,,
+level,price_and_momentum,common,Alpha20 + Original Seed,MDD,4,-0.13699332047128143,-0.14361735564268635,,,,,,,
+level,price_and_momentum,common,Alpha20 + Original Seed,CR,4,0.3232164648236359,0.24363782004712614,,,,,,,
+level,price_and_momentum,common,AutoQuant Budget-Driven,IC,4,0.0316211798754396,0.031449037871422975,,,,,,,
+level,price_and_momentum,common,AutoQuant Budget-Driven,ICIR,4,0.260802870773422,0.26117092132343,,,,,,,
+level,price_and_momentum,common,AutoQuant Budget-Driven,Rank IC,4,0.03436147425280846,0.034377908446758906,,,,,,,
+level,price_and_momentum,common,AutoQuant Budget-Driven,Rank ICIR,4,0.27828822374461865,0.27930285016347267,,,,,,,
+level,price_and_momentum,common,AutoQuant Budget-Driven,ARR,4,0.04758523239664431,0.04708292546631483,,,,,,,
+level,price_and_momentum,common,AutoQuant Budget-Driven,IR,4,0.5259974891970106,0.5334200761467214,,,,,,,
+level,price_and_momentum,common,AutoQuant Budget-Driven,MDD,4,-0.1362369997509289,-0.13334438691351388,,,,,,,
+level,price_and_momentum,common,AutoQuant Budget-Driven,CR,4,0.35991921395856646,0.35067718690063737,,,,,,,
+level,price_and_momentum,common,RD-Agent Guided,IC,4,0.031312257316476064,0.03117038123028231,,,,,,,
+level,price_and_momentum,common,RD-Agent Guided,ICIR,4,0.2592908935984865,0.26014979707263874,,,,,,,
+level,price_and_momentum,common,RD-Agent Guided,Rank IC,4,0.03421355941916131,0.033654290648635246,,,,,,,
+level,price_and_momentum,common,RD-Agent Guided,Rank ICIR,4,0.2801000747740456,0.27731649841717776,,,,,,,
+level,price_and_momentum,common,RD-Agent Guided,ARR,4,0.07552638084963076,0.07838425216710934,,,,,,,
+level,price_and_momentum,common,RD-Agent Guided,IR,4,0.839905067218557,0.8725420633232084,,,,,,,
+level,price_and_momentum,common,RD-Agent Guided,MDD,4,-0.11140848888601396,-0.10106027978099578,,,,,,,
+level,price_and_momentum,common,RD-Agent Guided,CR,4,0.6929874948971482,0.700577443321734,,,,,,,
+paired_difference,price_and_momentum,common,AutoQuant − Alpha20,IC,4,0.0015022061102256245,0.001330064106208997,4,0,0,1.0,0.0007682948147003897,0.00236319553345449,[]
+paired_difference,price_and_momentum,common,AutoQuant − Alpha20,ICIR,4,0.007492401118567221,0.007860451668575186,3,1,0,0.75,0.0014712946843768726,0.013145457002749605,[]
+paired_difference,price_and_momentum,common,AutoQuant − Alpha20,Rank IC,4,0.0010504754452211572,0.0010669096391716093,4,0,0,1.0,0.0003915957066799036,0.0017093551837624107,[]
+paired_difference,price_and_momentum,common,AutoQuant − Alpha20,Rank ICIR,4,0.0022757364618783,0.0032903628807322838,2,2,0,0.5,-0.003616223052175155,0.008167695975931755,[]
+paired_difference,price_and_momentum,common,AutoQuant − Alpha20,ARR,4,0.00042583591747731575,-7.647101285216187e-05,2,2,0,0.5,-0.010586568251130569,0.0114382400860852,[]
+paired_difference,price_and_momentum,common,AutoQuant − Alpha20,IR,4,-0.0030978844971010083,0.0043247024526096856,2,2,0,0.5,-0.12616431685522353,0.11996854786102151,[]
+paired_difference,price_and_momentum,common,AutoQuant − Alpha20,MDD,4,0.018605172094637277,0.02149778493205229,3,1,0,0.75,0.0035976067471879952,0.033373983590984736,[]
+paired_difference,price_and_momentum,common,AutoQuant − Alpha20,CR,4,0.05535492170489009,0.046112894646961,3,1,0,0.75,-0.04787410250566222,0.16782597297337148,[]
+paired_difference,price_and_momentum,common,AutoQuant − Original Seed,IC,4,0.0004528966620677014,0.00033554779563341186,2,2,0,0.5,-0.00040512135170966274,0.0013109146758450655,[]
+paired_difference,price_and_momentum,common,AutoQuant − Original Seed,ICIR,4,0.0003424279218094961,-0.0008171290954732402,2,2,0,0.5,-0.0065821376129697184,0.007266993456588711,[]
+paired_difference,price_and_momentum,common,AutoQuant − Original Seed,Rank IC,4,0.0009447212009896788,0.0011732368936267328,3,1,0,0.75,-3.4263455363702996e-05,0.0016951901647060067,[]
+paired_difference,price_and_momentum,common,AutoQuant − Original Seed,Rank ICIR,4,0.00636105439788813,0.010646857289637296,3,1,0,0.75,-0.006584199026345258,0.015020504930372353,[]
+paired_difference,price_and_momentum,common,AutoQuant − Original Seed,ARR,4,0.006964108473910022,0.01087766979857453,3,1,0,0.75,-0.01583609791540226,0.025850753538557793,[]
+paired_difference,price_and_momentum,common,AutoQuant − Original Seed,IR,4,0.06814775436912472,0.104274142863962,3,1,0,0.75,-0.19304963205676684,0.293218752300179,[]
+paired_difference,price_and_momentum,common,AutoQuant − Original Seed,MDD,4,0.0007563207203525497,-0.007354358570516029,2,2,0,0.5,-0.025873577515120358,0.027386218955825457,[]
+paired_difference,price_and_momentum,common,AutoQuant − Original Seed,CR,4,0.03670274913493054,0.12552342096936941,3,1,0,0.75,-0.20359904236650395,0.21594453783183684,[]
+paired_difference,price_and_momentum,common,AutoQuant − RD-Agent,IC,4,0.0003089225589635383,0.00033918847678641485,3,1,0,0.75,-6.508219752201366e-05,0.0006829273154490903,[]
+paired_difference,price_and_momentum,common,AutoQuant − RD-Agent,ICIR,4,0.0015119771749355498,-0.0007053684158887519,1,3,0,0.25,-0.0038554983703779633,0.009096798311073365,[]
+paired_difference,price_and_momentum,common,AutoQuant − RD-Agent,Rank IC,4,0.00014791483364714336,4.8303865631951076e-05,2,2,0,0.5,-0.0006886642692071135,0.0009844939365014002,[]
+paired_difference,price_and_momentum,common,AutoQuant − RD-Agent,Rank ICIR,4,-0.0018118510294269363,-0.0049202341866125265,2,2,0,0.5,-0.01527279054902661,0.012099366745461457,[]
+paired_difference,price_and_momentum,common,AutoQuant − RD-Agent,ARR,4,-0.02794114845298644,-0.02382447276879807,0,4,0,0.0,-0.04075241169168984,-0.019246560898471408,[]
+paired_difference,price_and_momentum,common,AutoQuant − RD-Agent,IR,4,-0.3139075780215463,-0.26593037840882316,0,4,0,0.0,-0.4382799142822642,-0.22347814176807523,[]
+paired_difference,price_and_momentum,common,AutoQuant − RD-Agent,MDD,4,-0.024828510864914947,-0.0322841071325181,1,3,0,0.25,-0.052933827909108194,0.010732402446881454,[]
+paired_difference,price_and_momentum,common,AutoQuant − RD-Agent,CR,4,-0.33306828093858176,-0.3499002564210966,0,4,0,0.0,-0.5436747949204641,-0.10562979147418451,[]
+paired_difference,price_and_momentum,common,RD-Agent − Alpha20,IC,4,0.0011932835512620862,0.0010514074650683353,4,0,0,1.0,0.000664499783824159,0.0018639434048937642,[]
+paired_difference,price_and_momentum,common,RD-Agent − Alpha20,ICIR,4,0.005980423943631671,0.006839327417783925,2,2,0,0.5,-0.002946161222205562,0.014907009109468905,[]
+paired_difference,price_and_momentum,common,RD-Agent − Alpha20,Rank IC,4,0.0009025606115740138,0.00034329184104795255,4,0,0,1.0,8.241570267020909e-05,0.002230686074480801,[]
+paired_difference,price_and_momentum,common,RD-Agent − Alpha20,Rank ICIR,4,0.004087587491305236,0.0013040111344373717,2,2,0,0.5,-0.00812292806459669,0.018225816303039877,[]
+paired_difference,price_and_momentum,common,RD-Agent − Alpha20,ARR,4,0.028366984370463755,0.031224855687942338,4,0,0,1.0,0.02095355210117226,0.0329859669849816,[]
+paired_difference,price_and_momentum,common,RD-Agent − Alpha20,IR,4,0.3108096935244453,0.34344668962909675,4,0,0,1.0,0.24152701679967373,0.35136430618745773,[]
+paired_difference,price_and_momentum,common,RD-Agent − Alpha20,MDD,4,0.043433682959552224,0.05378189206457039,4,0,0,1.0,0.021061387989943933,0.05633069768049015,[]
+paired_difference,price_and_momentum,common,RD-Agent − Alpha20,CR,4,0.38842320264347185,0.3960131510680576,4,0,0,1.0,0.2921995107889513,0.4832139987194307,[]
+paired_difference,price_and_momentum,common,RD-Agent − Original Seed,IC,4,0.00014397410310416307,5.6891154492750076e-05,2,2,0,0.5,-0.0004815466987585877,0.0008565778535783268,[]
+paired_difference,price_and_momentum,common,RD-Agent − Original Seed,ICIR,4,-0.0011695492531260537,-0.0037175018112790004,1,3,0,0.25,-0.008263180339448395,0.007028145177218628,[]
+paired_difference,price_and_momentum,common,RD-Agent − Original Seed,Rank IC,4,0.0007968063673425355,0.0005290809514589372,3,1,0,0.75,0.0001519127718285964,0.0017094253787400728,[]
+paired_difference,price_and_momentum,common,RD-Agent − Original Seed,Rank ICIR,4,0.008172905427315066,0.0032103979574353847,2,2,0,0.5,-0.0017394539009298604,0.022304371681150875,[]
+paired_difference,price_and_momentum,common,RD-Agent − Original Seed,ARR,4,0.03490525692689646,0.04008368173159889,3,0,1,0.75,0.01320866181355531,0.05660185204023761,[]
+paired_difference,price_and_momentum,common,RD-Agent − Original Seed,IR,4,0.382055332390671,0.444682118285185,3,0,1,0.75,0.1467303740020744,0.6173802907792676,[]
+paired_difference,price_and_momentum,common,RD-Agent − Original Seed,MDD,4,0.025584831585267497,0.02623991460853292,3,0,1,0.75,0.00821111335723236,0.04295854981330263,[]
+paired_difference,price_and_momentum,common,RD-Agent − Original Seed,CR,4,0.3697710300735123,0.4070878122179654,3,0,1,0.75,0.10930547849637712,0.6302365816506474,[]
+level,price_and_momentum,holdout,Alpha20,IC,4,0.013557042799578877,0.013557042799578877,,,,,,,
+level,price_and_momentum,holdout,Alpha20,ICIR,4,0.08940554548805911,0.08940554548805911,,,,,,,
+level,price_and_momentum,holdout,Alpha20,Rank IC,4,0.010257924136871212,0.010257924136871212,,,,,,,
+level,price_and_momentum,holdout,Alpha20,Rank ICIR,4,0.07237708863611471,0.07237708863611471,,,,,,,
+level,price_and_momentum,holdout,Alpha20,ARR,4,0.03609603022352115,0.03609603022352115,,,,,,,
+level,price_and_momentum,holdout,Alpha20,IR,4,0.30889145273411744,0.30889145273411744,,,,,,,
+level,price_and_momentum,holdout,Alpha20,MDD,4,-0.09085967985437769,-0.09085967985437769,,,,,,,
+level,price_and_momentum,holdout,Alpha20,CR,4,0.39727225851304837,0.39727225851304837,,,,,,,
+level,price_and_momentum,holdout,Alpha20 + Original Seed,IC,4,0.015339878615206946,0.01564092670209432,,,,,,,
+level,price_and_momentum,holdout,Alpha20 + Original Seed,ICIR,4,0.09707302776423418,0.09975287788137699,,,,,,,
+level,price_and_momentum,holdout,Alpha20 + Original Seed,Rank IC,4,0.011423113783731068,0.01167564180651358,,,,,,,
+level,price_and_momentum,holdout,Alpha20 + Original Seed,Rank ICIR,4,0.07504314620005235,0.0753427835471524,,,,,,,
+level,price_and_momentum,holdout,Alpha20 + Original Seed,ARR,4,0.01440485270091629,-0.0019483848678212615,,,,,,,
+level,price_and_momentum,holdout,Alpha20 + Original Seed,IR,4,0.08824267624067092,-0.016468527386645865,,,,,,,
+level,price_and_momentum,holdout,Alpha20 + Original Seed,MDD,4,-0.10401786877350791,-0.10346199453497704,,,,,,,
+level,price_and_momentum,holdout,Alpha20 + Original Seed,CR,4,0.07294776575390964,-0.019051528354286845,,,,,,,
+level,price_and_momentum,holdout,AutoQuant Budget-Driven,IC,4,0.016111830162930937,0.016303358040725503,,,,,,,
+level,price_and_momentum,holdout,AutoQuant Budget-Driven,ICIR,4,0.10125125066970529,0.10151550511464576,,,,,,,
+level,price_and_momentum,holdout,AutoQuant Budget-Driven,Rank IC,4,0.010563862286732164,0.01125481311515393,,,,,,,
+level,price_and_momentum,holdout,AutoQuant Budget-Driven,Rank ICIR,4,0.06946077369276173,0.0740091381434344,,,,,,,
+level,price_and_momentum,holdout,AutoQuant Budget-Driven,ARR,4,0.027394230843610055,0.023214590766732743,,,,,,,
+level,price_and_momentum,holdout,AutoQuant Budget-Driven,IR,4,0.22405606751941687,0.2061951955791147,,,,,,,
+level,price_and_momentum,holdout,AutoQuant Budget-Driven,MDD,4,-0.08518531602292186,-0.08530751105565401,,,,,,,
+level,price_and_momentum,holdout,AutoQuant Budget-Driven,CR,4,0.3142876080371784,0.3135047689313687,,,,,,,
+level,price_and_momentum,holdout,RD-Agent Guided,IC,4,0.013859817541085088,0.013148661244999997,,,,,,,
+level,price_and_momentum,holdout,RD-Agent Guided,ICIR,4,0.08788106730357217,0.08420210739322398,,,,,,,
+level,price_and_momentum,holdout,RD-Agent Guided,Rank IC,4,0.01063422515815998,0.009627787714342185,,,,,,,
+level,price_and_momentum,holdout,RD-Agent Guided,Rank ICIR,4,0.07026108464009448,0.06403511312810607,,,,,,,
+level,price_and_momentum,holdout,RD-Agent Guided,ARR,4,0.0006933345802259119,-0.0074772943239106385,,,,,,,
+level,price_and_momentum,holdout,RD-Agent Guided,IR,4,-0.02868813820629746,-0.0673252817272046,,,,,,,
+level,price_and_momentum,holdout,RD-Agent Guided,MDD,4,-0.10467519890466147,-0.10263921707801041,,,,,,,
+level,price_and_momentum,holdout,RD-Agent Guided,CR,4,0.026846707373390323,-0.12061361280918394,,,,,,,
+paired_difference,price_and_momentum,holdout,AutoQuant − Alpha20,IC,4,0.0025547873633520604,0.002746315241146628,4,0,0,1.0,0.0008001637423493265,0.004117883106560227,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Alpha20,ICIR,4,0.011845705181646179,0.012109959626586647,3,1,0,0.75,0.001570240524847201,0.021856915393504688,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Alpha20,Rank IC,4,0.0003059381498609526,0.0009968889782827183,3,1,0,0.75,-0.0012797177884921727,0.0013985324885142526,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Alpha20,Rank ICIR,4,-0.0029163149433529875,0.0016320495073196897,3,1,0,0.75,-0.014516331252189206,0.004135336914810554,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Alpha20,ARR,4,-0.008701799379911094,-0.012881439456788404,1,3,0,0.25,-0.026453612663567796,0.011512394200661058,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Alpha20,IR,4,-0.08483538521470058,-0.10269625715500276,1,3,0,0.25,-0.217693847879332,0.058020528825826596,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Alpha20,MDD,4,0.00567436383145584,0.005552168798723688,2,2,0,0.5,-0.0072959552531159585,0.01864468291602764,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Alpha20,CR,4,-0.08298465047586992,-0.08376748958167969,2,2,0,0.5,-0.28902774186275854,0.12305844091101867,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Original Seed,IC,4,0.0007719515477239928,0.001132335215680699,3,1,0,0.75,-0.0006884246366320162,0.0018719440641232956,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Original Seed,ICIR,4,0.004178222905471103,0.006593818577673445,3,1,0,0.75,-0.005736655297170181,0.011677505435910045,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Original Seed,Rank IC,4,-0.0008592514969989031,-0.001678304188753363,1,3,0,0.25,-0.0023307534407363655,0.001232437198345163,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Original Seed,Rank ICIR,4,-0.005582372507290628,-0.011281959152870343,1,3,0,0.25,-0.0161700747921501,0.009479649613447499,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Original Seed,ARR,4,0.012989378142693764,0.011590802427774613,3,1,0,0.75,-0.021839513442617402,0.04921684544292409,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Original Seed,IR,4,0.13581339127874598,0.10766613224143133,3,1,0,0.75,-0.11392158296994676,0.4136956245647533,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Original Seed,MDD,4,0.01883255275058606,0.019510622021849097,4,0,0,1.0,0.011192723533901418,0.026472381967270704,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − Original Seed,CR,4,0.2413398422832688,0.1272960450045767,3,1,0,0.75,-0.07166856219558071,0.6683920440408104,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − RD-Agent,IC,4,0.002252012621845849,0.0023630271265447193,3,1,0,0.75,0.00041908795492988805,0.00408493728876181,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − RD-Agent,ICIR,4,0.013370183366133114,0.016784888831540848,3,1,0,0.75,-0.0014041262626838386,0.028144492994950067,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − RD-Agent,Rank IC,4,-7.036287142781579e-05,3.6172103422000244e-05,2,2,0,0.5,-0.0028799054150833933,0.0027391796722277617,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − RD-Agent,Rank ICIR,4,-0.0008003109473327646,0.0008772961139829685,2,2,0,0.5,-0.022473291950169855,0.020872670055504326,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − RD-Agent,ARR,4,0.02670089626338414,0.05206374274815938,3,1,0,0.75,-0.030499679079175977,0.06389431608814262,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − RD-Agent,IR,4,0.2527442057257143,0.4242398119112529,3,1,0,0.75,-0.2042458882782072,0.5778156921806752,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − RD-Agent,MDD,4,0.019489882881739612,0.009713649428448552,4,0,0,1.0,0.004483581970516751,0.04322684987936677,[]
+paired_difference,price_and_momentum,holdout,AutoQuant − RD-Agent,CR,4,0.28744090066378813,0.45491429359632535,3,1,0,0.75,-0.3504587086810165,0.7578671170760556,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Alpha20,IC,4,0.0003027747415062115,-0.0004083815545788804,1,3,0,0.25,-0.0009062152598826746,0.0021547929378490697,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Alpha20,ICIR,4,-0.0015244781844869354,-0.0052034380948351375,1,3,0,0.25,-0.011069558390370486,0.00989207663717865,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Alpha20,Rank IC,4,0.0003763010212887684,-0.0006301364225290281,2,2,0,0.5,-0.0017393581675512167,0.003136478651120775,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Alpha20,Rank ICIR,4,-0.002116003996020223,-0.008341975508008633,1,3,0,0.25,-0.01717024469043884,0.01794904017829374,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Alpha20,ARR,4,-0.035402695643295234,-0.043573324547431784,1,3,0,0.25,-0.08184458236835887,0.013086768579202789,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Alpha20,IR,4,-0.3375795909404149,-0.3762167344613221,1,3,0,0.25,-0.7301473241334362,0.06886852315991895,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Alpha20,MDD,4,-0.013815519050283772,-0.01177953722363271,1,3,0,0.25,-0.03270613254003411,0.0030391126128155,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Alpha20,CR,4,-0.370425551139658,-0.5178858713222323,1,3,0,0.25,-0.8213282150797326,0.09544649474839381,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Original Seed,IC,4,-0.0014800610741218562,-0.0011400275722672605,1,3,0,0.25,-0.0029640936447048447,-0.00033606200539346327,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Original Seed,ICIR,4,-0.009191960460662011,-0.00819285066745662,1,3,0,0.25,-0.018030543320791535,-0.0003533776005324868,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Original Seed,Rank IC,4,-0.0007888886255710873,-7.637090866644339e-05,1,3,0,0.25,-0.0038637016261856387,0.0015734066581388202,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Original Seed,Rank ICIR,4,-0.004782061559957864,-0.0024909490561979553,1,3,0,0.25,-0.0255702288316723,0.013714993207996663,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Original Seed,ARR,4,-0.013711518120690377,-0.0299145369934551,1,2,1,0.25,-0.06814992158701957,0.04613305952173068,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Original Seed,IR,4,-0.1169308144469684,-0.2602791615951923,1,2,1,0.25,-0.5513083553289027,0.34603050885485265,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Original Seed,MDD,4,-0.0006573301311535509,0.0030485404675320016,2,1,1,0.5,-0.019715989751093472,0.014695458890100817,[]
+paired_difference,price_and_momentum,holdout,RD-Agent − Original Seed,CR,4,-0.04610105838051928,-0.2267657371191735,1,2,1,0.25,-0.5123264097904635,0.5168035709845507,[]
+level,volume_and_liquidity,common,Alpha20,IC,4,0.030118973765213976,0.030118973765213976,,,,,,,
+level,volume_and_liquidity,common,Alpha20,ICIR,4,0.2533104696548548,0.2533104696548548,,,,,,,
+level,volume_and_liquidity,common,Alpha20,Rank IC,4,0.0333109988075873,0.0333109988075873,,,,,,,
+level,volume_and_liquidity,common,Alpha20,Rank ICIR,4,0.27601248728274036,0.27601248728274036,,,,,,,
+level,volume_and_liquidity,common,Alpha20,ARR,4,0.047159396479167,0.047159396479167,,,,,,,
+level,volume_and_liquidity,common,Alpha20,IR,4,0.5290953736941116,0.5290953736941116,,,,,,,
+level,volume_and_liquidity,common,Alpha20,MDD,4,-0.15484217184556617,-0.15484217184556617,,,,,,,
+level,volume_and_liquidity,common,Alpha20,CR,4,0.30456429225367637,0.30456429225367637,,,,,,,
+level,volume_and_liquidity,common,Alpha20 + Original Seed,IC,4,0.031022845313740253,0.031078067353071115,,,,,,,
+level,volume_and_liquidity,common,Alpha20 + Original Seed,ICIR,4,0.2626021547341836,0.26239881184238867,,,,,,,
+level,volume_and_liquidity,common,Alpha20 + Original Seed,Rank IC,4,0.034096475602980625,0.034129459499268405,,,,,,,
+level,volume_and_liquidity,common,Alpha20 + Original Seed,Rank ICIR,4,0.28108502549843245,0.2819669577487601,,,,,,,
+level,volume_and_liquidity,common,Alpha20 + Original Seed,ARR,4,0.057923644256620846,0.05827685863931541,,,,,,,
+level,volume_and_liquidity,common,Alpha20 + Original Seed,IR,4,0.6501988476469942,0.6502750351018478,,,,,,,
+level,volume_and_liquidity,common,Alpha20 + Original Seed,MDD,4,-0.12240079913120719,-0.11508082230395482,,,,,,,
+level,volume_and_liquidity,common,Alpha20 + Original Seed,CR,4,0.48040196534527885,0.4988236363768599,,,,,,,
+level,volume_and_liquidity,common,AutoQuant Budget-Driven,IC,4,0.031212876369341547,0.031178144109811345,,,,,,,
+level,volume_and_liquidity,common,AutoQuant Budget-Driven,ICIR,4,0.26387927898412633,0.2653551861827909,,,,,,,
+level,volume_and_liquidity,common,AutoQuant Budget-Driven,Rank IC,4,0.03429486400341145,0.03433191720356024,,,,,,,
+level,volume_and_liquidity,common,AutoQuant Budget-Driven,Rank ICIR,4,0.2843270317327328,0.2845574847327535,,,,,,,
+level,volume_and_liquidity,common,AutoQuant Budget-Driven,ARR,4,0.06509848231181593,0.06079496702069176,,,,,,,
+level,volume_and_liquidity,common,AutoQuant Budget-Driven,IR,4,0.738053812895439,0.6809183974428996,,,,,,,
+level,volume_and_liquidity,common,AutoQuant Budget-Driven,MDD,4,-0.10605231905930636,-0.10816136697206244,,,,,,,
+level,volume_and_liquidity,common,AutoQuant Budget-Driven,CR,4,0.6211344148487882,0.5900728416035809,,,,,,,
+level,volume_and_liquidity,common,RD-Agent Guided,IC,4,0.030810030492985988,0.03079934675594937,,,,,,,
+level,volume_and_liquidity,common,RD-Agent Guided,ICIR,4,0.25119234749017005,0.25406742315240494,,,,,,,
+level,volume_and_liquidity,common,RD-Agent Guided,Rank IC,4,0.033909261741400354,0.03426172864657729,,,,,,,
+level,volume_and_liquidity,common,RD-Agent Guided,Rank ICIR,4,0.2720370464649755,0.27644154877004196,,,,,,,
+level,volume_and_liquidity,common,RD-Agent Guided,ARR,4,0.061984092223894185,0.0602986134616271,,,,,,,
+level,volume_and_liquidity,common,RD-Agent Guided,IR,4,0.6817957266609659,0.6698022663769863,,,,,,,
+level,volume_and_liquidity,common,RD-Agent Guided,MDD,4,-0.12326106388038495,-0.12123277493500759,,,,,,,
+level,volume_and_liquidity,common,RD-Agent Guided,CR,4,0.5098679827045446,0.4854373533642696,,,,,,,
+paired_difference,volume_and_liquidity,common,AutoQuant − Alpha20,IC,4,0.0010939026041275725,0.0010591703445973714,4,0,0,1.0,0.0007358075341418833,0.0014519976741132617,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Alpha20,ICIR,4,0.010568809329271525,0.012044716527936095,4,0,0,1.0,0.006251568417216552,0.014181635206589577,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Alpha20,Rank IC,4,0.0009838651958241577,0.001020918395972941,4,0,0,1.0,0.0007444501400943049,0.0012207789803303434,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Alpha20,Rank ICIR,4,0.008314544449992481,0.008544997450013136,4,0,0,1.0,0.004839333828031173,0.01178975507195379,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Alpha20,ARR,4,0.01793908583264893,0.013635570541524759,4,0,0,1.0,0.007435693771556732,0.032745993184865305,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Alpha20,IR,4,0.20895843920132742,0.15182302374878792,4,0,0,1.0,0.08291666114542284,0.3884781886588481,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Alpha20,MDD,4,0.048789852786259816,0.04668080487350373,4,0,0,1.0,0.039761349541611354,0.05781835603090828,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Alpha20,CR,4,0.3165701225951118,0.2855085493499045,4,0,0,1.0,0.1938119218788804,0.4703898965565504,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Original Seed,IC,4,0.0001900310556012955,0.0001845625421763187,2,1,1,0.5,-1.3547681173772808e-07,0.0003801975880143287,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Original Seed,ICIR,4,0.0012771242499427793,-7.605417934319902e-07,1,2,1,0.25,-0.0031985381033705212,0.007030671394992291,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Original Seed,Rank IC,4,0.00019838840043082812,0.0001289407333162386,2,1,1,0.5,-6.826808932915152e-07,0.00040277812265806373,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Original Seed,Rank ICIR,4,0.0032420062343003764,-5.060617319280203e-06,1,2,1,0.25,-0.0016651140310039309,0.01139619335122434,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Original Seed,ARR,4,0.0071748380551950805,0.0010827919229467846,2,0,2,0.5,0.0,0.019900326281165066,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Original Seed,IR,4,0.08785496524844491,0.014432016175219997,2,0,2,0.5,0.0,0.24191687148250474,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Original Seed,MDD,4,0.016348480071900835,0.004487359025410198,2,0,2,0.5,0.0,0.04231440167758721,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − Original Seed,CR,4,0.14073244950350927,0.12809254728988304,2,0,2,0.5,0.0,0.2814648990070186,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − RD-Agent,IC,4,0.00040284587635556167,0.00047435564295975237,3,1,0,0.75,-0.0006894115915251154,0.001423593577632048,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − RD-Agent,ICIR,4,0.012686931493956291,0.011584730205785099,4,0,0,1.0,0.00825269513412688,0.018223369141956894,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − RD-Agent,Rank IC,4,0.0003856022620111043,0.00010086316192119485,2,2,0,0.5,-0.0005836189228415958,0.0013548234468638044,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − RD-Agent,Rank ICIR,4,0.012289985267757333,0.009004526920887823,4,0,0,1.0,0.006671793840875184,0.020256884746016404,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − RD-Agent,ARR,4,0.003114390087921739,-0.002933022987001682,2,2,0,0.5,-0.01153280616343541,0.022030410526324234,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − RD-Agent,IR,4,0.056258086234473204,-0.012870789502045843,2,2,0,0.5,-0.11239540334918824,0.28749927215256577,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − RD-Agent,MDD,4,0.017208744821078592,0.01712798585369988,3,1,0,0.75,-0.00023057128844786168,0.034648060930605046,[]
+paired_difference,volume_and_liquidity,common,AutoQuant − RD-Agent,CR,4,0.11126643214424353,0.10553799845008344,2,2,0,0.5,-0.05152881830366923,0.2740616825921563,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Alpha20,IC,4,0.0006910567277720108,0.000680372990735395,2,2,0,0.5,-0.0006028079972763122,0.001984921452820334,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Alpha20,ICIR,4,-0.002118122164684766,0.0007569534975500891,2,2,0,0.5,-0.011976107022351412,0.004864787030747025,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Alpha20,Rank IC,4,0.0005982629338130534,0.0009507298389899929,3,1,0,0.75,-0.0006354497774990458,0.0016699156820681217,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Alpha20,Rank ICIR,4,-0.003975440817764853,0.0004290614873015963,2,2,0,0.5,-0.015521479003873156,0.0031660950632770024,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Alpha20,ARR,4,0.014824695744727192,0.013139216982460105,4,0,0,1.0,0.0077055519312596785,0.021943839558194705,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Alpha20,IR,4,0.15270035296685422,0.14070689268287467,4,0,0,1.0,0.0719780160864914,0.23342268984721704,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Alpha20,MDD,4,0.031581107965181224,0.033609396910558594,4,0,0,1.0,0.017438602125927155,0.04572361380443529,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Alpha20,CR,4,0.20530369045086824,0.1808730611105932,4,0,0,1.0,0.13342014574449645,0.2949020100454982,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Original Seed,IC,4,-0.00021281482075426617,-0.00027872059712174234,2,2,0,0.5,-0.0011540529892418768,0.0007284233477333445,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Original Seed,ICIR,4,-0.011409807244013512,-0.009160414186058896,0,4,0,0.0,-0.02036253912077493,-0.0047064684252067085,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Original Seed,Rank IC,4,-0.00018721386158027618,-7.087123787623967e-05,2,2,0,0.5,-0.0012258827135475658,0.0008514549903870135,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Original Seed,Rank ICIR,4,-0.009047979033456957,-0.009009587538207103,1,3,0,0.25,-0.021924529085679975,0.0037901795235162072,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Original Seed,ARR,4,0.004060447967273341,0.004015814909948467,2,2,0,0.5,-0.003411910228888728,0.01153280616343541,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Original Seed,IR,4,0.03159687901397171,0.02730280567726584,2,2,0,0.5,-0.049201645321244825,0.11307023203471031,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Original Seed,MDD,4,-0.0008602647491777575,0.00471793031385806,3,1,0,0.75,-0.021543646340829236,0.014244921779437904,[]
+paired_difference,volume_and_liquidity,common,RD-Agent − Original Seed,CR,4,0.029466017359265753,0.0225545488397996,3,1,0,0.75,-0.013386283012590316,0.07641070274933034,[]
+level,volume_and_liquidity,holdout,Alpha20,IC,4,0.013557042799578877,0.013557042799578877,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20,ICIR,4,0.08940554548805911,0.08940554548805911,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20,Rank IC,4,0.010257924136871212,0.010257924136871212,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20,Rank ICIR,4,0.07237708863611471,0.07237708863611471,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20,ARR,4,0.03609603022352115,0.03609603022352115,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20,IR,4,0.30889145273411744,0.30889145273411744,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20,MDD,4,-0.09085967985437769,-0.09085967985437769,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20,CR,4,0.39727225851304837,0.39727225851304837,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20 + Original Seed,IC,4,0.016815120708406718,0.017120687457046715,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20 + Original Seed,ICIR,4,0.10819437820418601,0.11076253570081569,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20 + Original Seed,Rank IC,4,0.012235185087028894,0.01210551529435953,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20 + Original Seed,Rank ICIR,4,0.0822986399411575,0.08249636553763218,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20 + Original Seed,ARR,4,0.039848197576812995,0.037945580308549054,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20 + Original Seed,IR,4,0.3176585652810053,0.2924288845112977,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20 + Original Seed,MDD,4,-0.09617802480352448,-0.09098825512317939,,,,,,,
+level,volume_and_liquidity,holdout,Alpha20 + Original Seed,CR,4,0.4094249195797226,0.3653058315632195,,,,,,,
+level,volume_and_liquidity,holdout,AutoQuant Budget-Driven,IC,4,0.01598042656484322,0.01611118378985676,,,,,,,
+level,volume_and_liquidity,holdout,AutoQuant Budget-Driven,ICIR,4,0.10334377607497558,0.10302011170391012,,,,,,,
+level,volume_and_liquidity,holdout,AutoQuant Budget-Driven,Rank IC,4,0.011284630641073544,0.010937218814520734,,,,,,,
+level,volume_and_liquidity,holdout,AutoQuant Budget-Driven,Rank ICIR,4,0.0763804488495479,0.07371649381172288,,,,,,,
+level,volume_and_liquidity,holdout,AutoQuant Budget-Driven,ARR,4,0.016412154023109693,0.01707515027700307,,,,,,,
+level,volume_and_liquidity,holdout,AutoQuant Budget-Driven,IR,4,0.13407773260274292,0.13997961523136243,,,,,,,
+level,volume_and_liquidity,holdout,AutoQuant Budget-Driven,MDD,4,-0.10217766776124246,-0.10160739471434654,,,,,,,
+level,volume_and_liquidity,holdout,AutoQuant Budget-Driven,CR,4,0.17505097527358768,0.1750489397301866,,,,,,,
+level,volume_and_liquidity,holdout,RD-Agent Guided,IC,4,0.01600679411394211,0.014792223816777512,,,,,,,
+level,volume_and_liquidity,holdout,RD-Agent Guided,ICIR,4,0.09842029758153448,0.08921047881844688,,,,,,,
+level,volume_and_liquidity,holdout,RD-Agent Guided,Rank IC,4,0.010708802821156178,0.010025487770612084,,,,,,,
+level,volume_and_liquidity,holdout,RD-Agent Guided,Rank ICIR,4,0.06806006928534752,0.06378975113599103,,,,,,,
+level,volume_and_liquidity,holdout,RD-Agent Guided,ARR,4,0.03713531256818509,0.05084427259509314,,,,,,,
+level,volume_and_liquidity,holdout,RD-Agent Guided,IR,4,0.30456202490160555,0.4310130288695151,,,,,,,
+level,volume_and_liquidity,holdout,RD-Agent Guided,MDD,4,-0.09697084524084973,-0.09093108668547718,,,,,,,
+level,volume_and_liquidity,holdout,RD-Agent Guided,CR,4,0.5509760373636988,0.6612510586493259,,,,,,,
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Alpha20,IC,4,0.002423383765264341,0.002554140990277884,4,0,0,1.0,0.0012831262938829292,0.0035636412366457527,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Alpha20,ICIR,4,0.013938230586916466,0.01361456621585102,4,0,0,1.0,0.004583242479491538,0.023293218694341394,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Alpha20,Rank IC,4,0.001026706504202331,0.0006792946776495229,2,2,0,0.5,-0.0008612702270934082,0.00291468323549807,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Alpha20,Rank ICIR,4,0.0040033602134331835,0.0013394051756081618,2,2,0,0.5,-0.010064837523976192,0.01807155795084256,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Alpha20,ARR,4,-0.019683876200411454,-0.019020879946518077,0,4,0,0.0,-0.029669560437516944,-0.010361188217199339,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Alpha20,IR,4,-0.17481372013137453,-0.168911837502755,0,4,0,0.0,-0.2554783209101903,-0.10005100198117828,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Alpha20,MDD,4,-0.011317987906864762,-0.010747714859968852,2,2,0,0.5,-0.02650738423846305,0.003871408424733526,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Alpha20,CR,4,-0.22222128323946067,-0.2222233187828618,0,4,0,0.0,-0.3286915624271787,-0.11574896850834158,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Original Seed,IC,4,-0.0008346941435634987,-3.420822083932684e-09,1,2,1,0.25,-0.002539259690773711,3.518068090529883e-05,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Original Seed,ICIR,4,-0.0048506021292104365,-0.0019587802615153097,0,3,1,0.0,-0.011613644060014444,-1.6129312198354118e-08,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Original Seed,Rank IC,4,-0.0009505544459553505,-0.0007328124120719063,1,2,1,0.25,-0.0019012903569924147,1.814650817137317e-07,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Original Seed,Rank ICIR,4,-0.00591819109160961,-0.003056510457309907,1,2,1,0.25,-0.013170949270401966,7.611210253305467e-07,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Original Seed,ARR,4,-0.023436043553703302,-0.015443301709933358,0,2,2,0.0,-0.04714317809620987,0.0,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Original Seed,IR,4,-0.18358083267826233,-0.1113457597266387,0,2,2,0.0,-0.383723858444829,0.0,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Original Seed,MDD,4,-0.00599964295771797,0.0,1,1,2,0.25,-0.0192509045284592,0.0012519756553052881,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − Original Seed,CR,4,-0.2343739443061349,-0.1312006073569416,0,2,2,0.0,-0.5063209218829923,0.0,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − RD-Agent,IC,4,-2.6367549098891586e-05,0.001057445523052163,3,1,0,0.75,-0.0040562374628749865,0.0029196892925261488,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − RD-Agent,ICIR,4,0.004923478493441106,0.014733157717168488,3,1,0,0.75,-0.0222154448822267,0.024756281547186704,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − RD-Agent,Rank IC,4,0.0005758278199173646,0.0009447065152948953,3,1,0,0.75,-0.003805439856868352,0.00458821680132555,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − RD-Agent,Rank ICIR,4,0.008320379564200361,0.01175858794270106,3,1,0,0.75,-0.021711598226851245,0.03491414897675127,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − RD-Agent,ARR,4,-0.0207231585450754,-0.040522243147489444,1,3,0,0.25,-0.07044718328668553,0.04879995079894876,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − RD-Agent,IR,4,-0.1704842922988626,-0.3439406884486882,1,3,0,0.25,-0.5670626335392611,0.3995504450913616,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − RD-Agent,MDD,4,-0.005206822520392718,-0.019206385867226804,1,3,0,0.25,-0.03146726939179401,0.03505318769784266,[]
+paired_difference,volume_and_liquidity,holdout,AutoQuant − RD-Agent,CR,4,-0.37592506209011123,-0.5452543323084285,1,3,0,0.25,-0.9261764205475489,0.34365556658564367,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Alpha20,IC,4,0.0024497513143632325,0.001235181017198635,3,1,0,0.75,0.0001548824809009617,0.005959190444990101,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Alpha20,ICIR,4,0.00901475209347536,-0.00019506666961224134,2,2,0,0.5,-0.0036265945145214015,0.03041814972533821,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Alpha20,Rank IC,4,0.0004508786842849664,-0.00023243636625912886,2,2,0,0.5,-0.0024527825836764593,0.003354539952246392,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Alpha20,Rank ICIR,4,-0.0043170193507671775,-0.008587337500123672,2,2,0,0.5,-0.021601779743012924,0.013650609312973919,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Alpha20,ARR,4,0.0010392823446639526,0.01474824237157199,3,1,0,0.75,-0.059699823825387424,0.04806942848780728,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Alpha20,IR,4,-0.004329427832511945,0.12212157613539762,3,1,0,0.75,-0.49328988616673514,0.35818002653380177,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Alpha20,MDD,4,-0.006111165386472044,-7.140683109949086e-05,2,2,0,0.5,-0.035413670479065525,0.019595505643466016,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Alpha20,CR,4,0.1537037788506505,0.2639788001362775,3,1,0,0.75,-0.44151461153360194,0.6628293626208771,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Original Seed,IC,4,-0.0008083265944646072,-0.0027502887377233876,1,3,0,0.25,-0.0036830452896544387,0.00370810376761104,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Original Seed,ICIR,4,-0.009774080622651542,-0.02247559784338625,1,3,0,0.25,-0.02601029111844477,0.01916364709387639,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Original Seed,Rank IC,4,-0.001526382265872715,-0.001677337462285088,1,3,0,0.25,-0.004588126068784694,0.0016863167334516364,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Original Seed,Rank ICIR,4,-0.014238570655809971,-0.014814337278985637,1,3,0,0.25,-0.0349137684162386,0.0070123937277943235,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Original Seed,ARR,4,-0.0027128850086278952,0.009093457750016205,2,2,0,0.5,-0.04985763485508789,0.04432377882626073,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Original Seed,IR,4,-0.013096540379399751,0.08812478281880223,2,2,0,0.5,-0.4069399660173462,0.3807468852585467,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Original Seed,MDD,4,-0.000792820437325252,0.006372449514920671,2,2,0,0.5,-0.03505318769784266,0.030103620272957904,[]
+paired_difference,volume_and_liquidity,holdout,RD-Agent − Original Seed,CR,4,0.14155111778397633,0.20770705105310022,2,2,0,0.5,-0.4707498384788447,0.7538520740467973,[]
