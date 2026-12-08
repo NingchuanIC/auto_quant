@@ -1,75 +1,63 @@
-\documentclass[10pt,a4paper]{article}
+\documentclass[11pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
-\usepackage[hmargin=25mm,top=22mm,bottom=24mm,headheight=15pt]{geometry}
+\usepackage[hmargin=23mm,top=21mm,bottom=23mm,headheight=15pt]{geometry}
 \usepackage{amsmath,amssymb,mathtools}
 \usepackage{microtype}
-\usepackage{booktabs,tabularx,longtable,array}
-\usepackage{graphicx,xcolor}
-\usepackage{caption}
-\usepackage{float}
-\usepackage{algorithm,algpseudocode}
+\usepackage{booktabs,tabularx,longtable,array,siunitx}
+\usepackage{graphicx,xcolor,caption,placeins,needspace}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage{fancyhdr}
+\usepackage[hyphens]{url}
 \usepackage[unicode,hidelinks]{hyperref}
 \usepackage[capitalise,noabbrev]{cleveref}
-\crefname{algorithm}{algorithm}{algorithms}
-\Crefname{algorithm}{Algorithm}{Algorithms}
-\hypersetup{pdftitle={AutoQuant: An Autonomous Agentic Framework for Quantitative Factor Discovery and Iterative Research},pdfauthor={AutoQuant Project},pdfsubject={Agentic quantitative research and controlled factor experiments}}
-\definecolor{ink}{HTML}{172937}
+\hypersetup{pdftitle={AutoQuant: A Trace-Based Framework for Autonomous Quantitative Factor Discovery},
+  pdfauthor={AutoQuant Project},pdfsubject={Controlled experiments and evidence-guided factor research},
+  pdfkeywords={quantitative factor discovery, agentic research, research traces, Qlib, information coefficient, CSI300},
+  bookmarksopen=true}
 \definecolor{muted}{HTML}{475A66}
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\color{muted}\textsc{AutoQuant}}
 \fancyhead[R]{\small\color{muted}Research Report}
 \fancyfoot[C]{\small\thepage}
-\renewcommand{\headrulewidth}{0.35pt}
-\captionsetup{font=small,labelfont=bf,margin=8pt}
+\renewcommand{\headrulewidth}{0.3pt}
+\captionsetup{font=small,labelfont=bf,margin=5pt}
 \setlength{\parindent}{1em}
 \setlength{\parskip}{0.18em}
-\setlength{\emergencystretch}{2em}
-\setlength{\textfloatsep}{12pt plus 4pt minus 3pt}
+\setlength{\emergencystretch}{1.7em}
+\setlength{\textfloatsep}{13pt plus 5pt minus 3pt}
 \setcounter{topnumber}{3}
-\renewcommand{\topfraction}{.89}
-\renewcommand{\bottomfraction}{.70}
+\renewcommand{\topfraction}{.90}
+\renewcommand{\bottomfraction}{.75}
 \renewcommand{\textfraction}{.08}
-\renewcommand{\floatpagefraction}{.71}
-\renewcommand{\arraystretch}{1.11}
+\renewcommand{\floatpagefraction}{.73}
+\renewcommand{\arraystretch}{1.13}
+\widowpenalty=10000
+\clubpenalty=10000
+\raggedbottom
 \newcommand{\code}[1]{\texttt{#1}}
-\newcommand{\AQ}{AutoQuant}
-\newcommand{\RD}{RD-Agent Guided}
-\newcommand{\Aseed}{Alpha20 + Original Seed}
 \newcommand{\NR}{\textemdash}
-\newcommand{\Var}{\operatorname{Var}}
 \newcommand{\Corr}{\operatorname{corr}}
 \newcommand{\avg}[1]{\overline{#1}}
 \newcommand{\plot}[4]{\begin{figure}[tbp]\centering\includegraphics[width=#1\linewidth]{figures/#2.pdf}\caption{#3}\label{#4}\end{figure}}
+\title{\bfseries AutoQuant: A Trace-Based Framework for\\ Autonomous Quantitative Factor Discovery}
+\author{AutoQuant Project}
+\date{December 2026}
 \begin{document}
-\begin{titlepage}
-\thispagestyle{empty}
-\noindent{\small\scshape\color{muted} AutoQuant Project \hfill December 2026}
-\vspace*{26mm}
-
-{\raggedright\color{ink}\bfseries\Huge
-AutoQuant\\[5pt]
-\LARGE An Autonomous Agentic Framework for Quantitative Factor Discovery and Iterative Research\par}
-\vspace{8mm}
-\noindent\rule{\textwidth}{.45pt}
-\vspace{14mm}
-
+\maketitle
 \input{sections/abstract}
-\vfill
-\noindent{\small\color{muted} Technical research report\par}
-\end{titlepage}
-\setcounter{page}{2}
 \input{sections/introduction}
 \input{sections/related_work}
 \input{sections/problem_formulation}
 \input{sections/architecture}
 \input{sections/methodology}
+\FloatBarrier
 \input{sections/experimental_setup}
 \input{sections/results}
+\FloatBarrier
 \input{sections/case_studies}
+\FloatBarrier
 \input{sections/discussion}
 \input{sections/limitations}
 \input{sections/conclusion}

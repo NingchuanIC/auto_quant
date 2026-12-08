@@ -1,33 +1,10 @@
 \section{Problem Formulation}\label{sec:formulation}
 
-Let $t$ index trading sessions on the market calendar, $\mathcal U_t$ be the eligible CSI300 universe at $t$, and $X_{it}$ contain the available daily market fields for stock $i$. The benchmark authorizes open, high, low, close, volume, and the Qlib adjustment-factor field. A candidate $f$ maps the history of these fields to a feature $z^f_{it}=f(X_{i,\le t})$. Implementations may apply calendar-aligned rolling transforms and guards. At a signal date $t$, the formal target uses a one-session close-to-close return after the next close,
+Let $t$ index trading sessions, $\mathcal U_t$ denote the eligible universe, and $X_{it}$ contain the available daily market fields for stock $i$. In the benchmark, $\mathcal U_t$ follows CSI300 membership and $X_{it}$ may contain open, high, low, close, volume, and the Qlib adjustment factor. A candidate $f$ maps a stock's available history to a feature $z_{it}^{f}=f(X_{i,\le t})$. The formal prediction target at signal date $t$ is the close-to-close return after the next close,
 \begin{equation}
- y_{it}=\frac{C_{i,t+2}}{C_{i,t+1}}-1 .
+ y_{it}=\frac{C_{i,t+2}}{C_{i,t+1}}-1,
  \label{eq:label}
 \end{equation}
-Here $C$ is the close as supplied by Qlib. Date offsets are trading sessions; label generation is distinct from factor generation.
+where $C_{it}$ is the close supplied by Qlib. The forward offsets define the label. Candidate expressions can use only historical or current observations.
 
-At research step $k$, let $\mathcal F_k$ be the incumbent library and $\mathcal F_0$ the 20 frozen baseline factors. An experiment takes a control library $A_k$ satisfying $\mathcal F_0\subseteq A_k\subseteq\mathcal F_k$. Ordinarily $A_k=\mathcal F_k$. The policy also permits omitting research additions to test alternatives. For the formal benchmark the candidate batch contains at most one new factor and the treatment is $B_k=A_k\cup\{f_k\}$. Both models use the same protocol $\Pi$ and are fit separately. For window $W$ and recorded metric $m$, define
-\begin{equation}
- \Delta_{m,k}(W)=m(B_k;\Pi,W)-m(A_k;\Pi,W).
- \label{eq:delta}
-\end{equation}
-For special diagnostics, paired scores are explicitly joined on instrument, date, and label and restricted to common finite observations. The formal admission rule uses native Common-window Recorder IC values from the two runs. These values have per-arm finite-value handling. The joined validation diagnostic is a separate estimator.
-
-For an in-budget, verified, non-degenerate evaluation with both scores present, the frozen rule accepts $B_k$ when
-\begin{equation}
- \mathrm{IC}(B_k;\Pi,W_{\mathrm C})\geq 0,
- \qquad
- \Delta_{\mathrm{IC},k}(W_{\mathrm C})>0 .
- \label{eq:accept}
-\end{equation}
-Canonical expression repeats, exact factor-value duplicates, and all-constant batches trigger rejection under the applicable guards. The factor value relations are computed during paired experiment preparation of the native matrix. Positive or negative linear scaling can be reported as a relationship and exact equality has its own gate. A missing or late score can leave a trial undetermined.
-
-Write $\mathcal S_k$ for the accepted checkpoints through step $k$, ordered by ingestion. If $\mathcal S_k$ is empty the incumbent is $\mathcal F_0$; otherwise
-\begin{equation}
- \mathcal F_{k+1}=B_{j^\star},\qquad
- j^\star=\operatorname*{arg\,max}_{j\in\mathcal S_k}
-             \mathrm{IC}(B_j;\Pi,W_{\mathrm C}),
- \label{eq:incumbent}
-\end{equation}
-with the earlier incumbent retained on a tie. Eligibility requires the recorded evaluation completion time to fall by the frozen deadline $d=t_{\rm start}+1800\,\mathrm{s}$. The controller estimates whether proposed work fits in the remaining wall time and can end while that time is positive. The objective in \cref{eq:incumbent} ranks visited libraries. Portfolio ARR and the separately computed Holdout are outcomes for analysis, rather than portfolio objectives in the AutoQuant acceptance rule.
+Given a brief $q$, an initial library $\mathcal F_0$, a fixed data and evaluation protocol $\Pi$, and a budget $B$, the research task is to explore candidate libraries and return the best eligible library visited under the specified metric. Here $\mathcal F_0$ is Alpha20 and $B=30$ minutes. The design also asks the system to retain evidence for how it interpreted the brief, what it learned from rejected candidates, and what it was able to finish. Under this formulation, a prediction metric ranks candidate libraries during research. Portfolio outcomes and later-window performance provide separate empirical assessments.

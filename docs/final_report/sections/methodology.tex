@@ -1,95 +1,127 @@
-\section{Methodology}\label{sec:method}
+\section{Methodology: A Trace-Based Research Framework}\label{sec:method}
 
-\subsection{From natural language to an executable factor}
+\subsection{Research trace representation}
 
-The initial hypothesis receives the original brief and a separately labeled interpretation. The structured specification includes the intended inputs, lookback, formula, and expected direction. The system validates expressions through a restricted syntax tree, a registry of operator signatures and permitted fields, numeric-argument checks, and bounds on rolling and lag parameters. A negative \code{Ref} shift in a factor would read ahead and is disallowed. The headless policy also disallows explicit cross-instrument access through \code{ChangeInstrument} and \code{Mask} in the guided/autonomous workflow. The benchmark data view provides a further boundary by truncating the research snapshot. These controls constrain the formula and the available data. Point-in-time properties of upstream field construction still depend on the provider.
+A trace connects research intent to hypotheses, executable versions, experiments, evidence, decisions, and the selected library. We describe it as an ordered record
+\[
+ \mathcal T=(q,s_0,\tau_1,\ldots,\tau_K), \qquad
+ \tau_k=(s_{k-1},a_k,e_k,d_k,s_k).
+\]
+Here $s_0$ holds Alpha20, the authorized data and model configuration, and the initial budget. At step $k$, $a_k$ is a research action from state $s_{k-1}$, $e_k$ is its recorded result or failure, $d_k$ is the resulting research or program decision, and $s_k$ is the updated state. $K$ counts the steps completed or recorded in the session. The notation summarizes a linked record with references to earlier artifacts. Several actions can use the same evidence, and their results need not all be available when the next action starts.
 
-Original Seed specifications require full windows with the current observation included, sample standard deviations, and valid denominators. For $x_{t-n+1:t}$, the full-window mean is $n^{-1}\sum_{j=0}^{n-1}x_{t-j}$ on a complete finite window; sample variance uses $n-1$. Guarded operators \code{FullMean}, \code{FullStd}, and \code{FullSum} enforce finite complete windows. \code{Float64} enables double-precision intermediate operations where used. \code{PositiveDiv} propagates invalidity unless operands are finite and the denominator is strictly positive. A final \code{FiniteOrZero} can map missing or non-finite outcomes to zero when required. Ordinary Qlib operators and derived variants keep their own declared semantics. Static validity tests executable form and scope. Formula fidelity requires an independent expression or numerical reference, as the F001 case illustrates.
+\begin{table}[tbp]
+\centering
+\caption{Units of observation in an AutoQuant research trace. Recorded results can remain useful even when a candidate receives no formal score.}\label{tab:units}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Unit & What it records\\
+\midrule
+Research step & An action, its available evidence or error, and a decision or state transition.\\
+Logical research round & A session iteration label that can group several actions and evaluations.\\
+Candidate factor & A versioned executable specification. An identifier can recur with a different expression.\\
+Training experiment & One prepared control--treatment comparison with paired model recorder references when complete.\\
+Paired evaluation & Separate evaluation of those recorders that produces a formal score for both libraries.\\
+Diagnostic execution & One call to a specific quantitative stage on an approved sample or artifact set.\\
+Admission decision & The program's disposition of the candidate under the fixed rule.\\
+Library checkpoint & A saved treatment library with its experiment and score, eligible for selection when admitted within budget.\\
+\bottomrule
+\end{tabularx}
+\end{table}
 
-\subsection{Controlled factor experiments}
+These units can diverge. F008 records two candidates and two formal evaluations in logical round 2. F003 records four intermediate training experiments whose recorders support diagnostic analysis in some rounds, but whose results never entered formal scoring. Both patterns remain visible in the trace.
 
-Each preparation artifact materializes two library definitions. The control is the approved incumbent or permitted subset; the treatment adds the candidate. The runner freezes dates, stock pool, label, model configuration, and nominal trading protocol. Control and treatment receive separate fits and recorders. Matrix and protocol fingerprints help detect differences. For comparison of completed libraries, one independent pipeline applies the same official Qlib workflow across the four arms. Common and Holdout replay results in \cref{sec:results} represent this pipeline. Native research metrics, local portfolio presentation metrics, and the replay can differ, so research-time scores retain their own provenance in \cref{app:traces}.
+\plot{1}{workflow}{Research trace from brief to export. An experiment yields evidence that can prompt a targeted diagnostic and another research decision. Both accepted and rejected candidates can lead to a new proposal. The budget controls scheduling, and the formal rule controls library updates. Prior evidence and library checkpoints accumulate throughout the search.}{fig:workflow}
 
-\subsection{Professional quantitative research tools}\label{sec:tools}
+\subsection{From intent to a testable hypothesis}
 
-Diagnostics consume approved experiment references, with scoped date windows, dataset checks, and input artifacts. Validation diagnostics use the fitting workflow's validation predictions and labels where relevant. They join control and treatment on keys, enforce shared finite rows and minimum cross-sectional and day coverage, and restrict dates where labels cross approved boundaries. Factor diagnostics load factor features as needed. Some output artifacts can report insufficient coverage despite a successful stage execution.
+The original brief fixes the starting direction and authorized inputs. The Director records an interpretation that states the economic idea, an operational test, the data and lookback required, the proposed expression, and how the signal should behave. For example, F003 asks whether price position within the 60-session high--low range gives useful context for 60-session momentum. Its initial hypothesis turns close, high, and low into a centered range position multiplied by the close return over the same horizon. The specification predicts a signal near zero around the midpoint or when momentum is small. It leaves the direction of future return association to the experiment.
 
-\paragraph{Factor correlation.}
-On a jointly eligible date, the tool computes the Spearman correlation between candidate and reference values, their separate Pearson ICs against the label, and their separate mean forward-label top-minus-bottom quintile spreads. It returns the mean daily rank correlation, the time-series correlation of the two daily ICs, and the correlation of the two spread series. The outputs diagnose redundancy in values and in behavior, which can suggest a different feature direction or a residualization check. Tied ranks can empty tails. The spreads describe raw label contrasts without execution costs, and correlation covers a limited view of nonlinear dependence.
+The brief remains part of the record when the hypothesis changes. F003 later explored measures of deviation from a fitted log-price trend, where the relevant notion of position is the distance from a rolling trend instead of the location in the high--low range. Follow-up work remains subject to the data and protocol permissions even when the original mechanism gives way to an alternative that the evidence suggests investigating.
 
-\paragraph{Marginal contribution.}
-For the same eligible observations, compute daily $\delta_t^{(m)}=m(\hat y^B_t,y_t)-m(\hat y^A_t,y_t)$ for Pearson and rank correlation. The report gives arm means, their paired differences, and coverage. This identifies whether adding a batch changes cross-sectional prediction on a common validation sample. It attributes the observed change to that library comparison as a whole. Validation affects early stopping and is repeatedly inspected, which limits inference.
+\subsection{Executable factors and three kinds of validity}
 
-\paragraph{Neutralization.}
-For each date, regress the candidate vector on an intercept and risk controls, obtaining $e_t=z_t-\hat z_t$. Controls can be lagged realized volatility or, where supported and supplied, historical industry dummies and log size. The result compares original and residual IC/Rank IC and reports exposure and coverage. The Director can test whether a candidate has signal outside a measured style or suggest a modified expression. The diagnostic uses a same-date linear projection and requires enough complete rows, variation, and degrees of freedom. It does not deploy residuals as a portfolio or automatically add them to the library.
+The agent translates the specification into a Qlib expression. A restricted parser checks syntax, registered operator signatures, fields, and numeric arguments. The policy prohibits future \code{Ref} shifts and explicit cross-instrument reads through \code{ChangeInstrument} or \code{Mask} in the benchmark. The research data view also excludes the later evaluation window. These controls establish \emph{syntactic validity} within the permitted expression language.
 
-\paragraph{Orthogonalization.}
-Use the same cross-sectional projection with selected factor columns in place of risk controls. The report compares original and residual IC/Rank IC on a common sample and reports the remaining exposure, rank deficiency, and excluded dates. This tests whether the part orthogonal to the selected library retains signal. Centering, column scaling, singular-value-aware least squares, and residual tolerances protect the computation. Linear independence on this sample does not guarantee future complementarity or nonlinear independence.
+\emph{Numerical validity} depends on the data and the chosen operators. Complete rolling windows for the reference seeds include the current session. Guarded functions support full-window means, sample standard deviations and sums, positive-denominator division, double precision, and explicit conversion of invalid final values to zero. Derived expressions retain their own declared operator and missing-value semantics. Preparation checks sample coverage and compares normalized expression trees and factor-value arrays for duplicates. Exact equality is distinct from a scaling relationship. The runtime can also reference an equivalent experiment already evaluated under the same frozen settings.
 
-\paragraph{Ablation.}
-Rebuild the treatment with one specified added factor removed, keeping training settings fixed, then compare the full and reduced prediction records on validation. This computes a leave-one-out gain conditional on the rest of the library and refitted model. The result helps assess whether a factor contributes to the fitted feature set. Results can depend on substitution and interactions. The registered stage supports a single removal per call and requires retraining.
+\emph{Economic fidelity} asks whether the expression implements the proposed signal. This requires an independent expression check or comparison against reference values. F001 passed executable checks, yet placed the mean-price ratio in the denominator of its momentum signal, where the brief put it in the numerator. F002 divided a rolling fraction of positive days by 20 a second time. \Cref{app:tasks} preserves these executed differences alongside the reference formulas.
 
-\paragraph{Robustness.}
-Split the approved evaluation scope into three contiguous trading-day subperiods, purge boundary-crossing labels, and summarize paired IC/Rank IC in each. Sign changes and coverage identify temporal instability and can motivate new windows or alternative factors. The three estimates come from already fitted models, so they describe stability of saved predictions within the scope. They do not constitute fresh rolling fits.
+\subsection{Controlled experimental evaluation}
 
-\paragraph{Parameter sensitivity.}
-Compare already approved, completed experiments that vary one registered factor parameter, align every variant on a common sample, and compute $\Delta_{\rm RankIC}(v)$ and its change from a reference setting $v_0$. This can distinguish a broad response from a peak at one tested value. The report covers only the discrete values supplied, requires compatible frozen settings and labels, and inherits the validation and selection exposure of those experiments. The stage was available but no execution is recorded in the selected archive.
+Let $\mathcal F_k$ be the current incumbent immediately before the comparison and $f_k$ the candidate. Usually the control and treatment feature sets are
+\[
+ \mathcal F^A_k=\mathcal F_k,\qquad
+ \mathcal F^B_k=\mathcal F_k\cup\{f_k\}.
+\]
+An authorized alternative can use $\mathcal F_0\subseteq\mathcal F^A_k\subseteq\mathcal F_k$ and then add $f_k$ to that subset. Such a pair measures the gain relative to its chosen control. Its treatment still competes against the best checkpoint by absolute IC. The observed accepted F001--F008 sequence carried forward the full incumbent.
 
-\paragraph{Statistical significance.}
-On eligible daily paired Rank IC differences, compute a two-sided Newey--West test of $\operatorname{E}[\delta_t]=0$ with Bartlett weights \cite{newey1987}. Given $n$ observed days and horizon $h$, the lag is $\max(h-1,\lfloor4(n/100)^{2/9}\rfloor)$. The implementation matches lagged terms on the actual trading calendar and requires at least 30 paired days, the approved minimum, and at least 80\% coverage. It returns a standard error, interval, $p$-value, verdict, and daily series. It can temper a Director interpretation of a small average gain. The inference is asymptotic and addresses one diagnostic contrast without correction for the adaptive search.
+The paired design fits a model for each library under the same protocol $\Pi$. When the control inputs and matrices match a cached control within the run, the system may use its recorded fit. The learner configuration, universe, dates, label, and nominal trading rules are fixed. For an evaluation window $W$ and metric $m$, the difference is
+\begin{equation}
+ \Delta_{m,k}(W)=m(\mathcal F^B_k;\Pi,W)-m(\mathcal F^A_k;\Pi,W).
+ \label{eq:delta}
+\end{equation}
+A single-factor IC measures an association with the label. The paired model comparison tests whether the candidate helps in a particular library, where other features may already carry the signal and the learner can use interactions. Portfolio evaluation adds the consequences of mapping scores to positions, following a rebalance rule, and incurring costs.
 
-\paragraph{Risk exposure.}
-Compare control and treatment predictions against the same risk variables using daily Pearson correlation for continuous exposures and correlation ratio $\eta=\sqrt{SS_{\rm between}/SS_{\rm total}}$ for industry. The report aggregates signed and absolute exposures where defined, with paired changes in absolute magnitude and coverage. This can motivate a risk-oriented redesign. It measures model scores, so portfolio exposure would require holdings weights and suitable historical risk data.
+The formal admission score uses the two native Common-window Recorder ICs, with each arm's native finite-value handling. Validation diagnostics generally join predictions and labels on instrument and date and compare a common finite sample. Independent replay measures frozen libraries under a shared evaluation workflow. These three sources differ in purpose and can yield different values even when they concern the same candidate.
 
-\paragraph{Walk-forward analysis.}
-This stage triggers on an unusually strong paired backtest. It divides the approved validation calendar into three disjoint scoring blocks and expands each training window to include earlier blocks. It purges label tails, refits the pair in each fold, and reports paired mean Rank IC gains in training and scoring. A fold flags a training gain of at least 0.02 with a scoring gain at most 0.005, and two flags among three covered folds trigger the default stop rule. This check costs three pairs of fits, uses overlapping training histories, and diagnoses gain decay within the development sample. No execution appears in the selected archive.
+\subsection{Evidence-guided quantitative diagnostics}\label{sec:tools}
 
-\subsection{Reflection and iterative research}
+The Director chooses checks to resolve a particular uncertainty. An execution consumes compatible, approved artifacts and can return a coverage shortfall as its result. \Cref{tab:tool-questions} summarizes the inputs, outputs, and role of each check. The technical details and per-task execution counts are in \cref{app:protocol,app:traces}.
 
-\plot{1}{workflow}{Evidence flow within a research iteration. Diagnostics need compatible committed evidence. Reflection may revisit a round or hand a concrete candidate to the next hypothesis stage.}{fig:workflow}
+\begin{table}[tbp]
+\centering\small
+\caption{Research questions served by the registered diagnostics. Both parameter sensitivity and walk-forward were implemented and recorded zero executions in these sessions.}\label{tab:tool-questions}
+\begin{tabularx}{\linewidth}{@{}p{.28\linewidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Question and diagnostic & Evidence and research use\\
+\midrule
+Does prediction improve? \newline Marginal contribution & Align the paired predictions and labels and summarize daily IC and Rank IC gains. Use agreement or divergence to decide whether to refine the feature or investigate stability.\\
+Does the library already contain the signal? \newline Factor correlation & Compare candidate and incumbent values, separate daily ICs, and forward-label spreads. Overlap across these measures can motivate a different construction.\\
+Does residual signal remain? \newline Orthogonalization & Regress the candidate on selected incumbent factors by date. Compare original and residual IC on the same rows to assess a redundant component.\\
+Does a measured risk exposure account for the signal? \newline Neutralization & Project the candidate on available risk controls and examine residual IC, Rank IC, and coverage before considering a risk-adjusted variant.\\
+Does the fitted library depend on this feature? \newline Ablation & Refit after removing one added feature and compare paired validation predictions. Small or negative gains can favor a redesign.\\
+Is the gain stable over time? \newline Robustness & Split paired predictions into three contiguous blocks. Use the direction of the paired gains and coverage to identify instability.\\
+Is the mean rank gain distinguishable from zero? \newline Statistical significance & Test the series of paired daily Rank IC differences with Newey--West standard errors. An interval spanning zero tempers the case for a small improvement.\\
+Do fitted scores change their risk exposures? \newline Risk exposure & Compare the score series against continuous or categorical risk controls by date. Large differences can prompt a factor redesign or portfolio investigation.\\
+Does the gain depend on one setting? \newline Parameter sensitivity & Align completed variant experiments and compare paired Rank IC gains across values of one parameter. A sharp peak can motivate a broader check.\\
+Does the gain persist when refitted? \newline Walk-forward & Refit model pairs on expanding training windows and compare training and scoring gains. Repeated decay flags weak transfer within the study period.\\
+\bottomrule
+\end{tabularx}
+\end{table}
 
-Reflection consumes a hypothesis, its experiment evaluation, and eligible diagnostic artifacts. It records a qualitative assessment, evidence summary, limitations, and candidate instructions. The Director can request more checks when sources disagree, then pass a proposed candidate through StageIteration. This preserves a record of what hypothesis a transformation was supposed to test even when the next experiment rejects it. In documented runs the same factor identifier can recur with a new expression. Candidate identity for research analysis therefore includes the artifact and expression version.
+For Pearson or rank correlation $m$, score-based diagnostics use the daily difference $\delta_t^{(m)}=m(\hat y_t^B,y_t)-m(\hat y_t^A,y_t)$ on joined rows. The significance check tests the mean of $\delta_t^{(\mathrm{Rank\,IC})}$ with Bartlett weights on actual trading-session lags \cite{newey1987}. Its interval pertains to one comparison in the inspected sample. Factor residualization computes $z_t-\widehat z_t$ after fitting an intercept and either other factors (orthogonalization) or risk controls (neutralization). The diagnostic uses those residuals for comparison. Deploying a new feature would require a separate specification and experiment.
 
-\subsection{Budget-driven scheduling}
+\subsection{Reflection and research decisions}
 
-\plot{1}{budget}{Budget-driven control. Acceptance and rejection both feed future research. Feasibility, integrity, and deadline status can terminate the loop. Export is derived from committed state.}{fig:budget}
+The research decision can be written as $d_k=\mathcal D(q,s_{k-1},e_{1:k})$, where $\mathcal D$ represents judgment under the current research constraints. This is a description of the recorded process. AutoQuant does not train a policy. The Director can request another diagnostic, revise a lookback, remove a suspected redundant component, investigate an unexpected result, explore another hypothesis, or recover an interrupted step. A reflection or handoff can propose several directions before one becomes an executable candidate.
 
-The wall-clock budget covers initialization, model calls, execution, diagnostics, and retries. In-process timing uses a monotonic clock initialized with the frozen start time. The deadline persists across restart. The scheduler estimates a stage from recent completed durations (median of up to five scaled by 1.1), using fallback estimates when needed. It charges an early-stage proposal for the remaining core chain and estimates the cost of retraining stages separately. When the planned operation is unaffordable, it can try unused recorder-based checks with a closeout reserve. The controller can attempt an evidence-reviewed conclusion when at least 35 seconds remain and scores exist. It deterministically exports the best checkpoint even if a narrative conclusion is unavailable. Minor overhead can extend measured wall time beyond the deadline, while score eligibility depends on the recorded completion time.
+The program checks permissions, runs the calculations, and can reject a proposal or stop a session. A language-model conclusion cannot change the formal admission outcome. F005 gives a concrete example. Its three-session volume feature passed the IC rule, yet the correlation report found a value-rank correlation of 0.925 with the five-session incumbent. The subsequent reflection treated the window change as highly redundant and proposed a trend residual of the short/long volume ratio. The admitted feature stayed in the incumbent while that proposal was evaluated. The saved correlation, reflection, and executed expression document the sequence.
 
-\begin{algorithm}[tbp]
-\caption{Budget-driven factor research from committed evidence}\label{alg:budget}
-\begin{algorithmic}[1]
-\Require Brief $q$, fixed protocol $\Pi$, Alpha20 $\mathcal F_0$, deadline $d$
-\State Open or resume session and restore evidence, deadline, and incumbent
-\While{time remains before $d$}
-  \State Ingest new verified evaluations and apply \cref{eq:accept}
-  \State Update the incumbent by \cref{eq:incumbent}; preserve prior evidence
-  \State Wait for active authorized work or obtain a proposal from the Director
-  \If{original request is recognized as infeasible or a fatal integrity error occurs}
-    \State Record terminal reason and leave the loop
-  \ElsIf{a proposal is ready}
-    \State Resolve inputs, validate permissions, and estimate execution cost
-    \If{proposal cannot fit the remaining budget}
-      \State Try an affordable unused diagnostic; otherwise end for lack of time
-    \ElsIf{equivalent frozen experiment already has evidence}
-      \State Reference the existing result and replan
-    \Else
-      \State Approve and execute the registered stage; commit typed evidence
-    \EndIf
-  \Else
-    \State Retry eligible interrupted work once or replan from verified artifacts
-    \State End if the checkpoint cannot make progress within retry or time limits
-  \EndIf
-\EndWhile
-\State Cancel outstanding work as applicable; ingest deadline-eligible scores
-\State Export terminal reason, decisions, lineage, and the best complete library
-\end{algorithmic}
-\end{algorithm}
+\subsection{Admission and library evolution}
 
-\subsection{Factor library management}
+Let $I^A_k$ and $I^B_k$ be the two formal Common ICs. Given verified training and evaluation artifacts, available scores, and timely completion, a candidate passes when
+\begin{equation}
+ I^B_k\geq 0, \qquad I^B_k-I^A_k>0 .
+ \label{eq:accept}
+\end{equation}
+Exact expression or factor-value duplicates and fully constant candidate batches are subject to deterministic rejection. Missing or late evidence can leave a trial undetermined. The historical rule ranks IC. Annualized net excess return, information ratio, and maximum drawdown describe portfolio outcomes.
 
-The Original Seed is a task specification and an independently evaluated reference, while an agent's seed submission is a particular implemented candidate with provenance. The latter can be absent, mislabeled, or numerically different from the reference. The runtime records the source experiment of saved factors and tracks seed and derived submission lineage where available. Candidate deduplication checks normalized expression trees and exact matrix matches, with separately reported constant and scaling relationships. Experiment deduplication uses frozen preparation settings and sorted normalized candidate expressions. An already evaluated configuration can be referenced as evidence without spending a new training slot. Export retains the full treatment at the best accepted checkpoint. Summing every historical accepted candidate would be incorrect in a search that can test replacements.
+Admission records that a particular treatment beat its control under the rule. Promotion updates the incumbent only when that treatment improves the session's best absolute Common IC. If $\mathcal A_k$ is the set of eligible admitted experiments so far, the export selects
+\begin{equation}
+ j^\star=\operatorname*{arg\,max}_{j\in\mathcal A_k} I^B_j,
+ \qquad \mathcal F^\star=\mathcal F^B_{j^\star}.
+ \label{eq:incumbent}
+\end{equation}
+An equal score leaves the existing checkpoint in place. If no setup passes, the fallback is $\mathcal F_0$. The exported library is the entire selected treatment, with definitions and provenance. A rejected experiment leaves the current best checkpoint available. With subset controls, collecting every historical acceptance would give a different object from the selected library.
 
-\subsection{Runtime reliability}
+\subsection{Budget-constrained research}
 
-Preflight and committed input versions protect the chain from incompatible artifacts and stale approvals. Recovery uses the most recent verified artifacts to identify an executable next stage, retries eligible transient failures within policy, and can switch optional tools or reflection direction. Structured validation errors are grounds for changing the proposal. Budget exhaustion, repeated no-progress states, and integrity or provider failures have explicit terminal paths. At process restart the supervisor reuses the frozen deadline and state directory; the Runtime reconciles pending and interrupted work against persisted status. A worker's unfinished in-memory computation has to restart from a saved boundary. This design lets earlier experiments and the incumbent survive the failure of a later operation. F001 provides an observed restart, while F003 illustrates that successful training stages can still fail to produce admissible score evidence.
+The constraint $T_{\mathrm{research}}\leq B$ applies to the research horizon used to judge score eligibility. Time inside that horizon includes initialization, model inference, factor construction, fitting and evaluation, diagnostics, reflection, and recovery. The controller estimates the cost of proposed stages and the work still needed to reach a score. It can choose an affordable unused diagnostic, stop when the remaining time cannot fund viable work, or reserve time to finalize the study. The research objective is to explore promising signals within the available resources.
+
+The benchmark freezes a 1,800-second deadline at startup and reuses it on resume. Score eligibility follows the recorded evaluation completion time. The controller can cancel active work and close out deterministically from the best eligible records. Worker shutdown and export take wall time, so end-to-end elapsed time can exceed the research horizon. Unfinished stages cannot supply a formal score merely because their training ran before the deadline.
+
+\subsection{Trace persistence and reproducibility}
+
+The stage registry defines typed inputs and outputs. SessionStore persists hypothesis links, candidate versions, stage status, and the evidence that a decision used. The artifact tree holds frozen settings, recorder references, diagnostics, reflections, and execution errors. Library snapshots and progress records identify admission, rejection, promotion, and the final selection. On restart, the runtime reconciles interrupted work with durable state and can recover from a valid boundary, as F001 illustrates.
+
+These artifacts support several distinct checks. A saved expression and recorder can be inspected, linked to a decision, and compared with the metrics exported for the report. The tables and figures can be reconstructed from the archive, and the benchmark already evaluated frozen definitions through a separate replay pipeline. Re-executing the study would require the original data snapshots, compatible software and execution settings, and provider access for new language-model calls. This revision reproduces the analysis of the saved records.

@@ -1,39 +1,95 @@
-\section{Detailed Case Studies}\label{sec:cases}
+\section{Research Trace Analysis}\label{sec:cases}
 
-The following cases connect a proposed economic signal to the submitted expression, the admission decision, and the frozen result. Candidate numbers refer to recorded AutoQuant rounds. \Cref{app:traces} gives the round tables for both agents, including completed evaluation receipts and unscored rounds. The supplementary evidence retains expression and source versions, diagnostic outputs, reflection fields, and original task text.
+The cases follow the brief, initial implementation and evidence, subsequent decisions, and frozen outcome. Common IC values in the research sequences are native admission scores. The ARR pairs at the end of each case are independent Common and Holdout replay results, in that order. Some reflections discussed candidates that were subsequently revised or never executed. The descriptions below distinguish those proposals from the expressions attached to completed training records. \Cref{app:traces} gives the complete round tables.
 
-\subsection{F001: momentum difference and formula fidelity}
+\subsection{F001: formula fidelity and recovery}
 
-The request multiplies a volatility-scaled 20-versus-60-session momentum difference by the ratio of the 20- and 60-session mean closes. Let $D=R_{20}-R_{60}$, $\sigma=s_{20}(R_1)$, and $Q=M_{20}(C)/M_{60}(C)$. The reference calculates $(D/\sigma)Q$. The retained agent expression calculates $D/(\sigma Q)$ where the operands are valid. The distinction is visible in the actual \code{PositiveDiv} and \code{Mul} tree, even though the logged description calls for multiplication by $Q$. A branch of the original arithmetic moved to the denominator. RD-Agent's explicit seed result matched the seed baseline's replay metrics. The archived AutoQuant seed-submission record has no evaluated explicitly identified Original Seed implementation.
+\paragraph{Intent and first test.}
+The brief asks for a 20-versus-60-session momentum difference divided by recent daily return volatility and multiplied by the mean-price ratio. With momentum difference $D$, volatility $\sigma$, and mean ratio $Q$, the reference computes $(D/\sigma)Q$. The executed tree computes $D/(\sigma Q)$ on valid inputs despite the text description calling for multiplication by $Q$. That candidate cleared admission at Common IC 0.03112. The archive contains no evaluated AutoQuant submission explicitly identified as the Original Seed for this task.
 
-The first AutoQuant experiment was admitted at treatment Common IC 0.03112. Its validation diagnostic on 486 days found Pearson IC and Rank IC differences of $-0.00491$ and $-0.01831$. The reflection highlighted weak rank evidence and higher trading costs and proposed a 5-day trend residual with 3-day EMA. The other two attempts replaced smoothing with rolling residual ranks of different lengths. Their Common ICs were 0.02918, 0.02957, and 0.02985; each failed the improvement gate. The final library therefore added only the first implementation. It returned 3.91\% in Common and 3.17\% on Holdout, versus 6.44\% and $-3.27\%$ for both RD-Agent and the independent seed baseline. Alpha20 itself returned 3.61\% on Holdout. The startup recovery preserved the research clock after changing the execution environment. Persistence made the sequence auditable, while semantic fidelity depended on checking the expression itself.
+\paragraph{Evidence and next decisions.}
+On 486 validation days, the first marginal check found a Pearson IC difference of $-0.00491$ and a Rank IC difference of $-0.01831$. The reflection cited weak rank evidence and higher costs, then proposed a five-session trend residual smoothed with a three-session EMA. After this test and two variants that ranked rolling residuals, Common treatment ICs were 0.02918, 0.02957, and 0.02985. Each fell below the incumbent. Separately, the startup record shows that an initial worker stalled before the first research event. Resuming in the native Windows environment reused the workspace and deadline.
 
-\subsection{F005: richer volume signals and weak transfer}
+\paragraph{Selected library and outcome.}
+AutoQuant froze Alpha20 plus the first executed expression. Its replay ARR was 3.91\% and 3.17\%. RD-Agent and Original Seed matched at 6.44\% and $-3.27$\%. Recovery preserved the run and its clock. Expression inspection explains why the AutoQuant replay compares a different initial signal with the reference.
 
-The task scales recent volume expansion by the 20-session coefficient of variation. The first implementation and two later variants entered the incumbent. Round 2 tested a 20-session trend residual of the seed. Validation Rank IC increased by 0.00199, but the Common treatment IC was 0.03072 and the trial was rejected. Round 3 shortened the recent average from five to three sessions and reached 0.03131, enough for acceptance. Round 4 explored a different trend residual and was rejected at 0.03063. Round 5 used a linear-trend residual of the log of the 3/60-session volume ratio. Common IC reached 0.03167 and the library grew to 23 factors. Its validation HAC interval for incremental Rank IC, approximately $[-0.00368,0.00430]$, spans zero. The final round replaced the residual with an EMA and was rejected at 0.02971.
+\subsection{F002: separating acceleration and positive-day frequency}
 
-\plot{1}{case_f005}{F005 selected factor evolution. The three incumbent updates occur at rounds 1, 3, and 5. Treatment marks indicate the Common IC used by the acceptance policy.}{fig:case-f005}
+\paragraph{Intent and first test.}
+The brief multiplies 20-session momentum acceleration by the share of recent positive return days. The implemented first expression divides that share by 20 again. The paired Common IC rose to 0.03233, while the validation Rank IC difference was $-0.01911$.
 
-The final AutoQuant library achieved 8.72\% Common ARR, compared with 6.07\% for the seed baseline and 5.48\% for RD-Agent. Holdout ARR was 1.60\%, below the seed baseline's 4.69\%, RD-Agent's 9.72\%, and Alpha20's 3.61\%. F005 demonstrates progress according to the in-budget selection objective and deterioration under the later portfolio evaluation. Short-window and residual variants may concentrate signal in parts of the Common distribution that did not recur; identifying a driver would require additional evidence.
+\paragraph{Evidence and next decisions.}
+The reflection identified the multiplicative coupling as a possible source of an unstable signal and proposed testing the two terms additively. The executed version adds acceleration to centered positive-day frequency. It reached 0.03294 Common IC and entered the library. Validation Rank IC increased by 0.00440 with a HAC interval spanning zero. The ablation comparison found a validation Rank IC increase of 0.00239 conditional on the fitted library. A trend residual and a price-position/return-sign divergence were both rejected. The last indexed row contains no candidate.
 
-\subsection{F002, F003, and F004: variants, incomplete scoring, and conflicting evidence}
+\paragraph{Selected library and outcome.}
+The two additions returned 6.21\% and 5.86\%, versus 7.93\% and 1.78\% for RD-Agent. The independent seed earned 9.43\% on Holdout. The additive feature tested a distinct mechanism under the paired design. The full-library contrast against the seed also reflects the first expression's scaling difference.
 
-\paragraph{F002.}
-The seed multiplies 20-session momentum acceleration by the proportion of positive return days. The first submitted expression divides a rolling mean of the positive indicators by 20 again. Round 2 adds the acceleration and the centered positive fraction and raises Common IC from 0.03233 to 0.03294. The validation Rank IC difference was +0.00440, with an inconclusive HAC interval; the recorded ablation comparison was +0.00239 on validation Rank IC. Later trend residual and price-position variants were rejected. The two-feature library earned 6.21\% and 5.86\% in Common and Holdout, versus 7.93\% and 1.78\% for RD-Agent. Here the Holdout exceeds Alpha20, but falls below the separate Original Seed result of 9.43\%.
+\subsection{F003: training can complete without formal evaluation}
 
-\paragraph{F003.}
-The task multiplies 60-session momentum by centered location within its 60-session high--low range. The initial submission was accepted at Common IC 0.03065. Intermediate research explored residualized log price, volatility scaling, trend-fit scaling, and rolling rank variants. Only the initial and sixth rounds committed a formal paired score, though six training experiments completed. The fifth round's validation HAC interval for Rank IC was positive, about $[0.00011,0.01113]$. The sixth round's slope variant produced a Common IC near 0.03010 and failed the gate. The final library returned 5.51\% and 0.46\%. This exceeded the independent seed (2.37\% and 0.11\%) and exceeded RD-Agent on Holdout ($-5.88\%$), while trailing Alpha20 on Holdout.
+\paragraph{Intent and first test.}
+The brief combines 60-session return with centered position in the 60-session high--low range. The first corresponding implementation was admitted at Common IC 0.03065, although its validation Rank IC difference was $-0.01830$. Subsequent experiments shifted the meaning of position toward deviations from a rolling log-price trend.
 
-\paragraph{F004.}
-The seed averages three momentum horizons, scales by short-term absolute return, and applies the sign of medium- and long-horizon agreement. Rounds 2--4 varied the scaling window and tested log-price trend residuals. The third-round ablation comparison gave a validation Rank IC increase of 0.00320, while its Common evaluation did not improve enough to pass the gate. The final slope-scale variant reached 0.03177 Common IC and was admitted beside the initial factor. The final ARR was 3.41\% and 1.47\%, versus RD-Agent's 8.10\% and 7.65\%. The Holdout improved over the Original Seed's $-0.50\%$ but fell short of Alpha20.
+\paragraph{Evidence and next decisions.}
+Rounds 2--5 trained model pairs for a trend residual, volatility scaling, trend-fit scaling, and a rolling rank variant. Their saved stage records contain completed training and validation diagnostics, with no formal evaluation-stage execution for these four pairs. In round 5, the Rank IC gain was 0.00562 with a HAC interval of $[0.00011,0.01113]$, and the ablation gain was 0.00644 under its comparison. Those results were available for further research but could not supply the Common scores required for admission. The archive also records failed reflection outputs that repeated previously tested expressions. The sixth candidate used a slope component, reached the formal evaluation, and was rejected at 0.03010.
 
-\subsection{F006, F007, and F008: mechanism changes and library retention}
+\paragraph{Selected library and outcome.}
+The first addition survived, with replay ARR of 5.51\% and 0.46\%; RD-Agent earned 7.74\% and $-5.88$\%. This trace accounts for all four missing formal evaluations in the study. The available records show the different research paths after training but do not establish a single reason for omitting every intermediate evaluation.
 
-\paragraph{F006.}
-The task uses a lagged change in a price-times-volume illiquidity proxy related to Amihud's construction \cite{amihud2002}. The initial factor was accepted though its validation Rank IC difference was $-0.01690$. Subsequent rounds tried residualizing the change, using the illiquidity level, adjusting its aggregation, and modulating it by its trend deviation. They did not improve Common IC, and the last significance result was inconclusive. AutoQuant and Original Seed had the same replay ARR in both windows (5.16\% and 1.81\%). RD-Agent's five-feature library earned 6.57\% and 5.65\%.
+\subsection{F004: uncertainty about the normalization}
 
-\paragraph{F007.}
-The task contrasts short/medium and medium/long volume averages and multiplies by the long-window coefficient of variation. The first expression's nested divisions effectively cancel several denominators on valid rows. Round 2's median variant was rejected. Round 3 proposed the unscaled ratio contrast, reached Common IC 0.03083, and entered the library. Its validation Rank IC difference was +0.00030, with an inconclusive HAC interval. The later smoothing, residual, and scaling alternatives were rejected. Holdout ARR fell to 0.25\%, versus 6.54\% for the independently implemented original expression and 4.52\% for RD-Agent. Given the initial expression mismatch, the comparison cannot assign the loss to the third-round addition alone.
+\paragraph{Intent and first test.}
+The brief averages 10-, 20-, and 60-session returns, adjusts direction by the sign of medium- and long-horizon agreement, and scales by recent absolute returns. The first version cleared admission at 0.03094 Common IC. A validation Rank IC difference of $-0.01513$ led the reflection to question whether the normalization responded too slowly and to propose testing a shorter scale.
 
-\paragraph{F008.}
-The task multiplies the difference in short- and long-window maximum-volume shares by the ratio of short-term volume averages. The first implementation passed Common IC admission. On validation the first significance report found negative Rank IC difference, with interval $[-0.02474,-0.00970]$, and the ablation comparison was also negative. Subsequent proposals tested 20-session detrending and successive 20- and 60-session detrending; both formal scores were rejected within logical round 2. A trace row for round 3 has no committed score. The final replay matches the Original Seed on both windows (6.35\% and 2.90\%). It beat RD-Agent's $-5.03\%$ on Holdout, while Alpha20 earned 3.61\%.
+\paragraph{Evidence and next decisions.}
+The shorter window and two log-price residual scales failed the Common IC rule. One residual's validation ablation gain was 0.00320, giving a reason to continue examining normalization. The final candidate scales by the rolling mean absolute slope of log prices. It attained 0.03177 Common IC and entered the library. Its validation Rank IC gain was 0.00146 with a HAC interval spanning zero.
+
+\paragraph{Selected library and outcome.}
+Alpha20 plus the initial and slope-normalized expressions earned 3.41\% and 1.47\%, compared with 8.10\% and 7.65\% for RD-Agent. The later result improved on the seed's $-0.50$\%. The case illustrates how testing different risk scales can find a candidate for the library while evidence about its stability remains limited.
+
+\subsection{F005: multi-round discovery and library evolution}
+
+\paragraph{Intent and first test.}
+The brief scales the ratio of short to long volume averages, minus one, by the 20-session coefficient of variation. The first version used the specified 5/60-session windows. Common IC rose from 0.02659 to 0.03128. The reflection noted a decline in Rank IC and higher turnover and costs. It proposed removing a 20-session linear trend to retain shorter-term volume shocks.
+
+\paragraph{Evidence and next decisions.}
+That residual brought a small validation Rank IC gain (0.00199) but was rejected on Common IC. The next reflection proposed shortening the recent mean to three sessions. The change passed narrowly, at an unrounded Common IC gain of about $0.0000274$. The validation correlation report then showed that the two window variants moved together. Their mean daily value-rank correlation was 0.925 and their daily IC series correlated at 0.950. A reflection used the overlap to propose detrending the 3/60 volume ratio itself, rather than further adjusting the window. The raw-ratio residual failed the gate, although it had better Common portfolio returns than its control. Its reflection proposed a log transformation to compress large volume spikes.
+
+\plot{1}{case_f005}{Complete F005 candidate sequence. Each row reports the control and treatment Common IC, the recorded decision and resulting incumbent size, and evidence that motivated the next tested action. ICs come from native paired recorders. Diagnostic estimates use validation. The terminal row records the selected library.}{fig:case-f005}
+
+The 20-session residual of the log ratio raised Common IC to 0.03167. Its validation Rank IC interval was $[-0.00368,0.00430]$. A risk check on lagged realized volatility found an absolute exposure increase of 0.0049. The reflection then proposed an EMA of the log ratio to test persistence in place of deviations from trend. The EMA variant was rejected. The saved reflections and handoffs show alternative proposals along the way, including a residual scaled by volume variation. The executed series in \cref{fig:case-f005} follows the candidates that actually reached scoring.
+
+\paragraph{Selected library and outcome.}
+The frozen library combined the first construction, the three-session version, and the log-ratio residual. Its ARR was 8.72\% and 1.60\%, versus 6.07\% and 4.69\% for the reference seed and 5.48\% and 9.72\% for RD-Agent. This sequence produced a higher selected IC and weaker later returns than either task-specific comparator.
+
+\subsection{F006: changes and levels of illiquidity}
+
+\paragraph{Intent and first test.}
+The brief uses the negative relative change in a rolling illiquidity proxy based on absolute return and traded value, following the intuition of Amihud \cite{amihud2002}. The first implementation cleared the Common IC gate at 0.03088. Its validation Rank IC difference was $-0.01690$.
+
+\paragraph{Evidence and next decisions.}
+The reflection proposed taking out a local linear trend to test whether drift diluted the liquidity change. After the residual, subsequent candidates used the illiquidity level, revised the aggregation denominator, and scaled the level by a trend deviation. Some intermediate marginal checks were positive on validation, but none of the four alternatives improved Common IC. The final validation significance interval spanned zero.
+
+\paragraph{Selected library and outcome.}
+The first implementation was the only addition. AutoQuant and Original Seed matched at 5.16\% and 1.81\%. RD-Agent's five-feature library returned 6.57\% and 5.65\%. This case shows that examining level and change signals can refine the question while leaving the selected library at its initial construction.
+
+\subsection{F007: expression construction and redundancy}
+
+\paragraph{Intent and first test.}
+The brief requests a contrast of 10/30- and 30/90-session volume ratios, weighted by the 60-session coefficient of variation. In the first executable candidate, nested terms divide each positive rolling mean by itself. On valid inputs, the expression is $(M_{10}(V)-M_{30}(V))s_{60}(V)$, where $M_n$ and $s_n$ denote rolling mean and sample deviation. It passed at 0.03000 Common IC. The reflection flagged the divergence between IC and Rank IC and proposed a median/MAD version to probe sensitivity to extreme volume.
+
+\paragraph{Evidence and next decisions.}
+After the median construction failed, a reflection proposed isolating the ratio contrast. The third candidate implemented the intended ratios without the coefficient-of-variation term and was admitted at 0.03083. The validation Rank IC gain was 0.00029 with a HAC interval spanning zero. Cross-sectional projection on selected controls explained a mean 40.9\% of candidate variance. The factor's own Rank IC moved from 0.00542 to 0.00509 after projection, so some measured association persisted on that sample. The selected proposals then tested smoothing, detrending, and extra scaling. All three failed the Common IC rule. The diagnostic residual itself was not deployed.
+
+\paragraph{Selected library and outcome.}
+Both the first expression and the unscaled ratio contrast survived. Replay ARR was 5.81\% and 0.25\%, compared with Original Seed's 6.54\% and RD-Agent's 4.52\% on Holdout. Given the difference in initial construction, that later shortfall cannot be attributed to the unscaled addition alone.
+
+\subsection{F008: validation conflicts with admission}
+
+\paragraph{Intent and first test.}
+The brief multiplies the difference between short- and long-window peak-volume shares by a short-term volume ratio. The first candidate was admitted at 0.03148 Common IC. The validation significance check estimated a Rank IC difference of $-0.01722$ with a 95\% interval of $[-0.02474,-0.00970]$. Refitting with the candidate removed also favored the reduced library (full minus reduced Rank IC $-0.02023$).
+
+\paragraph{Evidence and next decisions.}
+The trace followed concerns about overlap with incumbent volume predictors by testing a 20-session residual and then successive 20- and 60-session residuals. Both candidates were evaluated within logical round 2, against the same incumbent IC of 0.03148. Their formal treatment ICs were 0.03099 and 0.02998. Both failed even though their native Common portfolio ARR rose relative to the control. The double residual had a nearly zero validation Rank IC difference and positive differences in only one of three robustness blocks. A later proposal for a third residual did not yield a completed candidate. The first feature remained the incumbent despite the earlier adverse validation evidence.
+
+\paragraph{Selected library and outcome.}
+The first feature matched Original Seed's replay ARR of 6.35\% and 2.90\%. The later result exceeded RD-Agent's $-5.03$\% and fell short of Alpha20's 3.61\%. The disagreement between windows and metrics influenced exploration without changing the programmed criterion.
