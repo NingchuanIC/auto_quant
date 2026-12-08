@@ -1,0 +1,60 @@
+\section{Experimental Results}\label{sec:results}
+
+\subsection{Overall performance}
+
+\begin{table}[tbp]
+\centering
+\caption{Mean over eight tasks for each window. ARR and MDD are percentages. The Original Seed row includes Alpha20. Complete task-level metrics are in \cref{tab:full-common,tab:full-holdout}.}\label{tab:overall}
+\input{tables/overall}
+\end{table}
+
+Common gives two different rankings of the agent arms. AutoQuant has the highest mean IC and Rank IC, at 0.0314 and 0.0343. RD-Agent has the highest mean annualized excess return, information ratio, and Calmar ratio, at 6.88\%, 0.761, and 0.601. Both agent arms exceed Alpha20 on these average portfolio measures in Common. AutoQuant improves on Alpha20 in six of eight tasks and has a less negative average drawdown. RD-Agent improves on Alpha20 in all eight tasks. AutoQuant trails RD-Agent by 1.24 percentage points of ARR on average, winning two pairs.
+
+\plot{1}{common}{Common annualized excess return after costs for all four arms. Common was visible to the research agents.}{fig:common}
+\plot{1}{holdout}{Holdout annualized excess return after costs for all four arms. The axis is shared with \cref{fig:common}.}{fig:holdout}
+
+Holdout changes the investment ordering. Alpha20 leads in mean ARR (3.61\%), IR (0.309), and drawdown ($-9.09\%$) across the four arms. The corresponding AutoQuant figures are 2.19\%, 0.179, and $-9.37\%$. The Original Seed baseline has higher mean ARR than either agent library, 2.71\%, and higher mean IC and Rank IC than AutoQuant. RD-Agent averages 1.89\% ARR with mean IR 0.138 and drawdown $-10.08\%$. Its median return is higher than AutoQuant's (3.15\% versus 1.71\%), reflecting the influence of large task-level losses on its mean. AutoQuant's smaller mean drawdown against RD-Agent coexists with a lower mean CR (0.245 versus 0.289). The four-way results reveal weak transfer beyond a shared fixed library even as some task-level signals improve.
+
+\begin{table}[tbp]
+\centering
+\caption{Paired ARR differences (percentage points). W/L/T gives wins, losses, and ties. Percentile intervals resample the eight paired tasks and are descriptive for the selected set.}\label{tab:pairs}
+\input{tables/pairs}
+\end{table}
+
+The Holdout mean AutoQuant--RD-Agent difference is +0.299 percentage points, with four wins and four losses and a bootstrap interval spanning $-4.007$ to $+4.501$. Relative to Alpha20 the mean difference is $-1.419$ points, with one win and an interval of $[-2.458,-0.179]$. The analogous comparison with the Original Seed baseline is $-0.522$ points, with three wins and two ties. These contrasts use the full eight-task set. The Common and Holdout contrasts for each task are displayed in \cref{fig:paired}; for example, F005 and F007 account for large adverse Holdout differences against their seed baselines, while F001, F003, and F008 show large positive differences against RD-Agent with mixed absolute levels.
+
+\plot{1}{paired}{Task-level paired ARR differences for AutoQuant against each comparison arm. Points to the right of zero favor AutoQuant.}{fig:paired}
+
+\subsection{Category-level performance}
+
+\begin{table}[tbp]
+\centering
+\caption{Category means by window and paired AutoQuant--RD-Agent contrast. Returns and differences are in percent and percentage points, respectively. Each category has four tasks.}\label{tab:categories}
+\input{tables/categories}
+\end{table}
+
+For price and momentum, AutoQuant is close to Alpha20 in Common (4.76\% versus 4.72\%), while RD-Agent averages 7.55\% and wins all four agent pairs. On Holdout AutoQuant averages 2.74\%, versus 0.07\% for RD-Agent, and wins three pairs. Only F002 beats Alpha20. F003 makes a large positive contribution to the agent difference because RD-Agent's Holdout result is $-5.88\%$ and AutoQuant's is 0.46\%.
+
+For volume and liquidity, AutoQuant leads its three comparators in mean Common ARR (6.51\%) and mean Common IR (0.738). Its Holdout ARR falls to 1.64\%, versus 3.98\% for the seed arm and 3.71\% for RD-Agent. It loses all four pairs against Alpha20 and three against RD-Agent. Across the two categories the Holdout AutoQuant--RD-Agent mean contrasts point in opposite directions. Four tasks and one shared market history per category give little precision about whether the disparity persists.
+
+\subsection{Research process comparison}
+
+The observed process differed in where the agents spent their budgets. AutoQuant recorded 38 observed iterations, 34 effective rounds under the archive's iteration definition, and 39 generated candidates. It completed 39 training experiments and committed 35 paired scores, with 13 acceptances and 22 rejections. More than one scored experiment can share a round, as occurred in F008. RD-Agent recorded 47 observed loops and 39 completed Feedback checkpoints, with 92 research candidates and 53 native workspace metric receipts. Those receipts and AutoQuant completed two-arm fits count different events. The source archive contains additional RD-Agent file and version rows; the 92 figure uses the research candidate count, excluding duplicated file and checkpoint projections.
+
+RD-Agent accepted 16 best-result replacement decisions and recorded 23 retain decisions. The final libraries add 31 generated RD features versus 13 AutoQuant features over the eight tasks. The RD library can add several factors in one accepted loop. Each AutoQuant formal candidate is limited to one factor per batch and the full incumbent is carried forward. In both systems some native attempts or in-flight branches lack a terminal scoring record. \Cref{tab:process} gives task-level counts and \cref{fig:timeline} shows the timing of timestamped rounds. Stage preparation and hypothesis guidance are only two of the resource costs. The records contain 2,001 logical request starts for AutoQuant and 777 in-budget completed provider receipts for RD-Agent, with different request accounting and incomplete aggregate AutoQuant token coverage for F006. These counts do not identify equivalent API costs or data efficiency.
+
+\plot{1}{iterations}{Observed and effective research rounds by task. Effective rounds use each archive definition: AutoQuant paired-score iteration evidence and RD-Agent completed native Feedback. Workspaces, fit attempts, and evaluations are separate counters.}{fig:iterations}
+\plot{1}{library}{AutoQuant incumbent-library size over wall time from committed checkpoint receipts. The y-axis includes the 20 frozen baseline factors.}{fig:library}
+\plot{1}{timeline}{Timestamped research rounds, aligned to the first recorded round per run. Solid bars denote paired rounds for AutoQuant or Feedback checkpoints for RD-Agent. Hatched bars have no such terminal record. A missing start or end leaves a gap.}{fig:timeline}
+
+\subsection{Tool usage and decision evidence}
+
+\plot{1}{tools}{Completed AutoQuant registered diagnostics across the eight tasks. The figure counts execution receipts; an execution may report partial or insufficient statistical evidence.}{fig:tools}
+
+The 70 completed diagnostic executions include 27 marginal-contribution reports, ten significance checks, eight correlation reports, six each for robustness, risk exposure, and orthogonalization, four ablations, and three neutralizations. One additional orthogonalization execution was canceled. Parameter sensitivity and walk-forward were available but absent from the executed diagnostic record. The selected RD-Agent archive does not provide corresponding registered diagnostic counts. The native factor runner does perform its own factor screening and produces metric feedback. The comparison does not equate missing counts with zero diagnostic work.
+
+The observations show where specialized tools entered the decision loop. In F001 the validation marginal-contribution result led a reflection to propose short-window detrending and smoothing. In F003 a positive HAC result on one variant supported continued examination, and the final Common gate still retained the original implementation. In F008 a negative validation significance result coexisted with a positive Common admission decision. These traces establish an evidence-to-proposal link. They cannot measure the portfolio value of a tool call without an otherwise comparable run that withholds the tool.
+
+\subsection{What the final libraries contain}
+
+The AutoQuant libraries retain the first accepted factor in each task and add variants in F002, F004, F005, and F007. Those additions change the construction in distinct ways. F002 separates momentum acceleration from the positive-day proportion through an additive form. F004 replaces the risk scale with a rolling slope-based normalization. F005 varies short-volume lookback and adds a detrended log-volume ratio. F007 adds a correctly formed unscaled ratio contrast beside a first-round expression whose denominator structure diverges from the reference. \Cref{app:selected} gives formulas and precise source locations. Mean changes relative to the Original Seed include the effects of both initial implementation fidelity and downstream variants. In the four tasks with variants, the Common difference against that baseline is positive for all four; on Holdout the difference is positive only for F004. These are differences between finished libraries rather than isolated effects of individual additions.

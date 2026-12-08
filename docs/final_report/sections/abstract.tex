@@ -1,0 +1,10 @@
+{\large\bfseries Abstract\par}
+\vspace{3mm}
+\noindent
+Quantitative factor discovery requires more than finding a formula correlated with future returns. A usable signal must be computable from information available at decision time, add evidence beyond the incumbent feature set, and survive the transition from prediction to a cost-bearing portfolio. Automatic formula generators and one-shot backtests can accelerate individual steps, while specifying the research intent, diagnosing failures, and deciding what to test next remain separate problems. AutoQuant converts natural-language research requests into executable factor studies. Its language-model Director chooses among registered stages for hypothesis generation, paired Qlib experiments, quantitative diagnostics, reflection, and iteration. The runtime enforces frozen experiment settings, persists evidence and lineage, and retains the highest-scoring accepted library under a wall-clock budget.
+
+\medskip\noindent
+We examine eight CSI300 tasks from two factor categories selected retrospectively, using LightGBM, a 30-minute budget per agent and task, and a single random seed. AutoQuant committed 35 paired evaluations and completed 70 diagnostic executions. Its average annualized excess return after costs was 5.63\% on the agent-visible Common window and 2.19\% on the previously observed Holdout. The corresponding RD-Agent Guided results were 6.88\% and 1.89\%. The Holdout difference was +0.30 percentage points (95\% paired task bootstrap interval $[-4.01,4.50]$). AutoQuant exceeded Alpha20 on only one Holdout task. These results demonstrate traceable multi-round research and show how repeated selection on a predictive metric can coexist with weak portfolio transfer. Shared market windows, retrospective task selection, and a single seed limit inference about system rankings.
+\vspace{7mm}
+
+\noindent\textbf{Keywords}\quad Agentic AI, quantitative factor discovery, controlled experiments, Qlib, research overfitting.

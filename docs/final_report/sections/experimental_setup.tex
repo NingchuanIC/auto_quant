@@ -1,0 +1,42 @@
+\section{Experimental Setup}\label{sec:setup}
+
+\paragraph{Population and methods.}
+The focus set has eight tasks and two complete categories, price and momentum (F001--F004) and volume and liquidity (F005--F008). They were selected retrospectively after results were observed. Each agent starts afresh for each task. The four replay arms are Alpha20, \Aseed{}, \RD{}, and AutoQuant Budget-Driven. Alpha20 is a fixed 20-expression subset of the Qlib Alpha158 workflow; it is not the full set of 158. The Original Seed baseline appends an independently coded, task-specific expression evaluated on the complete trading-calendar panel. The two agent arms append the features in their exported libraries. In the benchmark, RD-Agent remained in its native Guided factor loop with a task-anchored hypothesis and initial seed instruction, CoSTEER implementation, native Qlib FactorRunner, and native Feedback/SOTA checkpoint selection.
+
+\paragraph{Data and chronology.}
+The data are community Chenditc China A-share daily Qlib data with CSI300 membership and SH000300 as the return benchmark. The research view uses the 2026-12-01 release truncated at 2020-08-04. The independent evaluator has the fuller release. Each research process can inspect Common feedback through 2020-08-01, and the research snapshot includes the boundary observations needed by the label. The later Holdout is absent from research-time inputs and cannot select a library in these runs. It had already been inspected in earlier project experiments. Its separation is procedural, while its historical reuse limits claims about a prospective blind test.
+\begin{table}[tbp]
+ \centering
+ \caption{Frozen date ranges. Dates indicate declared windows; effective trading dates and label tails appear in the archived receipts.}\label{tab:windows}
+ \begin{tabular}{lll}
+ \toprule
+ Window & Start & End\\
+ \midrule
+ Training & 2008-01-01 & 2014-12-31\\
+ Validation & 2015-01-01 & 2016-12-31\\
+ Common & 2017-01-01 & 2020-08-01\\
+ Holdout & 2025-09-30 & 2026-09-14\\
+ \bottomrule
+ \end{tabular}
+\end{table}
+
+\paragraph{Agent and learner configuration.}
+Both methods use \code{deepseek-flash} through DeepSeek with Thinking disabled, reasoning effort \code{none}, temperature 0.2, and an 8192-token response cap. The allowance is 30 minutes per method and task. Seed 42 is fixed for the experiment. The replay receipts report Qlib 0.9.7 and LightGBM 4.7.0. Learning uses mean squared error, up to 1000 boosting rounds, 50-round early stopping, a 0.2 learning rate, depth 8, and 210 leaves. The training processor uses \code{DropnaLabel} and \code{CSZScoreNorm}. \Cref{app:protocol} lists the other frozen parameters, feature names, data identities, and source versions.
+
+\paragraph{Trading protocol.}
+Qlib simulates a long-only Topk Dropout strategy with $k=50$ and $n_{\mathrm{drop}}=5$, a nominal account of 100 million, and close-price execution subject to the exchange rules. Buy and sell costs are 5 and 15 basis points, respectively, with minimum cost 5 in account units. The exchange threshold is 9.5\%, and the exchange is not restricted to prediction instruments. This is a fixed backtest design with no explicit capacity study.
+
+\paragraph{Predictive and portfolio measures.}
+At each valid date define $I_t=\Corr_{\rm Pearson}(\hat y_t,y_t)$ and $J_t=\Corr_{\rm Spearman}(\hat y_t,y_t)$ over the eligible cross-section. IC and Rank IC are the day means $\avg I$ and $\avg J$; ICIR and Rank ICIR divide these means by the respective sample standard deviations. For native Qlib portfolio statistics let $r_t$ be the recorded strategy return before costs, $b_t$ the index return, $c_t$ the recorded cost, and $e_t=r_t-b_t-c_t$. The archived Recorder uses arithmetic accumulation and a daily annualization factor of 238:
+\begin{align}
+  \mathrm{ARR}&=238\,\avg e,\qquad
+  \mathrm{IR}=\sqrt{238}\,\frac{\avg e}{s_e},\\
+  S_t&=\sum_{u\le t}e_u,\qquad
+  \mathrm{MDD}=\min_t\left(S_t-\max_{v\le t}S_v\right),\qquad
+  \mathrm{CR}=\frac{\mathrm{ARR}}{|\mathrm{MDD}|}.
+  \label{eq:returns}
+\end{align}
+Here $s_e$ is the sample standard deviation. CR is undefined at zero drawdown. MDD is reported as a signed percentage under the native excess-return convention. This differs from the application display's geometric drawdown on the absolute portfolio curve. We report native metrics consistently in the comparative tables.
+
+\paragraph{Analysis and evidence checks.}
+The eight tasks receive equal weight. Win rates count a strictly positive paired difference and include ties in the denominator. Percentile intervals use 10,000 resamples of the task pairs with random seed 42. This is an exploratory description of the eight observed task contrasts. All fits share one market chronology and learning seed. Archived protocol receipts check the date/instrument and label indexes, training config, data/workflow identity, and factor-prefix invariance. Holdout anomaly audits record data exceptions and whether positions or results were affected. The aggregation and extraction for this report operate on the saved files.

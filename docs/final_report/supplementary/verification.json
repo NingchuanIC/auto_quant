@@ -1,0 +1,71 @@
+{
+  "manifest_records_verified": 18967,
+  "independent_replay_rows_reconciled": 64,
+  "raw_receipts_per_row": [
+    "archive/baselines/alpha20/common/result.json",
+    "archive/baselines/alpha20/holdout/result.json",
+    "archive/baselines/original_seed/F001/common/evaluation/result.json",
+    "archive/baselines/original_seed/F001/holdout/evaluation/result.json",
+    "archive/baselines/original_seed/F002/common/evaluation/result.json",
+    "archive/baselines/original_seed/F002/holdout/evaluation/result.json",
+    "archive/baselines/original_seed/F003/common/evaluation/result.json",
+    "archive/baselines/original_seed/F003/holdout/evaluation/result.json",
+    "archive/baselines/original_seed/F004/common/evaluation/result.json",
+    "archive/baselines/original_seed/F004/holdout/evaluation/result.json",
+    "archive/baselines/original_seed/F005/common/evaluation/result.json",
+    "archive/baselines/original_seed/F005/holdout/evaluation/result.json",
+    "archive/baselines/original_seed/F006/common/evaluation/result.json",
+    "archive/baselines/original_seed/F006/holdout/evaluation/result.json",
+    "archive/baselines/original_seed/F007/common/evaluation/result.json",
+    "archive/baselines/original_seed/F007/holdout/evaluation/result.json",
+    "archive/baselines/original_seed/F008/common/evaluation/result.json",
+    "archive/baselines/original_seed/F008/holdout/evaluation/result.json",
+    "archive/evaluation/autoquant/F001/common/result.json",
+    "archive/evaluation/autoquant/F001/holdout/result.json",
+    "archive/evaluation/autoquant/F002/common/result.json",
+    "archive/evaluation/autoquant/F002/holdout/result.json",
+    "archive/evaluation/autoquant/F003/common/result.json",
+    "archive/evaluation/autoquant/F003/holdout/result.json",
+    "archive/evaluation/autoquant/F004/common/result.json",
+    "archive/evaluation/autoquant/F004/holdout/result.json",
+    "archive/evaluation/autoquant/F005/common/result.json",
+    "archive/evaluation/autoquant/F005/holdout/result.json",
+    "archive/evaluation/autoquant/F006/common/result.json",
+    "archive/evaluation/autoquant/F006/holdout/result.json",
+    "archive/evaluation/autoquant/F007/common/result.json",
+    "archive/evaluation/autoquant/F007/holdout/result.json",
+    "archive/evaluation/autoquant/F008/common/result.json",
+    "archive/evaluation/autoquant/F008/holdout/result.json",
+    "archive/evaluation/rd_agent/F001/common/result.json",
+    "archive/evaluation/rd_agent/F001/holdout/result.json",
+    "archive/evaluation/rd_agent/F002/common/result.json",
+    "archive/evaluation/rd_agent/F002/holdout/result.json",
+    "archive/evaluation/rd_agent/F003/common/result.json",
+    "archive/evaluation/rd_agent/F003/holdout/result.json",
+    "archive/evaluation/rd_agent/F004/common/result.json",
+    "archive/evaluation/rd_agent/F004/holdout/result.json",
+    "archive/evaluation/rd_agent/F005/common/result.json",
+    "archive/evaluation/rd_agent/F005/holdout/result.json",
+    "archive/evaluation/rd_agent/F006/common/result.json",
+    "archive/evaluation/rd_agent/F006/holdout/result.json",
+    "archive/evaluation/rd_agent/F007/common/result.json",
+    "archive/evaluation/rd_agent/F007/holdout/result.json",
+    "archive/evaluation/rd_agent/F008/common/result.json",
+    "archive/evaluation/rd_agent/F008/holdout/result.json"
+  ],
+  "portable_archives": {
+    "research_evidence.zip": {
+      "members": 4029,
+      "sha256": "ad73b20107ee119e32eb8103e0f2a0e4165cc0e6cbfea6b584dd38d521e98b17"
+    },
+    "traces_F001_F004.zip": {
+      "members": 8,
+      "sha256": "7af5eea2585aac7294be6dd72ebc7d4dcfacfd3d6da8a9f659a95ce76ba84c69"
+    },
+    "traces_F005_F008.zip": {
+      "members": 8,
+      "sha256": "2c0d36ea08a2d7efcfd71b351afad34500acc7dc78302ee5c516768467106beb"
+    }
+  },
+  "source_manifest_sha256": "28d0c5df35942dd4899bcb8a37627508605868b408fc701cebf06d142a211f3a"
+}

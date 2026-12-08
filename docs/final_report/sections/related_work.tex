@@ -1,0 +1,16 @@
+\section{Background and Related Work}\label{sec:related}
+
+\paragraph{Factor research and machine learning.}
+The asset-pricing literature uses the term factor for common sources of return variation and tradable factor portfolios \cite{fama1993}. Formulaic alpha research also uses it for individual predictors, such as normalized momentum, volume, or liquidity characteristics. We adopt the latter usage. Gu et al.\ compare nonlinear methods for estimating expected returns from stock-level characteristics and document the role of interactions and nonlinearity \cite{gu2020}. AutoQuant fixes the downstream LightGBM model in the benchmark \cite{ke2017}; changes to features therefore remain the principal controlled intervention within a paired experiment.
+
+\paragraph{Automated factor discovery.}
+Collections of explicit alphas illustrate how diverse market signals can be represented as short expressions \cite{kakushadze2016}. AlphaGen uses reinforcement learning to discover formulaic signals selected for joint predictive performance \cite{yu2023}. AutoQuant also evaluates features in combination, but takes a human-specified research request as the search anchor and represents the next step as a choice among candidate construction, diagnostics, recovery, and follow-up. These choices address the conduct of a scoped study; the benchmark provides no direct comparison with AlphaGen or other symbolic search methods.
+
+\paragraph{Tool-augmented language agents.}
+ReAct interleaves reasoning and actions with feedback from an environment, and Toolformer studies learning when to call external tools \cite{yao2023,schick2023}. AutoQuant applies tool-mediated reasoning to a setting in which evidence has dates, sample definitions, training configurations, and recorded provenance. Deterministic validation and execution give the tool observations consistent semantics independently of the Director's narrative.
+
+\paragraph{Microsoft RD-Agent and Qlib.}
+R\&D-Agent-Quant describes specification, synthesis, implementation, validation, and analysis units, with Co-STEER for implementation feedback and scheduling for factor--model co-optimization \cite{li2025}. The comparator in this report is a pinned native \emph{factor-only} loop with task guidance and a small benchmark overlay. Its hypothesis-to-experiment conversion, CoSTEER development, factor runner, feedback, and best-result trace remain native. Findings about this comparator apply to the tested configuration. Qlib supplies data access, learning workflows, recorders, and portfolio simulation for both research pipelines and the independent replay \cite{yang2020,qlib097}.
+
+\paragraph{Selection and repeated testing.}
+The search over formulas and libraries creates a multiple-testing problem even when individual tests are technically correct. Harvey et al.\ discuss inflated discovery rates in the factor literature, while White and Bailey et al.\ examine inference after selection over models or trading strategies \cite{harvey2016,white2000,bailey2017}. A paired task bootstrap describes how the mean observed contrast depends on the sampled tasks. Its resampling units share a market history, so it provides limited information about repeated deployment across independent regimes.

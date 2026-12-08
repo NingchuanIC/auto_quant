@@ -1,0 +1,180 @@
+\section{Task Definitions and Selected Expressions}\label{app:tasks}
+
+The original task text and independent seed implementation are preserved in the supplement. Let $M_n$ and $s_n$ denote the $n$-session mean and sample standard deviation, $R_n=C_t/C_{t-n}-1$, and $C,H,L,V$ denote close, high, low, and volume. All reference formulas operate on an instrument's aligned trading calendar. Windows include the current session and require complete data. Denominators and log arguments must be positive where used. Invalid intermediates propagate to final zero, with branch-dependent inputs checked only for the selected branch.
+
+\begin{table}[htbp]
+\centering
+\caption{Registered F001--F008 Original Seed formulas.}\label{tab:seeds}
+\begin{tabular}{@{}lp{.83\linewidth}@{}}
+\toprule Task & Reference definition and intent\\\midrule
+F001 & $(R_{20}-R_{60})\,M_{20}(C)/[s_{20}(R_1)M_{60}(C)]$. Volatility-scaled momentum difference weighted by the mean-price term structure.\\[2pt]
+F002 & $(R_{20}-R_{20,t-20})\,M_{20}(\mathbf{1}_{R_1>0})$. Momentum acceleration weighted by the recent frequency of up days.\\[2pt]
+F003 & $R_{60}\big[(C-L_{\min,60})/(H_{\max,60}-L_{\min,60})-1/2\big]$. Momentum weighted by position within the rolling high--low range.\\[2pt]
+F004 & $(R_{10}+R_{20}+R_{60})\,\operatorname{sign}(R_{20}R_{60})/[3M_{20}(|R_1|)]$. Multi-horizon momentum with direction adjustment and a recent absolute-return scale.\\[2pt]
+F005 & $(M_5(V)/M_{60}(V)-1)/[s_{20}(V)/M_{20}(V)]$. Recent volume expansion scaled by variability of volume.\\[2pt]
+F006 & $1-M_{20}(a)_t/M_{20}(a)_{t-20}$ where $a=|R_1|/(C V)$. Negative relative change in an illiquidity proxy.\\[2pt]
+F007 & $[M_{10}(V)/M_{30}(V)-M_{30}(V)/M_{90}(V)]\,s_{60}(V)/M_{60}(V)$. Volume term structure weighted by volume dispersion.\\[2pt]
+F008 & $[V_{\max,20}/\sum_{20}V-V_{\max,60}/\sum_{60}V]\,M_5(V)/M_{20}(V)$. Relative volume concentration weighted by volume expansion.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Frozen AutoQuant additions}\label{app:selected}
+
+The initial 20 factors accompany every library. Below, $\operatorname{Resi}_n$ and $\operatorname{Slope}_n$ denote Qlib rolling linear time trend residual and slope. The algebra summarizes the executed expressions on fully valid inputs. Full parity at missing observations depends on the archived operator and branch trees.
+
+\begin{table}[htbp]
+\centering
+\caption{Final AutoQuant additions from the frozen library files. Multiple expressions are listed in admission order.}\label{tab:selected}
+\begin{tabular}{@{}lp{.83\linewidth}@{}}
+\toprule Task & Selected additions on valid inputs\\\midrule
+F001 & $(R_{20}-R_{60})/[s_{20}(R_1)\,(M_{20}(C)/M_{60}(C))]$.\\[2pt]
+F002 & With $D=R_{20}-R_{20,t-20}$ and $P=M_{20}(\mathbf{1}_{R_1>0})$, the first addition is $DP/20$. The second is $D+P-1/2$, subject to its recorded input guard.\\[2pt]
+F003 & Centered 60-session range position multiplied by $R_{60}$, as in \cref{tab:seeds}.\\[2pt]
+F004 & The reference signed multi-horizon momentum and a second signal with its denominator scale changed to $M_{10}(|\operatorname{Slope}_{20}(\log C)|)$.\\[2pt]
+F005 & The reference volume expansion, the same form with $M_3(V)$ replacing $M_5(V)$, and $\operatorname{Resi}_{20}(\log[M_3(V)/M_{60}(V)])$. The third expression replaces a non-finite log with zero before residualization and uses further guards.\\[2pt]
+F006 & Negative 20-session growth of the 20-session rolling illiquidity level, as in \cref{tab:seeds}.\\[2pt]
+F007 & The first expression simplifies to $(M_{10}(V)-M_{30}(V))s_{60}(V)$ on positive complete denominators. The derived addition is $M_{10}(V)/M_{30}(V)-M_{30}(V)/M_{90}(V)$.\\[2pt]
+F008 & The reference form using the difference of maximum-volume shares times $M_5(V)/M_{20}(V)$.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The RD-Agent frozen libraries add an explicit seed (F001), volume-weighted price, volume/price correlation, range and close-location terms (F002), stochastic-position products at several momentum lengths (F003), a reversal and overnight/intraday ratio (F004), volume surge, coefficient of variation, momentum, reversal, correlation, and short VWAP reversal (F005), five liquidity-shock horizons (F006), volume ratio and volatility (F007), and volume-adjusted or volume-conditioned momentum (F008). The frozen JSON records column names and checkpoint identity. The archive indexes native implementation versions by workspace and source artifact.
+
+\section{Frozen Protocol and Reproducibility}\label{app:protocol}
+
+\begin{table}[htbp]
+\centering
+\caption{Frozen experiment configuration. \Cref{tab:windows} gives the date splits and \cref{eq:label} the label.}\label{tab:parameters}
+\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Component & Recorded value\\\midrule
+Agent & DeepSeek Flash, reasoning effort none, Thinking disabled, temperature 0.2, maximum output 8192, 30 minutes per method and task\\
+LightGBM & \texttt{objective=mse}, \texttt{verbosity=-1}, \texttt{colsample\_bytree=0.8879}, \texttt{subsample=0.8789}, \texttt{learning\_rate=0.2}, \texttt{lambda\_l1=205.6999}, \texttt{lambda\_l2=580.9768}, \texttt{max\_depth=8}, \texttt{num\_leaves=210}, \texttt{num\_threads=12}, seed 42, 1000 rounds at most, 50-round early stopping\\
+Runtime & Qlib 0.9.7, LightGBM 4.7.0, NumPy 1.26.4, pandas 2.3.3, SciPy 1.17.1, MLflow 3.17.2 in independent receipt; two Qlib workers\\
+Trade simulation & CSI300, SH000300, close, TopkDropout $k=50$, drop 5, account $10^8$, limit 0.095, buy 0.0005, sell 0.0015, min cost 5, exchange universe may include stocks outside the prediction set\\
+Alpha20 & RESI5, WVMA5, RSQR5, KLEN, RSQR10, CORR5, CORD5, CORR10, ROC60, RESI10, VSTD5, RSQR60, CORR60, WVMA60, STD5, RSQR20, CORD60, CORD10, CORR20, KLOW\\
+AutoQuant code & Run freeze \texttt{0455c11cd5af2c916ca40ba4cb785a3d8239da48}\\
+RD-Agent code & \texttt{4ccd7fcdf65d1041fc356f277cc2610762724bc8}; overlay and task adapter archived\\
+Qlib reference & \texttt{da920b7f954f48ab1bb64117c976710de198373e}\\
+\bottomrule
+\end{tabularx}
+\par
+\end{table}
+
+The research snapshot SHA-256 is
+\begin{center}\small\code{daa82732be10ef51ab0d970bc0b802a535e7888323637f9df424be1edec5c3bc}.\end{center}
+The full evaluation dataset identifier in the Common and Holdout receipts is
+\begin{center}\small\code{8a56dc5f1c1543ac782ee9d777439f78b895416eee1d28567d49918d252697b1}.\end{center}
+The separately computed Holdout audit digest is
+\begin{center}\small\code{a8d9420f66852ae2c1ed12dc86e9694291b60f0c8e2fa30e77c9ef36fe5ca37f}.\end{center}
+The archive supplies the audit, effective workflow, matrix provenance, reference seed code, and exactly ordered Alpha20 expression map.
+
+The scripts in the report project rebuild the tables and figures from saved receipts and timestamped stage data. Verification checks the source archive against its recorded SHA-256 manifest, reconciles the 64 replay rows to native metric receipts, and recomputes means, medians, paired differences, and bootstrap intervals. An experiment replay would additionally need the fingerprinted provider snapshots, matching native environment, exact libraries, and overlay. Repeating language-model research would require provider availability and new model calls. A fixed learning seed and recorded prompts do not guarantee identical new responses.
+
+\clearpage
+\section{Complete Common and Holdout Metrics}\label{app:metrics}
+
+\begin{table}[htbp]
+\centering
+\caption{Common metrics for all four methods and eight tasks. ARR and MDD in percent. Original Seed includes Alpha20.}\label{tab:full-common}
+\input{tables/common}
+\end{table}
+
+\clearpage
+\begin{table}[htbp]
+\centering
+\caption{Holdout metrics for all four methods and eight tasks. ARR and MDD in percent. Original Seed includes Alpha20.}\label{tab:full-holdout}
+\input{tables/holdout}
+\end{table}
+
+\clearpage
+\section{Process Outcomes and Round-Level Traces}\label{app:traces}
+
+\begin{table}[htbp]
+\centering
+\caption{Research counts by task. Obs. and Eff.\ denote observed and effective rounds; Cand., candidate count; Starts, fit or native Qlib starts; Train, completed AQ train experiments; Work., RD workspace metric receipts; Pair, committed AQ scores; Acc./Rej., method-specific decisions; +Lib., added final features. Dashes denote unrecorded counts.}\label{tab:process}
+\input{tables/process}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Completed diagnostics by task. Other includes a canceled orthogonalization. Counts are stage executions; a statistical result can be insufficient.}\label{tab:tools}
+\input{tables/tool_by_task}
+\end{table}
+
+The following tables use AutoQuant logical rounds and one-based displayed RD-Agent loops. A and B denote the native research control and treatment. An unscored round may contain completed training or diagnostics. RD metrics are receipt-level, while Feedback is loop-level. Dashes mark missing evidence, including workspace receipts without a reliable loop assignment. ARR is in percent. The companion traces retain timestamps, candidate expressions or available implementation files, feedback versions, reflection, diagnostics, and provenance for every indexed round.
+
+\newcommand{\taskrounds}[1]{%
+ \noindent\textbf{AutoQuant}\par\smallskip
+ {\noindent\input{tables/#1_aq}\par}\medskip
+ \noindent\textbf{RD-Agent Guided}\par\smallskip
+ {\noindent\input{tables/#1_rd}\par}
+}
+
+\clearpage
+\subsection{F001: volatility-scaled momentum difference}
+AutoQuant tested the first specification, a five-day trend residual smoothed with an EMA, a rolling residual rank, and a shorter residual-rank variant. The first score remained the incumbent. Validation contributions were negative in rounds 1 and 3, positive in round 2, and close to zero in round 4. Native RD-Agent retained its first checkpoint through subsequent rejected or unfinished branches.
+\medskip
+
+\taskrounds{F001}
+
+\subsection{F002: momentum acceleration and up-day frequency}
+The four AutoQuant trials were the multiplicative version, additive decoupling, a trend residual, and a price-position/return-sign divergence. The supplement retains the second round's ablation and significance reports, the fifth round's unscored handoff, and the three native replacement decisions.
+\medskip
+
+\taskrounds{F002}
+
+\clearpage
+\subsection{F003: range position and 60-session momentum}
+The sequence tested the initial product, a short log-price trend residual, a volatility-scaled residual, trend-fit-based scaling, rolling rank, and a slope replacement. Round 5 ablation reported a validation Rank IC increase of 0.00644 conditional on its comparison. Native RD-Agent retained and expanded stochastic-position factors.
+\medskip
+
+\taskrounds{F003}
+
+\subsection{F004: multi-horizon signed momentum}
+The AutoQuant sequence was the initial factor, shorter scale window, log-price residual scale, shorter averaging of the residual scale, and slope scale. Validation risk and contribution evidence guided proposals. The five scores and final native replacement are preserved.
+\medskip
+
+\taskrounds{F004}
+
+\clearpage
+\subsection{F005: volume expansion relative to variation}
+The AutoQuant sequence was the coefficient-of-variation-normalized seed, its trend residual, the shorter mean, a volume trend residual, the log-ratio residual, and the log-ratio EMA. RD-Agent iterated from volume surge and variability toward price/volume and reversal features.
+\medskip
+
+\taskrounds{F005}
+
+\subsection{F006: change in stock illiquidity}
+AutoQuant considered the original relative decline, a trend residual, its level, a changed aggregation denominator, and a persistence-scaled level. Validation gains appeared in the third and fourth marginal checks while the Common gate did not admit another factor. The native final library contains five liquidity-shock variants.
+\medskip
+
+\taskrounds{F006}
+
+\clearpage
+\subsection{F007: volume term structure}
+After the original-shaped expression, AutoQuant attempted rolling medians, the unscaled mean contrast, smoothing, smoothing with detrending, and an additional scale. Correlation and orthogonalization reports accompany the third-round version. Native Feedback kept its second-loop selection through the remaining completed loops.
+\medskip
+
+\taskrounds{F007}
+
+\subsection{F008: concentration of trading volume}
+AutoQuant retained the initial volume-concentration factor. Reflection explored two detrending variants in the same scored round after negative validation significance and ablation evidence. Native RD-Agent switched best results in displayed loops 3 and 4. Its chosen factors derive from volume-adjusted momentum implementations.
+\medskip
+
+\taskrounds{F008}
+
+\clearpage
+\section{Source and Archive Index}\label{app:index}
+
+\noindent\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule Material & Project-relative location and retrieval key\\\midrule
+Portable evidence & The evidence ZIP files in \texttt{supplementary/} contain the per-task reports, candidate and diagnostic tables, normalized traces, configuration, and frozen evaluations.\\
+Receipt-level metrics & \texttt{supplementary/data/} and \texttt{supplementary/receipts/}. The source field maps a row to its original receipt.\\
+Full native archive & Repository path \texttt{docs/final\_experiment/archive/}. Its manifest maps original paths, hashes, retained files, and omitted heavyweight artifacts.\\
+Tool and stage detail & Join the archived \texttt{tool\_usage.csv}, \texttt{experiment\_metrics.csv}, \texttt{candidate\_factors.csv}, \texttt{factor\_library\_history.csv}, and \texttt{error\_and\_recovery.csv} on task, method, artifact, execution, or workspace where recorded.\\
+Verification & \texttt{supplementary/verification.json} documents receipt reconciliation, manifest checks, and portable archive fingerprints.\\
+\bottomrule
+\end{tabularx}
