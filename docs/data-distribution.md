@@ -62,18 +62,18 @@ auto-agent-datasets.zip
 
 ZIP 是标准 ZIP64/Deflate。打包程序在完成前重新读取 ZIP，逐文件核验大小与 SHA-256；只有验证通过才把 `.partial` 改名为正式文件。传输时把旁边的 `.sha256` 文件一起发送。校验和用于完整性检查，不提供来源签名。
 
-## 组员接收
+## 安装完整行情包
 
 可先用 PowerShell `Get-FileHash 文件.zip -Algorithm SHA256` 与收到的 `.sha256` 核对，再用项目脚本完整校验并解压：
 
 ```powershell
-python scripts/release.py unpack D:/Downloads/auto-agent-datasets.zip --target D:/quant-data
+python scripts/release.py unpack .dist/auto-agent-datasets.zip --target datasets
 ```
 
 目标必须为空，脚本拒绝覆盖已有行情。然后在根目录 `.env` 设置：
 
 ```dotenv
-QUANT_DATASETS_ROOT=D:/quant-data
+QUANT_DATASETS_ROOT=datasets
 QUANT_STATE_ROOT=.runtime
 ```
 

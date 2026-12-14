@@ -9,7 +9,16 @@ from pydantic import BaseModel, Field
 
 from app.core.config import ARTIFACT_ROOT
 
-from .contracts import CreateSession, Decision, EditProposal, Message, ResearchError, ResearchPolicy, RetryPlanning, ReviseConclusion
+from .contracts import (
+    CreateSession,
+    Decision,
+    EditProposal,
+    Message,
+    ResearchError,
+    ResearchPolicy,
+    RetryPlanning,
+    ReviseConclusion,
+)
 from .runtime import file_record
 from .registered_stages import save_stage_factor
 from .store import public_artifact
@@ -44,6 +53,8 @@ def demo_router_for(runtime_for):
 
 
 def router_for(runtime_for, stream_allowed):
+    # Simulations share the session read API. Only the playback endpoints
+    # can advance them, but saved teaching examples can still be deleted.
     async def guard_demo_writes(request: Request):
         session_id = request.path_params.get('session_id', '')
         if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and session_id.startswith('workbench-demo-'):
@@ -53,7 +64,11 @@ def router_for(runtime_for, stream_allowed):
             runtime_for(request)
             raise ResearchError('DEMO_ACTION_ONLY', '请用演示栏的控件推进模拟研究。', 409)
 
-    api = APIRouter(prefix='/api/research/sessions', tags=['research-v2'], dependencies=[Depends(guard_demo_writes)])
+    api = APIRouter(
+        prefix='/api/research/sessions',
+        tags=['research-v2'],
+        dependencies=[Depends(guard_demo_writes)],
+    )
 
     @api.get('')
     async def sessions(request: Request):
@@ -75,8 +90,11 @@ def router_for(runtime_for, stream_allowed):
     @api.get('/model-access')
     async def model_access(request: Request):
         runtime = runtime_for(request)
-        return {'server_key_configured': bool(runtime.server_key), 'trial_mode': os.environ.get('QUANT_TRIAL_MODE') == '1',
-                'compute_slots': runtime.queue.capacity}
+        return {
+            'server_key_configured': bool(runtime.server_key),
+            'trial_mode': os.environ.get('QUANT_TRIAL_MODE') == '1',
+            'compute_slots': runtime.queue.capacity,
+        }
 
     @api.get('/{session_id}')
     async def snapshot(request: Request, session_id: str):
@@ -206,6 +224,8 @@ def router_for(runtime_for, stream_allowed):
         with store.transaction(session_id, write=False) as records:
             records.session()
         try:
+            # EventSource sends Last-Event-ID on reconnect. The original
+            # snapshot cursor in the query string may be several batches old.
             cursor = max(after, int(request.headers.get('last-event-id', '0')))
         except ValueError:
             raise ResearchError('INVALID_CURSOR', 'Last-Event-ID 无效', 400) from None

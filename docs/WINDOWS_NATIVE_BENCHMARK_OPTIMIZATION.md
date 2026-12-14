@@ -17,7 +17,7 @@ AutoQuant 通过原生 HeadlessResearchRunner 在 517.35 秒内完成三个有�
 | CPU、内存 | Intel i9-12900HX，16 个物理核、24 个逻辑处理器。RAM 16,895,352,832 字节，发现阶段可用 2,807,009,280 字节。 |
 | 显卡 | GeForce RTX 4060 Laptop，8,188 MiB，驱动 596.36。nvidia-smi 显示驱动支持 CUDA 13.2。未发现标准路径或 PATH 上的 nvcc，已装 Toolkit 版本 UNKNOWN。 |
 | OpenCL | NVIDIA 平台 0、设备 0；Intel UHD Graphics 770 平台 1、设备 0。GPU 实验显式固定 0/0。 |
-| 主解释器 | D:/important/shengyuan/auto_agent/.conda-env，Python 3.12.16、pyqlib 0.9.7、LightGBM 4.7.0、NumPy 1.26.4、Pandas 2.3.3、PyArrow 25.0.1、MLflow 3.17.2、Torch 2.15.0+cpu。此环境无 PyTables、ONNX Runtime。 |
+| 主解释器 | 主 Conda 环境，Python 3.12.16、pyqlib 0.9.7、LightGBM 4.7.0、NumPy 1.26.4、Pandas 2.3.3、PyArrow 25.0.1、MLflow 3.17.2、Torch 2.15.0+cpu。此环境无 PyTables、ONNX Runtime。 |
 | 项目 .venv | Python 3.12.12，同版本 Qlib、LightGBM、NumPy、Pandas，PyArrow 26.0.1、MLflow 3.18。保留供 Web 使用。 |
 | 其他 Conda | base 3.13.12；experiment 3.10.20，NumPy 2.2.6、Torch 2.11.0+cu126、LightGBM 4.7.0，无 Qlib。另有 waoowaoo-node、otc-build、industry-graph-agent、industry-graph-agents、pi-dev、ml_for_t_f、racing、agx-rl/.conda。 |
 | 新增私有环境 | .runtime/native-perf/rd-env 和 gpu-env 均继承主 Conda。前者单独补齐 LiteLLM、PyTables 3.11.1、onnxruntime 及依赖。GPU 环境独立放置编译后的 LightGBM 4.7.0 DLL。opencl、boost-sdk 是工作区独立 Conda 前缀。安装清单见 [RD 安装日志](../.runtime/native-perf/rd-install.log)、[OpenCL 环境](../.runtime/native-perf/opencl/conda-meta/history)、[Boost 环境](../.runtime/native-perf/boost-sdk/conda-meta/history)。 |
@@ -39,7 +39,7 @@ AutoQuant 通过原生 HeadlessResearchRunner 在 517.35 秒内完成三个有�
 | AQ 14:19:18.842–14:38:26.225 | 重试从头加载 1,129.562 秒、处理 0.867 秒；14:38:17 开始训练，约 14:38:23 已写模型，14:38:26 完成该组，best iteration 29。 |
 | AQ 14:38:26–14:41:17 | Qlib 另记异步日志刷盘 29.849 秒，14:38:56 开始 treatment 构造。到期仍无完成的候选评价，总计 2,702.21 秒。 |
 
-两方候选 backtest、Reflection、专业 Diagnostics 均无完成证据；容器启动、文件序列化、跨进程传输、RD 独占数据构造和模型预测时间均为 UNKNOWN。两个方法各实际用满 45 分钟，不能把删失的 treatment 乘二推算出一轮耗时。AQ 的 23 个请求起止跨度相加 68.593 秒，其中有重叠；RD 共 15 个成功请求。历史训练环境叠加了 WSL 的 /mnt/d、容器挂载、单 loader、4 CPU/5 GiB 和 20 个模型线程。因多项条件同时变化，不能单独识别 WSL、容器、冷缓存和线程争用各自贡献。[原始 Pilot 与 Recorder 索引](HYPOTHESIS_PILOT_D001.md)
+两方候选 backtest、Reflection、专业 Diagnostics 均无完成证据；容器启动、文件序列化、跨进程传输、RD 独占数据构造和模型预测时间均为 UNKNOWN。两个方法各实际用满 45 分钟，不能把删失的 treatment 乘二推算出一轮耗时。AQ 的 23 个请求起止跨度相加 68.593 秒，其中有重叠；RD 共 15 个成功请求。历史训练环境叠加了 WSL 的 Windows 挂载盘、容器挂载、单 loader、4 CPU/5 GiB 和 20 个模型线程。因多项条件同时变化，不能单独识别 WSL、容器、冷缓存和线程争用各自贡献。[原始 Pilot 与 Recorder 索引](HYPOTHESIS_PILOT_D001.md)
 
 ### 为什么与日常 Web 研究不同
 
@@ -134,8 +134,8 @@ AQ 确认 23 次、363,485 输入 token，RD 确认 15 次、23,981 输入 token
 在项目根目录的 PowerShell 中运行以下命令。Plan 默认不写文件，execute 需要新的批次名。正式 Native Resume 未开放；原生恢复导出保留已提交状态，重跑另建批次。cpu4、cpu8、native、gpu 可选。建议 CPU-native，低可用内存或交互负载高时可选择 CPU-8。双方使用同一资源策略，并由批次级文件锁防止并发运行。
 
 ```powershell
-$conda = 'D:/ruanjian/anaconda/Scripts/conda.exe'
-$prefix = 'D:/important/shengyuan/auto_agent/.conda-env'
+$conda = $env:CONDA_EXE
+$prefix = $env:CONDA_PREFIX
 & $conda run -p $prefix python scripts/hypothesis_benchmark.py --backend windows-native --method autoquant --task-id D002 --compute-profile native --seed 42 --plan
 
 & $conda run -p $prefix python scripts/hypothesis_benchmark.py --backend windows-native --method autoquant --task-id D002 --compute-profile native --budget-hours 0.6 --seed 42 --mock-llm --batch-name aq-native-example --execute

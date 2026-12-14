@@ -24,6 +24,22 @@
 /.venv/
 /.deps/
 /.dist/
+/.npm-cache/
+/backend/app/research_v2/skills/large_tool_results/
+
+# Raw local experiments and draft report builds. Public results live in
+# docs/final_report and the curated tables under docs/final_experiment.
+/docs/trace_report/
+/docs/final_experiment/ARCHIVE_MANIFEST.json
+/docs/final_experiment/archive/
+/docs/final_experiment/traces/
+/docs/final_experiment/tables/api_usage.csv
+/docs/final_experiment/tables/candidate_factors.csv
+/docs/final_experiment/tables/error_and_recovery.csv
+/docs/final_experiment/tables/experiment_metrics.csv
+/docs/final_experiment/tables/factor_library_history.csv
+/docs/final_experiment/tables/research_iterations.csv
+/docs/final_experiment/tables/tool_usage.csv
 /_handoff_staging/
 node_modules/
 /frontend/dist/

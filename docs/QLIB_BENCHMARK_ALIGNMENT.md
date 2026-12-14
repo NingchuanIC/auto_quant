@@ -81,9 +81,9 @@ LightGBM 的 train/valid 读取 `DK_L`，预测读取 `DK_I`，`SignalRecord` �
 从 `backend` 目录、使用项目虚拟环境运行。
 
 ```powershell
-python -m app.cli check-qlib-data --profile qlib_alpha158_lightgbm --dataset-root 'D:\data\cn' --data-source user --dataset-version cn_snapshot_01
-python -m app.cli evaluate --profile qlib_alpha158_lightgbm --native-qlib --dataset-root 'D:\data\cn' --output-dir 'runs\qlib-native'
-python -m app.cli evaluate --profile qlib_alpha360_lightgbm --official-pipeline --dataset-root 'D:\data\cn' --output-dir 'runs\qlib-alpha360'
+python -m app.cli check-qlib-data --profile qlib_alpha158_lightgbm --dataset-root '..\datasets\stock\qlib_cn' --data-source user --dataset-version cn_snapshot_01
+python -m app.cli evaluate --profile qlib_alpha158_lightgbm --native-qlib --dataset-root '..\datasets\stock\qlib_cn' --output-dir 'runs\qlib-native'
+python -m app.cli evaluate --profile qlib_alpha360_lightgbm --official-pipeline --dataset-root '..\datasets\stock\qlib_cn' --output-dir 'runs\qlib-alpha360'
 ```
 
 检查命令返回 JSON，必需数据缺失时退出码为 2。检查覆盖日历排序、两份历史成分在适用区间的覆盖、SH000300 收盘价、CSI300 的 OHLCV 和 VWAP、`all` 在回测区间所需的 close/change/factor/volume、二进制偏移和数值、逐字段缺失率、60 个前置交易日、两日标签后续交易日及实际收盘价覆盖。60 日来自因子表达式的最长 `Ref` 窗口。复权因子存在性、正值和可成交报价可以检查，复权公式及成分历史的真实性依赖数据来源。检查不会下载数据，也不会修改行情。起止前后的缺失会反映在 `dataset_readiness.json`。其中 `source_verified` 表示是否核验来源，数据来源和版本参数仅是声明。
@@ -121,8 +121,8 @@ CSV 需要 UTF-8 编码和 `datetime,instrument` 两列，日期使用 `YYYY-MM-
 矩阵适配器按日期与标的左对齐官方 Handler 的行，再进入同一处理与评估流程。缺失值原样保留。追加模式遇到重名会报错。对齐报告记录匹配、缺失、超出范围的行及每段每因子的覆盖率。结果同时保存 train/valid/test 各自 raw/infer/learn 的样本和标签指纹。加上 `--compare-to` 可核对对照组的协议、行情指纹、依赖、种子、实际模型参数及每段的样本和标签。
 
 ```powershell
-python -m app.cli evaluate --official-pipeline --profile qlib_alpha158_lightgbm --dataset-root 'D:\data\cn' --seed 42 --output-dir 'runs\control'
-python -m app.cli evaluate --official-pipeline --profile qlib_alpha158_lightgbm --dataset-root 'D:\data\cn' --seed 42 --factor-set alpha158_plus_autoquant --features 'factors.csv' --factor-metadata 'factors.json' --compare-to 'runs\control' --output-dir 'runs\combined'
+python -m app.cli evaluate --official-pipeline --profile qlib_alpha158_lightgbm --dataset-root '..\datasets\stock\qlib_cn' --seed 42 --output-dir 'runs\control'
+python -m app.cli evaluate --official-pipeline --profile qlib_alpha158_lightgbm --dataset-root '..\datasets\stock\qlib_cn' --seed 42 --factor-set alpha158_plus_autoquant --features 'factors.csv' --factor-metadata 'factors.json' --compare-to 'runs\control' --output-dir 'runs\combined'
 ```
 
 候选矩阵必须自行保证各行的时点可得性。对齐检查验证数据兼容性与样本一致性。候选值的生成逻辑、信息时间戳及因子稳健性需要独立验证。

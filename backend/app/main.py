@@ -44,12 +44,33 @@ async def lifespan(application):
                 await unlock_trial_instance()
 
 
-app = FastAPI(title="Quant Research Agent", version="2.0.0", lifespan=lifespan, docs_url=None if TRIAL_MODE else '/docs', redoc_url=None if TRIAL_MODE else '/redoc', openapi_url=None if TRIAL_MODE else '/openapi.json')
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173",
-                                                   "http://localhost:5174", "http://127.0.0.1:5174"],
-                   allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["*"])
+app = FastAPI(
+    title="Quant Research Agent",
+    version="2.0.0",
+    lifespan=lifespan,
+    docs_url=None if TRIAL_MODE else '/docs',
+    redoc_url=None if TRIAL_MODE else '/redoc',
+    openapi_url=None if TRIAL_MODE else '/openapi.json',
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173", "http://127.0.0.1:5173",
+        "http://localhost:5174", "http://127.0.0.1:5174",
+    ],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["*"],
+)
+
 factor_library = FactorLibrary()
-service = ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True, history_dir=STATE_ROOT / 'research', factor_library=factor_library)
+service = ResearchService(
+    real_preparation=True,
+    real_experiment=True,
+    real_evaluation=True,
+    real_reflection=True,
+    history_dir=STATE_ROOT / 'research',
+    factor_library=factor_library,
+)
 
 if TRIAL_MODE:
     from app.services.trial_auth import TrialAuth
@@ -89,7 +110,18 @@ if TRIAL_MODE:
         if username not in trial_services:
             root = trial_root / 'accounts' / username
             library = FactorLibrary(root / 'factors.sqlite3')
-            trial_services[username] = (ResearchService(real_preparation=True, real_experiment=True, real_evaluation=True, real_reflection=True, history_dir=root / 'research', factor_library=library, compute_queue=compute_queue), library)
+            trial_services[username] = (
+                ResearchService(
+                    real_preparation=True,
+                    real_experiment=True,
+                    real_evaluation=True,
+                    real_reflection=True,
+                    history_dir=root / 'research',
+                    factor_library=library,
+                    compute_queue=compute_queue,
+                ),
+                library,
+            )
         return trial_services[username]
 
     service, factor_library = ContextProxy(current_service), ContextProxy(current_library)
@@ -388,13 +420,41 @@ async def validation_error(request: Request, exc: RequestValidationError):
 
 
 @app.exception_handler(ValueError)
-async def invalid(request: Request, exc: ValueError): return JSONResponse(status_code=400, content={"error": {"code": "invalid_request", "message": str(exc)}})
+async def invalid(request: Request, exc: ValueError):
+    return JSONResponse(
+        status_code=400,
+        content={"error": {"code": "invalid_request", "message": str(exc)}},
+    )
+
+
 @app.exception_handler(KeyError)
-async def missing(request: Request, exc: KeyError): return JSONResponse(status_code=404, content={"error": {"code": "not_found", "message": "Run not found"}})
+async def missing(request: Request, exc: KeyError):
+    return JSONResponse(
+        status_code=404,
+        content={"error": {"code": "not_found", "message": "Run not found"}},
+    )
+
+
 @app.exception_handler(RuntimeError)
-async def conflict(request: Request, exc: RuntimeError): return JSONResponse(status_code=409, content={"error": {"code": "conflict", "message": str(exc)}})
+async def conflict(request: Request, exc: RuntimeError):
+    return JSONResponse(
+        status_code=409,
+        content={"error": {"code": "conflict", "message": str(exc)}},
+    )
+
+
 @app.get("/api/health")
-async def health(): return {"status": "ok", "mode": "QLIB_BACKTEST_AND_DEEPSEEK", "preparation_settings_confirmation": True, "iteration_workflow": True, "separate_hypothesis_settings": True, 'asset_types': ['stock', 'future'], 'factor_sandbox': True}
+async def health():
+    return {
+        "status": "ok",
+        "mode": "QLIB_BACKTEST_AND_DEEPSEEK",
+        "preparation_settings_confirmation": True,
+        "iteration_workflow": True,
+        "separate_hypothesis_settings": True,
+        "asset_types": ["stock", "future"],
+        "factor_sandbox": True,
+    }
+
 
 @app.get('/api/diagnostics/deepseek')
 async def deepseek_connectivity():
@@ -438,7 +498,16 @@ async def create_run(body: StartRun):
     key = body.model_key()
     if body.deepseek_api_key is not None and not key: raise ValueError("API Key 不能为空")
     if body.preparation_settings.asset_type != body.asset_type: raise ValueError('研究类型与实验设置不一致')
-    return await service.start(body.research_request.strip(), body.maximum_iterations, api_key=key, approval_mode=body.approval_mode, preparation_settings=body.preparation_settings, require_preparation_confirmation=body.require_preparation_confirmation, experiment_settings_request=body.experiment_settings_request.strip(), asset_type=body.asset_type)
+    return await service.start(
+        body.research_request.strip(),
+        body.maximum_iterations,
+        api_key=key,
+        approval_mode=body.approval_mode,
+        preparation_settings=body.preparation_settings,
+        require_preparation_confirmation=body.require_preparation_confirmation,
+        experiment_settings_request=body.experiment_settings_request.strip(),
+        asset_type=body.asset_type,
+    )
 @app.get('/api/runs')
 async def list_runs(): return service.history()
 @app.get("/api/runs/{run_id}")
@@ -448,7 +517,11 @@ async def get_events(run_id: str, after: int = 0):
     service.require(run_id)
     events = service.events.replay(run_id, after)
     retained = service.events.replay(run_id)
-    return {"events": [e.model_dump(mode="json") for e in events], "oldest_sequence": retained[0].sequence if retained else None, "gap": bool(retained and after and after < retained[0].sequence - 1)}
+    return {
+        "events": [e.model_dump(mode="json") for e in events],
+        "oldest_sequence": retained[0].sequence if retained else None,
+        "gap": bool(retained and after and after < retained[0].sequence - 1),
+    }
 @app.get("/api/runs/{run_id}/modules")
 async def modules(run_id: str): return (await service.state(run_id)).get("module_details", {})
 @app.get("/api/runs/{run_id}/llm-interactions")
@@ -504,6 +577,9 @@ async def stream(run_id: str, request: Request, after: int = 0):
             except asyncio.TimeoutError: yield ": heartbeat\n\n"
     return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
+
+# The local workspace uses None as its key. Trial accounts share a compute
+# queue, but each has its own runtime, database and factor library.
 research_runtimes = {}
 
 

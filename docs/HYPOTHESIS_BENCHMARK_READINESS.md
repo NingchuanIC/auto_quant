@@ -64,7 +64,7 @@ $env:PYTHONPATH = 'backend'
 以下是需要实际 DeepSeek 费用的 Smoke Test。用户启动时，从现有凭据方式在 WSL 进程设置 `DEEPSEEK_API_KEY` 和 `LITELLM_CHAT_OPENAI_API_KEY`，两者使用同一账户。先用 D001 双方法配对，随后以新批次运行三个开发任务并确定预算。默认选择两主方法。四方法批次可分别传入 `--method autoquant --method rd_agent --method vanilla_llm --method deepseek_backtest`。
 
 ```bash
-cd /mnt/d/important/hku/llm/auto_quant
+# 从 WSL 的项目根目录执行
 python3 -B scripts/hypothesis_benchmark.py --task-file benchmarks/hypothesis/development_tasks.jsonl --task-id D001 --batch-name smoke-d001 --seed 42 --budget-hours 0.75 --execute
 ```
 

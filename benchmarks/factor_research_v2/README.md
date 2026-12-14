@@ -17,7 +17,7 @@ python -X utf8 -m benchmarks.factor_research_v2 test
 
 使用现有 Windows Conda 环境。已验证环境的关键版本为 Python 3.12、Qlib 0.9.7 和 LightGBM 4.7.0。协议使用 12 个逻辑处理器及 2 个 Qlib worker。原生 RD-Agent Python 默认路径为 `.runtime/native-perf/rd-env/Scripts/python.exe`，检出路径为 `external/RD-Agent`。行情、截断研究视图、投影和本地嵌入沿用原来的目录及版本。使用 `ready` 验证行情和本地适配文件的指纹。RD-Agent 适配留有 [参考补丁](rd-agent-overlay.patch)，以清单中实际检出的文件指纹为准。
 
-本机使用 `D:/important/shengyuan/auto_agent/.conda-env` 作为主 Conda 前缀。调度、AutoQuant 和独立评价使用工作区下的 `.runtime/native-perf/aq-conda-env`。它继承主 Conda 的 Qlib 和 LightGBM，OpenAI 适配器按项目依赖约束装在派生环境中。RD-Agent 由调度器通过单独的 `rd-env` 自动启动。
+运行下方命令前先激活包含 Qlib 和 LightGBM 的 Conda 环境，确认 `$env:CONDA_PREFIX` 指向该环境。调度、AutoQuant 和独立评价使用工作区下的 `.runtime/native-perf/aq-conda-env`。它继承主 Conda 的 Qlib 和 LightGBM，OpenAI 适配器按项目依赖约束装在派生环境中。RD-Agent 由调度器通过单独的 `rd-env` 自动启动。
 
 每个批次的所有方法共用一组提供商、模型和推理强度。使用 `plan` 预览实际配置，`run` 将它写入 `task_manifest.json`，`evaluate` 会沿用该记录。比较不同模型或推理强度时分别创建批次，复用同一份任务列表、方法、种子和预算。
 
@@ -33,8 +33,8 @@ OpenAI 批次可以用 `--max-output-tokens` 设置每次请求的输出上限�
 以 OpenAI 的开发 Pilot 为例，先预检，再执行已获授权的模型调用。
 
 ```powershell
-$condaPython = 'D:/ruanjian/anaconda/python.exe'
-$condaPrefix = 'D:/important/shengyuan/auto_agent/.conda-env'
+$condaPython = Join-Path (conda info --base) 'python.exe'
+$condaPrefix = $env:CONDA_PREFIX
 $benchmarkPython = Join-Path $PWD '.runtime/native-perf/aq-conda-env/Scripts/python.exe'
 function Invoke-FactorBenchmark {
     & $condaPython -m conda run --no-capture-output -p $condaPrefix $benchmarkPython -X utf8 -m benchmarks.factor_research_v2 @args

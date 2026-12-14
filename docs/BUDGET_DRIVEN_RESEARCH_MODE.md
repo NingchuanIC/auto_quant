@@ -4,11 +4,11 @@ AutoQuant 的 Headless CLI 和 Factor Research Benchmark V2 支持 `adaptive` �
 
 ## Windows Conda 启动
 
-在仓库根目录执行。运行前将凭据设置在当前 PowerShell 进程的 `DEEPSEEK_API_KEY` 环境变量中。
+先激活用于基准评测的 Conda 环境，再在仓库根目录执行。运行前将凭据设置在当前 PowerShell 进程的 `DEEPSEEK_API_KEY` 环境变量中。
 
 ```powershell
-$conda = 'D:/ruanjian/anaconda/python.exe'
-$prefix = 'D:/important/shengyuan/auto_agent/.conda-env'
+$conda = Join-Path (conda info --base) 'python.exe'
+$prefix = $env:CONDA_PREFIX
 $python = Join-Path $PWD '.runtime/native-perf/aq-conda-env/Scripts/python.exe'
 $env:PYTHONPATH = Join-Path $PWD 'backend'
 $env:QUANT_DEEPSEEK_MODEL = 'deepseek-flash'

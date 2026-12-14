@@ -14,16 +14,16 @@
 
 | 绝对路径 | 来源和引用 | 删除文件 | 文件字节 | 结果 |
 | --- | --- | ---: | ---: | --- |
-| `D:/important/hku/llm/auto_quant/.runtime/qlib-real-data-2026-12-01/qlib_bin.tar.gz` | 旧验证用同版社区归档，未作为生产默认数据源 | 1 | 573,673,842 | 已删除 |
-| `D:/important/hku/llm/auto_quant/.runtime/qlib-real-data-2026-12-01/qlib_bin` | 旧验证用解压行情，旧报告保留原始检查 JSON 和标的表证据 | 61,788 | 730,787,963 | 已删除 |
+| `.runtime/qlib-real-data-2026-12-01/qlib_bin.tar.gz` | 旧验证用同版社区归档，未作为生产默认数据源 | 1 | 573,673,842 | 已删除 |
+| `.runtime/qlib-real-data-2026-12-01/qlib_bin` | 旧验证用解压行情，旧报告保留原始检查 JSON 和标的表证据 | 61,788 | 730,787,963 | 已删除 |
 
 合计移除 **1,304,461,805 字节**的旧文件内容。另删除本轮下载产生的 138 个临时分段和重复组装文件，共 1,147,347,684 字节。清理前核对了真实目录、发行版和散列，排除了重解析点。占用为逐文件长度合计，NTFS 实际分配字节随簇大小变化。 [旧数据删除凭证](../.runtime/qlib-clean-2026-12-01/cleanup_receipt.json) · [传输清理凭证](../.runtime/qlib-clean-2026-12-01/transfer_cleanup.json)
 
 | 未删除／不存在 | 原因 |
 | --- | --- |
-| `D:/important/hku/llm/auto_quant/datasets/tushare_1y/stock`、`data`、`backend/data`、`cache` | 初始扫描中不存在。Tushare 导入和旧 test250 安装脚本仍是源码。 |
-| `D:/quant-data/stock`、`C:/Users/nw523/.qlib/qlib_data/cn_data`、`C:/Users/nw523/.cache/qlib_simple_cache` | 核对时不存在，未做外部删除。未发现生效的股票数据根路径覆盖。 |
-| `D:/important/hku/llm/auto_quant/backend/tests/fixtures` 和 `.runtime` 下的测试运行记录 | 保留测试代码、夹具和回归证据。 |
+| `datasets/tushare_1y/stock`、`data`、`backend/data`、`cache` | 初始扫描中不存在。Tushare 导入和旧 test250 安装脚本仍是源码。 |
+| `datasets/stock`、`~/.qlib/qlib_data/cn_data`、`~/.cache/qlib_simple_cache` | 核对时不存在，未做外部删除。未发现生效的股票数据根路径覆盖。 |
+| `backend/tests/fixtures` 和 `.runtime` 下的测试运行记录 | 保留测试代码、夹具和回归证据。 |
 | `.runtime/outputs`、研究 SQLite、历史运行、因子和模型 | 保留历史产物。旧 Recorder 仍对应原来的数据和协议。 |
 | 期货数据、外部共用数据、无法确认归属的目录、源码和虚拟环境 | 保留。验证范围是 AutoQuant 自用股票行情。 |
 
@@ -159,7 +159,7 @@ Common 的正式重复结果统一存入 `runs/common/<方法>/<Run>`。用 `scr
 未来的 RD-Agent Native 从 WSL 使用以下入口。计划模式校验快照与输入清单，并打印运行设置。正式预算及资源条件确认后，以 `--execute` 启动。AutoQuant Native 从仓库根使用 `./scripts/autoquant_factor_benchmark.ps1 -RunName aq-01` 检查计划，通过 `-Execute` 应用相同模型参数并启动。冻结结果用带来源元数据的因子矩阵交给 Common。 AutoQuant Native 启动脚本（已归档入口）
 
 ```bash
-cd /mnt/d/important/hku/llm/auto_quant
+# 从 WSL 的项目根目录执行
 bash scripts/rd_agent_benchmark_wsl.sh rd-01 --plan
 ```
 

@@ -19,7 +19,7 @@ pdflatex -interaction=nonstopmode -halt-on-error -jobname=AutoQuant_Research_Rep
 pdflatex -interaction=nonstopmode -halt-on-error -jobname=AutoQuant_Research_Report main.tex
 ~~~
 
-Compilation reads the included vector PDFs and TeX tables. The source uses the standard LaTeX article class, Latin Modern, booktabs, natbib/BibTeX, algorithmicx, hyperref, and cleveref. No course template or author roster was found in the repository; the title page identifies the AutoQuant Project. Edit the title block and PDF metadata in [main.tex](main.tex) to add submission-specific author information.
+Compilation reads the included vector PDFs and TeX tables. The source uses the standard LaTeX article class, Latin Modern, booktabs, natbib/BibTeX, algorithmicx, hyperref, and cleveref. For the report and software citations, see [BibTeX](../../CITATION.bib) and [CITATION.cff](../../CITATION.cff).
 
 ## Rebuild evidence and figures
 

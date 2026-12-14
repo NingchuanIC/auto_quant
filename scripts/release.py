@@ -13,6 +13,15 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'MANIFEST.json'
 IGNORED = {'__pycache__', '.pytest_cache', 'node_modules', 'dist', '.git', '.vite'}
 
+# Git also lists previously tracked runtime output. Keep the portable source
+# separate from raw experiment records and the report's optional trace ZIPs.
+LOCAL_PREFIXES = (
+    'backend/app/research_v2/skills/large_tool_results/',
+    'docs/final_experiment/archive/',
+    'docs/final_experiment/traces/',
+    'docs/trace_report/',
+)
+
 
 def digest_file(path):
     with path.open('rb') as stream:
@@ -24,13 +33,18 @@ def source_files():
     # inclusion of local state even if somebody changes those rules later.
     result = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
                             cwd=ROOT, check=True, capture_output=True)
-    top_files = {'README.md', '.env.example', '.gitignore', '.gitattributes',
-                 'CONTRIBUTING.md', 'SECURITY.md'}
-    allowed = {'backend', 'frontend', 'docs', 'models', 'scripts', '.github'}
+    top_files = {'README.md', 'README.en.md', '.env.example', '.gitignore', '.gitattributes',
+                 'CONTRIBUTING.md', 'SECURITY.md', 'LICENSE', 'LICENSE.md',
+                 'NOTICE', 'CITATION.cff', 'CITATION.bib'}
+    allowed = {'backend', 'benchmarks', 'frontend', 'docs', 'models', 'scripts', '.github'}
     for name in sorted(set(result.stdout.decode('utf-8').split('\0')) - {''}):
         relative = PurePosixPath(name)
         path = ROOT / name
         if relative.parts[0] not in allowed and name not in top_files:
+            continue
+        if name.startswith(LOCAL_PREFIXES):
+            continue
+        if relative.parent == PurePosixPath('docs/final_report/supplementary') and relative.suffix == '.zip':
             continue
         if any(part in IGNORED for part in relative.parts) or name.endswith('.tsbuildinfo'):
             continue

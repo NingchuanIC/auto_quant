@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use AutoQuant in research, please cite the software and the report below. Include the commit you used."
+type: software
+title: "AutoQuant"
+authors:
+  - name: "AutoQuant Project"
+repository-code: "https://github.com/NingchuanIC/auto_quant"
+license: Apache-2.0
+keywords:
+  - quantitative finance
+  - factor research
+  - research agents
+  - Qlib
+preferred-citation:
+  type: report
+  title: "AutoQuant: A Trace-Based Framework for Autonomous Quantitative Factor Discovery"
+  authors:
+    - name: "AutoQuant Project"
+  year: 2026
+  month: 12
+  url: "https://github.com/NingchuanIC/auto_quant/blob/main/docs/final_report/AutoQuant_Research_Report.pdf"

@@ -38,7 +38,7 @@
 先构建前端并创建账号，再显式运行以下脚本（它会启动后端及外部 HTTPS 隧道）：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File backend/scripts/start_trial.ps1 -Python .venv/Scripts/python.exe -Cloudflared C:/tools/cloudflared.exe -CloudflaredSha256 已从可信渠道核对的SHA256
+powershell -ExecutionPolicy Bypass -File backend/scripts/start_trial.ps1 -Python .venv/Scripts/python.exe -Cloudflared .dist/tools/cloudflared.exe -CloudflaredSha256 已从可信渠道核对的SHA256
 ```
 
 源码和数据 ZIP 不包含 cloudflared 二进制。`-CloudflaredSha256` 默认是原开发机使用的固定版本校验值，使用其他版本时需要显式传入对应可信校验值。脚本检查文件哈希、端口、账号和未认证 API，再启动隧道；保留原来的回滚与进程清理逻辑。使用配置中的状态目录，不再要求存在原作者的 Conda 环境。没有指定 Python 时依次选择 `.venv`、`.conda-env`、PATH 中的 Python。

@@ -12,7 +12,7 @@
   "dataset_source": "community",
   "factor_set": "alpha20_plus_generated",
   "seed_override": 42,
-  "tracking_uri": "file:///D:/important/hku/llm/auto_quant/runs/factor_research_v2/formal-budget-driven-flash-seed42-03-f006-f010/evaluations/autoquant/F008/seed-42/common/mlruns",
+  "tracking_uri": "./runs/factor_research_v2/formal-budget-driven-flash-seed42-03-f006-f010/evaluations/autoquant/F008/seed-42/common/mlruns",
   "python_hash_seed": "42",
   "evaluation_window_kind": "research_feedback",
   "independent_window": null,
@@ -475,7 +475,7 @@
     }
   },
   "control": {
-    "result": "D:\\important\\hku\\llm\\auto_quant\\runs\\hypothesis_benchmark\\native-real-d002-01\\alpha20-seed-42\\result.json",
+    "result": "./runs/hypothesis_benchmark/native-real-d002-01/alpha20-seed-42/result.json",
     "sample_alignment": "MATCHED"
   },
   "elapsed_seconds": 222.56300000002375

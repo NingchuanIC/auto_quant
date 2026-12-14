@@ -9,7 +9,7 @@ Headless CLI 直接在一个 asyncio 事件循环中启动现有 ResearchRuntime
 ```powershell
 Set-Location backend
 & ../.venv/Scripts/python.exe -m app.cli research --hypothesis "研究成交量与短期价格反转的关系" --market csi300 --max-iterations 3 --budget-hours 1 --run-name volume_reversal
-& ../.venv/Scripts/python.exe -m app.cli research --config C:/research/research.yaml
+& ../.venv/Scripts/python.exe -m app.cli research --config ../research.yaml
 & ../.venv/Scripts/python.exe -m app.cli research --resume runs/volume_reversal
 & ../.venv/Scripts/python.exe -m app.cli evaluate --run runs/volume_reversal
 & ../.venv/Scripts/python.exe -m app.cli evaluate --run runs/volume_reversal --retrain
@@ -17,11 +17,11 @@ Set-Location backend
 
 `--output-dir` 指定整次运行的目录。否则使用当前目录的 `runs/<run-name>`；写入前会检查目录不存在。 `--resume` 使用原命令和目录，拒绝覆盖配置。暂停期间计入原预算。恢复校验数据、源代码、运行依赖、模型标识以及提示和 Skills 指纹。已完成或预算用尽的运行可以用 `evaluate` 复核。
 
-普通研究的 YAML 可用 `dataset_root`、`market`、`hypothesis`、`max_iterations`、`budget_hours`、`seed`、`settings`、`portfolio`、`allowed_fields`、`allowed_stages`、`acceptance` 和 `factor_policy`。相对数据路径以 YAML 目录为基准。未显式指定切分时沿用数据集默认值。 `settings` 的值使用现有 `PreparationSettings` 字段。
+下面的示例可保存为项目根目录的 `research.yaml`。普通研究的 YAML 可用 `dataset_root`、`market`、`hypothesis`、`max_iterations`、`budget_hours`、`seed`、`settings`、`portfolio`、`allowed_fields`、`allowed_stages`、`acceptance` 和 `factor_policy`。相对数据路径以 YAML 目录为基准。未显式指定切分时沿用数据集默认值。 `settings` 的值使用现有 `PreparationSettings` 字段。
 
 ```yaml
 hypothesis: 研究成交量平滑是否改善反转信号
-dataset_root: D:/market-data/stock
+dataset_root: datasets/stock
 market: csi300
 max_iterations: 3
 budget_hours: 1

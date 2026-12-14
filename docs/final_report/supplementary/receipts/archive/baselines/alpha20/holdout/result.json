@@ -12,7 +12,7 @@
   "dataset_source": "community",
   "factor_set": "rd_agent_alpha20",
   "seed_override": 42,
-  "tracking_uri": "file:///D:/important/hku/llm/auto_quant/runs/factor_research_v2/formal-discovery-flash-seed42-01/evaluations/holdout/alpha20/mlruns",
+  "tracking_uri": "./runs/factor_research_v2/formal-discovery-flash-seed42-01/evaluations/holdout/alpha20/mlruns",
   "python_hash_seed": "42",
   "evaluation_window_kind": "independent_holdout",
   "independent_window": [

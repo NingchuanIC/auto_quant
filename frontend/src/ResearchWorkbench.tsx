@@ -199,8 +199,14 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
       try {
         const next = await researchApi.snapshot(id);
         if (!live) return;
-        if (demoSource !== undefined && (next.session.workflow_demo?.session_id !== id ||
-            next.session.workflow_demo.source_id !== demoSource)) throw new Error('演示记录与当前研究不匹配。');
+        // undefined selects a regular session. null is a standalone demo.
+        if (
+          demoSource !== undefined &&
+          (next.session.workflow_demo?.session_id !== id ||
+            next.session.workflow_demo.source_id !== demoSource)
+        ) {
+          throw new Error('演示记录与当前研究不匹配。');
+        }
         setConnectionError('');
         setState(current => !current || next.cursor >= current.cursor ? next : current);
         if (!stream && typeof EventSource !== 'undefined') {
@@ -214,6 +220,8 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
         else if (live) setConnectionError(showError(err));
       }
     }
+    // Stream notifications and polling can overlap. Keep one read in flight
+    // and share a single follow-up read across events received meanwhile.
     function refresh(): Promise<void> {
       if (!live) return Promise.resolve();
       if (!reading) {
@@ -229,7 +237,11 @@ function Workspace({id, apiKey, canResearch, refreshHistory, draft, setDraft, se
     refreshRef.current = refresh;
     void refresh();
     const timer = window.setInterval(refreshRef.current, 8000);
-    return () => { live = false; stream?.close(); window.clearInterval(timer); };
+    return () => {
+      live = false;
+      stream?.close();
+      window.clearInterval(timer);
+    };
   }, [id, demoSource, onDeleted]);
 
   async function mutate(action: () => Promise<unknown>) {

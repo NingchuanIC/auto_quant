@@ -1,5 +1,7 @@
 # F001–F008 正式实验归档
 
+> 公开版本提供[报告 PDF](../final_report/AutoQuant_Research_Report.pdf)、[完整精度表格](../final_report/supplementary/data/)和[回放回执](../final_report/supplementary/receipts/)。下文及任务报告中的 archive、traces 与 Manifest 链接供持有原始归档的读者使用。
+
 [最终实验报告](FINAL_EXPERIMENT_REPORT.md) · [SHA-256 Manifest](ARCHIVE_MANIFEST.json)
 
 范围为 AutoQuant Budget-Driven、RD-Agent Guided、Alpha20、Alpha20 + Original Seed。只汇总 F001–F008 的真实证据，保留每个选定运行内已发生的失败、重试和未完成分支。

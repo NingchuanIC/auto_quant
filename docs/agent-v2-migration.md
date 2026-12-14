@@ -46,7 +46,7 @@ SQLite 持久化提案、审批、节点、产物、证据、对话和事件。�
 在仓库根目录运行以下联测。脚本通过隐藏输入读取 DeepSeek Key，使用隔离的研究状态和本地行情。脚本批准模型实际提交的提案，逐项验证原输入、原输出和两组评估曲线。资产和日期范围固定，阶段由模型选择。
 
 ```powershell
-.\.venv\Scripts\python.exe backend/tests/live_registered_stages.py D:/quant-data
+.\.venv\Scripts\python.exe backend/tests/live_registered_stages.py datasets
 ```
 
 常规后端回归与前端测试命令见 [项目说明](../README.md#验证与协作)。可设置 `QUANT_V2_SMOKE_DATASET` 运行额外的真实股票及期货 Qlib 回归。该行情目录包含 `stock` 和 `futures` 子目录。

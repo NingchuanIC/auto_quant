@@ -6,9 +6,17 @@ type Data = Record<string, unknown>;
 export type ResearchError = {code: string; message: string; retryable: boolean; reason?: string};
 export type ResearchExampleId = 'momentum' | 'volume' | 'stability';
 export type WorkflowDemo = {
-  session_id: string; source_id: string | null; step: number; total_steps: number;
-  completed_stages: number; stage: string; phase: 'origin' | 'pending' | 'running' | 'completed'; finished: boolean;
-  source_brief?: string | null; example_brief?: string; example_id?: ResearchExampleId;
+  session_id: string;
+  source_id: string | null;
+  step: number;
+  total_steps: number;
+  completed_stages: number;
+  stage: string;
+  phase: 'origin' | 'pending' | 'running' | 'completed';
+  finished: boolean;
+  source_brief?: string | null;
+  example_brief?: string;
+  example_id?: ResearchExampleId;
 };
 export type ActivityStatus = 'planning' | 'pending_review' | 'queued' | 'running' | 'blocked' | 'idle' | 'archived' | 'concluded';
 export type CriterionReceipt = {
@@ -43,28 +51,68 @@ export type IterationSummary = {
   assessment: string | null;
 };
 export type ResearchSession = {
-  activity_status?: ActivityStatus; latest_stage_title?: string | null;
-  id: string; title: string | null; market: AssetType; status: 'active' | 'archived' | 'stopped';
-  stop_reason?: string; stop_report_id?: string;
-  brief: string | null; active_turn: string | null; updated_at: string; holdout_start: string | null;
-  approval_mode?: ApprovalMode; maximum_iterations?: number | null; research_preferences?: string;
+  activity_status?: ActivityStatus;
+  latest_stage_title?: string | null;
+  id: string;
+  title: string | null;
+  market: AssetType;
+  status: 'active' | 'archived' | 'stopped';
+  stop_reason?: string;
+  stop_report_id?: string;
+  brief: string | null;
+  active_turn: string | null;
+  updated_at: string;
+  holdout_start: string | null;
+  approval_mode?: ApprovalMode;
+  maximum_iterations?: number | null;
+  research_preferences?: string;
   workflow_demo?: WorkflowDemo | null;
   iteration_summaries?: Record<string, IterationSummary>;
   conclusion?: ResearchConclusion | null;
-  plan: {summary: string; next_question: string; open_questions: string[]} | null;
+  plan: {
+    summary: string;
+    next_question: string;
+    open_questions: string[];
+  } | null;
 };
 export type Proposal = {
-  id: string; title: string; research_question: string; rationale: string; skill: string;
-  status: string; version: number; digest: string; capability_id: string;
-  parameters: Data; preflight: Data; input_artifact_ids: string[]; parent_node_ids: string[];
-  evidence_refs: string[]; expected_outputs: string[]; limitations: string[];
-  preserved_settings: string[]; changed_conditions: string[]; success_criteria: string[]; failure_criteria: string[];
-  created_at?: string; confirmation_reason?: string | null; review_reason?: string;
+  id: string;
+  title: string;
+  research_question: string;
+  rationale: string;
+  skill: string;
+  status: string;
+  version: number;
+  digest: string;
+  capability_id: string;
+  parameters: Data;
+  preflight: Data;
+  input_artifact_ids: string[];
+  parent_node_ids: string[];
+  evidence_refs: string[];
+  expected_outputs: string[];
+  limitations: string[];
+  preserved_settings: string[];
+  changed_conditions: string[];
+  success_criteria: string[];
+  failure_criteria: string[];
+  created_at?: string;
+  confirmation_reason?: string | null;
+  review_reason?: string;
 };
 export type ResearchNode = {
-  id: string; title: string; status: string; capability_id: string; execution_id: string; proposal_id: string;
-  input_artifact_ids: string[]; output_artifact_ids: string[]; parent_node_ids: string[];
-  updated_at: string; created_at?: string; branch_ended?: boolean;
+  id: string;
+  title: string;
+  status: string;
+  capability_id: string;
+  execution_id: string;
+  proposal_id: string;
+  input_artifact_ids: string[];
+  output_artifact_ids: string[];
+  parent_node_ids: string[];
+  updated_at: string;
+  created_at?: string;
+  branch_ended?: boolean;
   iteration?: number | null;
 };
 export type ResearchArtifact = {
@@ -122,9 +170,22 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
 }
 
 export type StageDefinition = {
-  id: string; name: string; category: string; when: string; review: string; inputs: string[]; description: string; skill: string; artifact_type: string;
-  input_schema: Data; module_input_schema: Data; output_schema: Data; executor: string; preflight: string;
-  result_card: string; approval_card: string;
+  id: string;
+  name: string;
+  category: string;
+  when: string;
+  review: string;
+  inputs: string[];
+  description: string;
+  skill: string;
+  artifact_type: string;
+  input_schema: Data;
+  module_input_schema: Data;
+  output_schema: Data;
+  executor: string;
+  preflight: string;
+  result_card: string;
+  approval_card: string;
 };
 export const researchApi = {
   stageCatalog: () => request<StageDefinition[]>(root + '/stage-catalog'),
@@ -137,10 +198,23 @@ export const researchApi = {
   list: () => request<ResearchSession[]>(root),
   deleteSession: (id: string) => request<void>(sessionUrl(id), 'DELETE'),
   modelAccess: () => request<{server_key_configured: boolean; trial_mode?: boolean; compute_slots?: number}>(`${root}/model-access`),
-  create: (hypothesis: string, market: AssetType, access: ModelAccess, approval_mode: ApprovalMode,
-    maximum_iterations?: number, request_id?: string, research_preferences?: string) =>
-    request<ResearchSession>(root, 'POST', {hypothesis, market, request_id, approval_mode, maximum_iterations, research_preferences,
-      ...modelAccessBody(access)}),
+  create: (
+    hypothesis: string,
+    market: AssetType,
+    access: ModelAccess,
+    approval_mode: ApprovalMode,
+    maximum_iterations?: number,
+    request_id?: string,
+    research_preferences?: string,
+  ) => request<ResearchSession>(root, 'POST', {
+    hypothesis,
+    market,
+    request_id,
+    approval_mode,
+    maximum_iterations,
+    research_preferences,
+    ...modelAccessBody(access),
+  }),
   snapshot: async (id: string): Promise<ResearchState> => {
     const {evidence, evidences, ...snapshot} = await request<ResearchSnapshotResponse>(sessionUrl(id));
     return {...snapshot, evidence: evidence ?? evidences ?? []};
@@ -154,6 +228,7 @@ export const researchApi = {
   retryTurn: (id: string, turnId: string, access: ModelAccess) =>
     request(`${sessionUrl(id)}/turns/${encodeURIComponent(turnId)}/retry`, 'POST', modelAccessBody(access)),
   cancelTurn: (id: string, turnId: string) => request(`${sessionUrl(id)}/turns/${turnId}/cancel`, 'POST'),
+  // Bind each decision to the exact proposal shown to the reviewer.
   decide: (id: string, proposal: Proposal, action: 'approve' | 'reject', feedback: string, access: ModelAccess) =>
     request(`${sessionUrl(id)}/proposals/${proposal.id}/${action}`, 'POST',
       {version: proposal.version, digest: proposal.digest, ...modelAccessBody(access), feedback}),

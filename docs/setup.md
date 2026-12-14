@@ -2,7 +2,7 @@
 
 ## 支持基线
 
-本次在 Windows x64、Python 3.12.16、Node.js 22.16.0、npm 10.9.2 的现有环境验证。推荐组员使用 Python 3.12 x64 和 Node.js 22.12+。新机器不复制 `.conda-env`、`.deps` 或 `node_modules`。
+推荐使用 Windows x64、Python 3.12 x64、Node.js 22.12+ 和 npm 10+。新机器不复制 `.conda-env`、`.deps` 或 `node_modules`。
 
 `requirements.txt` 描述运行依赖；`requirements-dev.txt` 添加 pytest；`requirements-data.txt` 添加 Tushare 与 Parquet 支持。`constraints-windows-py312.txt` 固定本机依赖闭包版本，降低组内版本漂移；它不是跨平台、带下载哈希的 lockfile。前端用 `package-lock.json` 和 `npm ci` 固定依赖。其他操作系统的二进制包需要独立验证，试用模式仅支持 Windows。
 
@@ -31,15 +31,17 @@ CPU PyTorch 可运行 MLP，无需 CUDA。不要省略 Torch 或其他三种模�
 
 ## 放置数据并启动
 
+初次体验请按[快速开始](../README.md#快速开始)打开模拟演示，或安装[公开股票样本](data-distribution.md#用公开日线样本运行股票研究)。以下命令适用于已有完整行情包且目标目录为空的情况。
+
 ```powershell
-.\.venv\Scripts\python.exe scripts/release.py unpack D:/Downloads/auto-agent-datasets.zip --target datasets
+.\.venv\Scripts\python.exe scripts/release.py unpack .dist/auto-agent-datasets.zip --target datasets
 .\.venv\Scripts\python.exe scripts/doctor.py
 npm --prefix frontend ci
 npm --prefix frontend run build
 powershell -ExecutionPolicy Bypass -File scripts/start.ps1
 ```
 
-`start.ps1` 依次选择 `.venv`、本机遗留 `.conda-env`、PATH 中的 Python，也可显式传入 `-Python C:/path/python.exe -Port 8001`。只启动后端前台进程，Ctrl+C 结束。构建后的页面由 FastAPI 一并提供，访问 `http://127.0.0.1:8000/`；常规模式 API 文档在 `/docs`，健康检查在 `/api/health`。
+`start.ps1` 依次选择 `.venv`、本机遗留 `.conda-env`、PATH 中的 Python，也可显式传入 `-Python .venv/Scripts/python.exe -Port 8001`。只启动后端前台进程，Ctrl+C 结束。构建后的页面由 FastAPI 一并提供，访问 `http://127.0.0.1:8000/`；常规模式 API 文档在 `/docs`，健康检查在 `/api/health`。
 
 也可以手动运行：
 

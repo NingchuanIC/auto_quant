@@ -12,7 +12,7 @@
   "dataset_source": "community",
   "factor_set": "rd_agent_alpha20",
   "seed_override": 42,
-  "tracking_uri": "file:///D:/important/hku/llm/auto_quant/runs/hypothesis_benchmark/native-real-d002-01/alpha20-seed-42/mlruns",
+  "tracking_uri": "./runs/hypothesis_benchmark/native-real-d002-01/alpha20-seed-42/mlruns",
   "python_hash_seed": "42",
   "evaluation_window_kind": "research_feedback",
   "independent_window": null,
